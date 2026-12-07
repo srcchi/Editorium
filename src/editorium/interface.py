@@ -25,7 +25,7 @@ from .numerotations import detect as numbering_runs, propose
 _MD = MarkdownIt("commonmark", {"html": True}).enable("table")
 _DIRECTIVE = re.compile(r"<!--\s*liste\s*:\s*([1aAiI])\s*[.)]\s*-->")
 _NOTE_REF = re.compile(r"\[\^([^\]]+)\]")
-STEPS = {"titres": "Titres", "phrases": "Phrases isolées", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Livre"}
+STEPS = {"titres": "Titres", "phrases": "Titres oubliés", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Infos du livre"}
 _STEP_OF = {"table_des_matieres": "titres", "structure": "titres", "phrases": "phrases", "listes": "listes", "tableaux": "tableaux",
             "oeuvre": "livre", "impression": "livre"}
 # Palette pour écrire une formule sans copier-coller : seulement des signes que la police du livre (Libertinus) dessine
@@ -91,36 +91,41 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
     if path and path.is_file() and ln:
         m = re.match(r"^(#{1,6}) ", read(path).split("\n")[ln - 1])
         current = len(m.group(1)) if m else None
-    d = {"question": "", "detail": item.message, "choix": [keep], "champ": None}
+    # textes de la bulle, à côté du passage : courts, sans répéter le passage (le message complet reste pour la ligne de commande)
+    msg = lambda pat: (m.group(1) if (m := re.search(pat, item.message)) else "")
+    nom = lambda n: lv.get(n, f"titre de niveau {n}").lower()
+    d = {"question": "", "detail": item.message[:1].upper() + item.message[1:] + ("" if item.message.endswith(".") else "."), "choix": [keep], "champ": None}
     if c in ("titre_phrase", "titre_long"):
-        d.update(question="Titre ou paragraphe ?", choix=[keep] + niveaux(current) + [texte])
+        why = f"Long de {msg(r'titre de (\d+) caractères')} signes." if c == "titre_long" else msg(r"» (.+) : un titre ou un paragraphe").capitalize() + "."
+        d.update(question="Titre ou paragraphe ?", detail=why, choix=[keep] + niveaux(current) + [texte])
     elif c == "niveau_suppose":
         want = item.data.get("propose")
-        d.update(question="Quel niveau pour ce titre ?", choix=[o for o in niveaux(current) if o["cle"] == f"niveau:{want}"] + [keep])
+        d.update(question="Quel niveau pour ce titre ?", detail=f"Suggéré : {nom(want)}, car " + re.sub(r"est au niveau (\d)", lambda m: f"est un {nom(int(m.group(1)))}",
+                                                                                     msg(r"mais (.+) : niveau")) + ".",
+                 choix=[o for o in niveaux(current) if o["cle"] == f"niveau:{want}"] + [keep])
     elif c == "saut_niveau":
-        d.update(question="Quel niveau pour ce titre ?", choix=niveaux(current) + [keep])
+        a, b = (int(x) for x in re.findall(r"niveau (\d)", item.message)[:2])
+        d.update(question="Quel niveau pour ce titre ?", detail=f"Un niveau est sauté : {nom(b)} juste après un {nom(a)}.", choix=niveaux(current) + [keep])
     elif c == "phrase_titre":  # seulement les boutons, comme validé sur la maquette
         d.update(detail="", choix=niveaux() + [{"cle": "accepter", "libelle": "Texte"}])
     elif c == "hors_table":
-        d.update(question="Titre absent de la table des matières", choix=[{"cle": "accepter", "libelle": "Le garder"}] + niveaux(current) + [texte])
+        d.update(question="Absent de la table des matières", detail="", choix=[{"cle": "accepter", "libelle": "Le garder"}] + niveaux(current) + [texte])
     elif c == "titre_introuvable":
-        d.update(question="Titre de la table des matières introuvable",
+        d.update(question="Titre de la table des matières introuvable", detail=f"« {msg(r'« (.*?) » est dans')} »" + (" : est-ce ce paragraphe ?" if path else "."),
                  choix=([{"cle": f"niveau:{n}", "libelle": f"Marquer comme {nom.lower()}"} for n, nom in lv.items()] if path else [])
                  + [{"cle": "accepter", "libelle": "Ignorer"}])
     elif c == "titre_signale":
-        d.update(question="Signalé : différent de la table des matières",
-                 detail=f"Corriger le titre dans source/{path.name if path else 'texte.md'}, ligne {ln}, puis répondre.",
-                 choix=[{"cle": "accepter", "libelle": "Corrigé"}, {"cle": "designaler", "libelle": "Retirer le signalement"}])
+        d.update(question="Différent de la table des matières", detail="Corrigez le titre (✎ Modifier), puis cliquez « Corrigé ».",
+                 choix=[{"cle": "accepter", "libelle": "Corrigé"}, {"cle": "designaler", "libelle": "Ne plus signaler"}])
     elif c == "niveau_superieur":
-        d.update(question="Les titres de premier niveau sont-ils des parties ou des chapitres ?", detail=item.message.split(" : ")[0] + ".",
+        d.update(question="Titres de premier niveau : parties ou chapitres ?", detail=item.message.split(" : ")[0].capitalize() + ".",
                  choix=[{"cle": "top:part", "libelle": "Des parties"}, {"cle": "top:chapter", "libelle": "Des chapitres"}])
     elif c == "rubrique":
-        d.update(question="Titre qui revient plusieurs fois", detail=item.message.split(" : choisir")[0]
-                 + ". Sa mise en page se choisit encore avec la commande « rubriques ».")
+        d.update(question="Titre répété", detail=item.message.split(" : choisir")[0] + ". Sa mise en page se règle avec la commande « rubriques ».")
     elif c == "table_presente":
-        d.update(question="Une table des matières est écrite dans le texte", choix=[{"cle": "accepter", "libelle": "La garder"}])
+        d.update(question="Table des matières écrite dans le texte", detail="", choix=[{"cle": "accepter", "libelle": "La garder"}])
     elif c == "intertitre_incorpore":
-        d.update(question="En faire un intertitre ?", detail=item.message.split(" : ")[0] + ".",
+        d.update(question="En faire un intertitre ?", detail=f"« {msg(r'« (.*?) » ouvre')} » ouvre le paragraphe.",
                  choix=[{"cle": "intertitre", "libelle": "En faire un intertitre"}, keep])
     elif c in ("suite_tapee", "numerotation_incoherente") and path and path.is_file():
         run, inside = _run_of(read(path), item.key)
@@ -133,13 +138,13 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                      choix=[{"cle": "convertir", "libelle": "Convertir en liste" + (", avec la liste intérieure en retrait" if inside else "")}]
                      + ([{"cle": "convertir-plat", "libelle": "Convertir, tout au même niveau"}] if inside else []) + [keep])
     elif c == "tableau":
-        d.update(question="Ce tableau est-il correct ?", detail=item.message.split(" : ")[0].capitalize() + ".",
+        d.update(question="Ce tableau est-il correct ?", detail=f"{msg(r'tableau de (\d+) colonnes')} colonnes : vérifiez lignes, colonnes et en-tête.",
                  choix=[{"cle": "accepter", "libelle": "Oui"}])
     elif c == "image_absente":
         near = re.search(r"après « …(.*) » :", item.message)
-        d.update(question="Une formule ou une image manque ici",
-                 detail=f"Juste après « …{near.group(1) if near else ''} ». Sa place est marquée en orange dans le texte. Chercher ces mots dans le document d'origine (Ctrl+F) pour la retrouver.",
-                 champ={"libelle": "Formule ou texte à insérer", "valeur": ""}, rang=item.data.get("rang", 0), symboles=[[n, s.split()] for n, s in SYMBOLES],
+        d.update(question="Formule ou image manquante",
+                 detail=f"Sa place est en orange dans le texte, après « …{near.group(1) if near else ''} ». Retrouvez-la dans le document d'origine (Ctrl+F sur ces mots).",
+                 champ={"libelle": "Formule ou texte", "valeur": ""}, rang=item.data.get("rang", 0), symboles=[[n, s.split()] for n, s in SYMBOLES],
                  choix=[{"cle": "inserer", "libelle": "Insérer"}, {"cle": "retirer", "libelle": "Rien ne manque"}])
     elif c == "titre_absent":
         d.update(question="Titre du livre", detail="", champ={"libelle": "Titre", "valeur": ""}, choix=[{"cle": "titre", "libelle": "Enregistrer"}])
@@ -147,8 +152,8 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
         d.update(question="Auteur du livre", detail="", champ={"libelle": "Auteur", "valeur": ""},
                  choix=[{"cle": "auteur", "libelle": "Enregistrer"}, {"cle": "accepter", "libelle": "Pas d'auteur"}])
     elif c == "epaisseur_papier":
-        d.update(question="Épaisseur du papier", detail=item.message.split(" ; la tranche")[0].capitalize()
-                 + ". La tranche et la marge intérieure en dépendent ; la valeur exacte se demande à l'imprimeur.",
+        d.update(question="Épaisseur du papier", detail=f"Estimée à {msg(r'estimée à ([\d.,]+ mm)').replace('.', ',')} par feuille, sans garantie. "
+                 "La tranche en dépend : demandez la valeur à l'imprimeur et saisissez-la dans ⚙ Réglages.",
                  choix=[{"cle": "accepter", "libelle": "Garder l'estimation"}])
     return d
 
@@ -168,7 +173,7 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
         return f, old + ("" if old.endswith("\n") or not old else "\n") + yaml.safe_dump(entry, allow_unicode=True)
     path, ln = _line(pub, item.where)
     if not path:
-        raise ValueError("Cet élément n'est rattaché à aucune ligne du texte.")
+        raise ValueError("Cette question ne correspond à aucune ligne du texte.")
     md = path.read_text(encoding="utf-8")
     lines = md.split("\n")
     line = lines[ln - 1]
@@ -179,11 +184,11 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
         lines[ln - 1] = _escape_text(title)
     elif choice in ("inserer", "retirer"):
         if choice == "inserer" and not value.strip():
-            raise ValueError("Écrire d'abord la formule ou le texte à insérer.")
+            raise ValueError("Écrivez d'abord la formule ou le texte.")
         parts = line.split(MISSING)
         k = item.data.get("rang", 0)
         if k >= len(parts) - 1:
-            raise ValueError("Le repère de cette formule n'est plus à sa place.")
+            raise ValueError("La place de cette formule a changé : rechargez la page.")
         joined = MISSING.join(parts[:k + 1])
         rest = MISSING.join(parts[k + 1:])
         if choice == "retirer" and (not rest or rest[0] in " ,.;:)"):  # sans laisser deux espaces ni d'espace avant la ponctuation
@@ -197,7 +202,7 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
     elif choice in ("convertir", "convertir-plat"):
         run, inside = _run_of(md, item.key)
         if not run:
-            raise ValueError("Cette liste n'est plus reconnue dans le texte.")
+            raise ValueError("Cette liste a changé : rechargez la page.")
         if choice == "convertir-plat":
             for r in inside:
                 r.nested = False
@@ -239,12 +244,12 @@ def decide(pub, item_id: str, choice: str, value: str = "") -> None:
     """Applique un choix : accepter, changer le texte ou la configuration, retirer un signalement. Un choix déjà fait est d'abord annulé."""
     pub = Path(pub)
     if choice == "inserer" and not value.strip():  # avant toute annulation : un choix refusé ne doit rien défaire
-        raise ValueError("Écrire d'abord la formule ou le texte à insérer.")
+        raise ValueError("Écrivez d'abord la formule ou le texte.")
     if item_id in _state(pub).get("decisions", {}) or item_id in revision.accepted(pub):
         undo(pub, item_id)
     items = {i.id: i for i in revision.collect(pub)}
     if item_id not in items:
-        raise ValueError("Ce point n'existe plus (le texte a changé) : recharger la page.")
+        raise ValueError("Cette question n'existe plus (le texte a changé) : rechargez la page.")
     item = items[item_id]
     if choice == "accepter":
         revision.accept(pub, [item_id], motif="accepté dans l'interface")
@@ -272,7 +277,7 @@ def undo(pub, item_id: str) -> None:
         text = f.read_text(encoding="utf-8")
         i = _find(text, rec)
         if i is None:
-            raise ValueError(f"Le passage a changé depuis cette décision : le corriger à la main dans {rec['fichier']}, vers la ligne {rec['ligne']}.")
+            raise ValueError(f"Passage modifié depuis cette réponse : impossible de l'annuler. Corrigez-le à la main (✎ Modifier), vers la ligne {rec['ligne']}.")
         i += len(rec["contexte"])
         f.write_text(text[:i] + rec["avant"] + text[i + len(rec["apres"]):], encoding="utf-8", newline="\n")
         decisions.pop(item_id)
@@ -287,7 +292,7 @@ def _locate(pub, bloc: str, ancien: str):
     md = f.read_text(encoding="utf-8")
     start = sum(len(l) + 1 for l in md.split("\n")[:int(ln) - 1])
     if not any(l == int(ln) and t == ancien for l, t in _blocks(md)) or md[start:start + len(ancien)] != ancien:
-        raise ValueError("Ce paragraphe a changé depuis son affichage : recharger la page.")
+        raise ValueError("Ce paragraphe a changé entre-temps : rechargez la page.")
     return f, md, start
 
 
@@ -320,14 +325,14 @@ def _note_file(pub, label: str):
         md = f.read_text(encoding="utf-8")
         if (m := re.search(rf"^\[\^{re.escape(label)}\]: .*$", md, re.M)):
             return f, md, m
-    raise ValueError("Cette note n'existe plus : recharger la page.")
+    raise ValueError("Cette note n'existe plus : rechargez la page.")
 
 
 def edit_note(pub, label: str, texte: str) -> None:
     """Change le texte d'une note de bas de page."""
     texte = " ".join(texte.split())
     if not texte:
-        raise ValueError("Une note ne peut pas être vide : la supprimer plutôt.")
+        raise ValueError("Une note vide ne peut pas être enregistrée : supprimez-la plutôt.")
     f, md, m = _note_file(pub, label)
     _commit(Path(pub), f, md, md[:m.start()] + f"[^{label}]: {texte}" + md[m.end():], quoi=f"Note {label} modifiée")
 
@@ -339,7 +344,7 @@ def delete_note(pub, label: str) -> None:
     ref = f"[^{label}]"
     cut = md[:m.start()] + md[m.end() + (md[m.end():m.end() + 1] == "\n"):]  # la définition et sa fin de ligne
     if ref not in cut:
-        raise ValueError("L'appel de cette note n'est plus dans le texte : recharger la page.")
+        raise ValueError("L'appel de cette note n'est plus dans le texte : rechargez la page.")
     i = cut.index(ref)
     lot = uuid.uuid4().hex[:8]
     _commit(Path(pub), f, md, cut, lot, f"Note {label} supprimée")
@@ -351,7 +356,7 @@ def edit_block(pub, bloc: str, ancien: str, nouveau: str, notes: list | None = N
     l'utilisateur a vu : s'il a changé depuis, on refuse. La modification s'annule (la dernière d'abord) avec `undo_edit`."""
     nouveau = nouveau.replace("\r\n", "\n").strip("\n")
     if not nouveau.strip():
-        raise ValueError("Un paragraphe ne peut pas être vide : le supprimer plutôt.")
+        raise ValueError("Un paragraphe vide ne peut pas être enregistré : supprimez-le plutôt.")
     f, md, start = _locate(pub, bloc, ancien)
     new = md[:start] + nouveau + md[start + len(ancien):]
     if not notes:
@@ -392,7 +397,7 @@ def merge_block(pub, bloc: str, ancien: str) -> None:
 def restyle(text: str, style: str) -> str:
     """Le même paragraphe dans un autre style : « texte », « citation » ou « niveau:N » (titre). Listes, tableaux et directives : refusés."""
     if re.match(r"^\s*(\d+[.)]|[-*+]) |^\||^<!--|^```", text):
-        raise ValueError("Ce paragraphe est une liste, un tableau ou un bloc spécial : son style ne se change pas ici.")
+        raise ValueError("Le style d'une liste ou d'un tableau ne se change pas ici.")
     body = re.sub(r"^#{1,6} ", "", re.sub(r"^> ?", "", text, flags=re.M))
     if style.startswith("niveau:"):
         body = " ".join(body.split("\n"))
@@ -409,7 +414,7 @@ def set_levels(pub, niveau: int, titres: list) -> None:
     """Donne le même niveau (1 = le plus haut) à plusieurs titres `[{bloc, ancien}]`, en une seule modification annulable. Du dernier au premier :
     un titre sur plusieurs lignes ramené sur une ligne ne décale alors pas les identifiants (fichier:ligne) des suivants."""
     if not titres:
-        raise ValueError("Aucun titre choisi.")
+        raise ValueError("Cochez au moins un titre.")
     if str(niveau) not in "123456" or len(str(niveau)) != 1:
         raise ValueError("Niveau de titre inconnu.")
     import uuid
@@ -431,7 +436,7 @@ def undo_edit(pub, rang: int | None = None) -> None:
         raise ValueError("Aucune modification à annuler.")
     rang = len(mods) - 1 if rang is None else int(rang)
     if not 0 <= rang < len(mods):
-        raise ValueError("Cette modification n'existe plus : recharger la page.")
+        raise ValueError("Cette modification n'existe plus : rechargez la page.")
     lot = mods[rang].get("lot")
     group, done = [j for j, r in enumerate(mods) if lot and r.get("lot") == lot] or [rang], []
     last = group[-1] == len(mods) - 1
@@ -461,7 +466,7 @@ def _revert(pub: Path, rec: dict) -> None:
     text = f.read_text(encoding="utf-8")
     at = _find(text, rec)
     if at is None:
-        raise ValueError(f"Le passage a changé depuis cette modification : le corriger à la main dans {rec['fichier']}, vers la ligne {rec['ligne']}.")
+        raise ValueError(f"Passage modifié depuis : impossible d'annuler. Corrigez-le à la main (✎ Modifier), vers la ligne {rec['ligne']}.")
     at += len(rec["contexte"])
     f.write_text(text[:at] + rec["avant"] + text[at + len(rec["apres"]):], encoding="utf-8", newline="\n")
 
@@ -577,9 +582,9 @@ def book(pub) -> dict:
     if any(r["titre"] for r in table["lignes"]):
         same = sum(1 for r in table["lignes"] if r["titre"] and (r["toc"] or not table["avec_table"]) and not r["signale"])
         points.append({"id": LOT, "etape": "titres", "niveau": "doute", "question": "Les titres du livre",
-                       "detail": f"{same} titres identiques à la table des matières : à valider d'un coup." if table["avec_table"]
-                       else f"{same} titres trouvés dans le texte, sans table des matières pour les vérifier : relire la liste et la valider.",
-                       "choix": [{"cle": "comparer", "libelle": "Comparer et valider"}], "champ": None, "bloc": None,
+                       "detail": f"{same} titres identiques à la table des matières, à valider d'un coup." if table["avec_table"]
+                       else f"{same} titres trouvés, sans table des matières pour comparer : relisez la liste.",
+                       "choix": [{"cle": "comparer", "libelle": "Voir la liste"}], "champ": None, "bloc": None,
                        "choisi": "accepter" if state.get("titres_valides") else None, "valeur": ""})
     return {"titre": cfg.get("title") or pub.name, "auteur": cfg.get("author") or "", "etapes": STEPS, "sections": sections,
             "points": points, "niveaux": _levels(cfg), "prochaine_note": next_note(pub), "modifications": len(state.get("modifications", [])), "historique": history(pub), "manque": MISSING, "retablir": [_summary(g[0]) for g in state.get("annulees", [])[-1:]], "notes": notes, "relu": state.get("relu", []), "table": table}
@@ -602,7 +607,7 @@ class Job:
     def start(self, fn, **info) -> None:
         with self.lock:
             if self.state["etat"] == "en cours":
-                raise ValueError("Un travail est déjà en cours : attendre sa fin.")
+                raise ValueError("Une composition est déjà en cours : attendez qu'elle finisse.")
             self.state, self.t0 = {"etat": "en cours", "numero": self.state["numero"] + 1, **info}, time.monotonic()
         threading.Thread(target=self._run, args=(fn,), daemon=True).start()
 
@@ -664,7 +669,7 @@ def import_upload(pub, nom: str, donnees: str, remplacer: bool = False) -> dict:
     from .importers import FORMATS, TOC_FILE, import_text, summary
     nom = Path(nom).name
     if Path(nom).suffix.lower() not in FORMATS:
-        raise ValueError(f"Format non pris en charge : {Path(nom).suffix or nom}. Formats : {', '.join(FORMATS)}.")
+        raise ValueError(f"Format non pris en charge ({Path(nom).suffix or nom}). Formats acceptés : {', '.join(FORMATS)}.")
     src = Path(pub) / "source"
     src.mkdir(exist_ok=True)
     old = [p for p in src.iterdir() if p.is_file() and (p.suffix.lower() == ".md" or p.suffix.lower() in FORMATS and p.name != TOC_FILE)]
@@ -718,7 +723,7 @@ def trash_book(library: Path, nom: str) -> None:
 def _library_book(library: Path, nom: str, create: bool) -> Path:
     nom = re.sub(r'[\\/:*?"<>|]', "", nom).strip().strip(".")
     if not nom:
-        raise ValueError("Donner un nom au livre.")
+        raise ValueError("Donnez un nom au livre.")
     pub = Path(library) / nom
     if create:
         if pub.exists():
@@ -734,7 +739,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
 
     def changer():  # un travail de fond appartient à son livre : pas de changement de livre pendant qu'il tourne ; l'état du précédent est oublié
         if "en cours" in (apercu.state["etat"], calcul.state["etat"]):
-            raise ValueError("Un travail est en cours (aperçu, comparaison ou calcul) : attendre sa fin.")
+            raise ValueError("Une composition est en cours : attendez qu'elle finisse.")
         apercu.state, calcul.state = {"etat": "aucun", "numero": apercu.state["numero"]}, {"etat": "aucun", "numero": calcul.state["numero"]}
 
     def open_book(q):
@@ -753,12 +758,12 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
         pub = None
     def delete_book(q):
         if library is None:
-            raise ValueError("Pas de liste de livres ouverte.")
+            raise ValueError("Aucune liste de livres ouverte.")
         trash_book(library, str(q["nom"]))
 
     def import_into(q):  # depuis la liste des livres : remplacer le texte d'un livre sans l'ouvrir d'abord
         if library is None:
-            raise ValueError("Pas de liste de livres ouverte.")
+            raise ValueError("Aucune liste de livres ouverte.")
         return import_upload(_library_book(library, str(q["nom"]), create=False), str(q["fichier"]), str(q["donnees"]), True)
     actions_import = {"/api/supprimer-livre": delete_book, "/api/importer-livre": import_into, "/api/niveaux": lambda q: set_levels(pub, int(q["niveau"]), q["titres"]),
                       "/api/importer": lambda q: import_upload(pub, str(q["nom"]), str(q["donnees"]), bool(q.get("remplacer")))}

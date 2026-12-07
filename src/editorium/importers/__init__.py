@@ -139,11 +139,11 @@ def summary(stats: dict, warn: list[str]) -> list[str]:
     out = ["Texte importé : " + (", ".join(found) if found else "aucun titre ni citation trouvé") + "."]
     for w in warn:
         if w.startswith("page de titre non importée"):
-            out.append("La page de titre (« " + w.split(" : ", 1)[-1] + " ») n'est pas dans le texte. Elle se refait dans Réglages du livre > Pages de début.")
+            out.append("Page de titre (« " + w.split(" : ", 1)[-1] + " ») non importée : elle se refait dans ⚙ Réglages > Pages de début.")
         elif w == TIP:
-            out.append("Astuce : un fichier avec de vrais styles de titre (Titre 1, Titre 2…) et le style « Citation » est mieux compris.")
+            out.append("Conseil : des styles de titre (Titre 1, Titre 2…) et « Citation » dans le fichier améliorent la détection.")
         elif w.startswith(("aucun titre natif", "titres devinés")):
-            out.append("Ce fichier n'a pas de styles de titre : les titres ont été devinés. Vérifiez-les à l'étape « Titres ».")
+            out.append("Pas de styles de titre dans le fichier : titres devinés, à vérifier à l'étape « Titres ».")
         else:
             out.append(w[0].upper() + w[1:] + ("" if w.endswith(".") else "."))
     return out

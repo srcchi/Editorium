@@ -100,7 +100,7 @@ def set_setting(pub, key: str, value) -> None:
         try:
             value = None if str(value).strip() == "" else float(str(value).replace(",", "."))
         except ValueError:
-            raise ValueError("L'épaisseur d'une feuille s'écrit en millimètres, par exemple 0,10.") from None
+            raise ValueError("Épaisseur en millimètres, par exemple 0,10.") from None
         if value is not None and not 0.03 <= value <= 0.5:
             raise ValueError("Une feuille mesure entre 0,03 et 0,5 mm d'épaisseur.")
     if key == "multiple":
@@ -122,25 +122,25 @@ def set_setting(pub, key: str, value) -> None:
 # num = nombre entre deux bornes ; int = entier ; bool ; choix = liste ; marge = « auto » ou un nombre. Le reste de la configuration
 # (listes, tableaux, notes, table des matières, qualité) reste à écrire à la main dans config/publication.yaml.
 CHAMPS = [
-    ("Texte", [("font.size_pt", "Corps du texte (points)", "num", (8, 14)), ("font.leading", "Interligne (× le corps)", "num", (1.0, 2.0)),
+    ("Texte", [("font.size_pt", "Taille du texte (pt)", "num", (8, 14)), ("font.leading", "Interligne (× taille du texte)", "num", (1.0, 2.0)),
                ("paragraph.indent_mm", "Alinéa (mm)", "num", (0, 15)), ("justify", "Texte justifié", "bool", None),
                ("font.main", "Police du texte", "choix", ["Libertinus Serif", "Latin Modern Roman"]),
                ("font.sans", "Police sans empattement", "choix", ["Libertinus Sans", "Latin Modern Sans"])]),
     ("Page", [("margins_mm.outer", "Marge extérieure (mm)", "num", (8, 25)), ("margins_mm.top", "Marge du haut (mm)", "num", (10, 30)),
               ("margins_mm.bottom", "Marge du bas (mm)", "num", (10, 30)),
-              ("margins_mm.inner", "Marge intérieure (mm, ou « auto » : selon la tranche)", "marge", (10, 35))]),
-    ("Titres", [("headings.align", "Chapitres", "choix", ["left", "center"]), ("headings.family", "Police des titres", "choix", ["serif", "sans"]),
-                ("headings.part_scale", "Taille des parties (× le corps)", "num", (1.2, 3.5)), ("headings.h1_scale", "Taille des chapitres", "num", (1.0, 2.5)),
-                ("headings.h2_scale", "Taille des sections", "num", (0.9, 1.6)), ("headings.chapter_drop", "Espace avant un chapitre (× le corps)", "num", (0, 10)),
-                ("headings.chapter_after", "Espace après un titre de chapitre", "num", (0, 6)),
+              ("margins_mm.inner", "Marge intérieure (mm, ou « auto » selon l'épaisseur)", "marge", (10, 35))]),
+    ("Titres", [("headings.align", "Alignement des chapitres", "choix", ["left", "center"]), ("headings.family", "Police des titres", "choix", ["serif", "sans"]),
+                ("headings.part_scale", "Taille des titres de partie (× texte)", "num", (1.2, 3.5)), ("headings.h1_scale", "Taille des titres de chapitre (× texte)", "num", (1.0, 2.5)),
+                ("headings.h2_scale", "Taille des intertitres (× texte)", "num", (0.9, 1.6)), ("headings.chapter_drop", "Espace avant un chapitre (× texte)", "num", (0, 10)),
+                ("headings.chapter_after", "Espace après un titre de chapitre (× texte)", "num", (0, 6)),
                 ("numbering", "Numérotation des titres", "choix", ["none", "chapters", "sections"]),
-                ("chapter_start", "Un chapitre commence", "choix", ["right", "any"])]),
-    ("Citations", [("quotes.indent_mm", "Retrait des citations (mm)", "num", (0, 25)), ("quotes.italic", "Citations en italique", "bool", None),
-                   ("quotes.block_lines", "Citation en retrait au-delà de (lignes ; 0 = jamais)", "int", (0, 10)),
-                   ("quotes.inline_italic", "Citation courte en italique", "bool", None), ("quotes.space_pt", "Espace autour d'une citation (points)", "num", (0, 20))]),
+                ("chapter_start", "Début des chapitres", "choix", ["right", "any"])]),
+    ("Citations", [("quotes.indent_mm", "Retrait (mm)", "num", (0, 25)), ("quotes.italic", "En italique", "bool", None),
+                   ("quotes.block_lines", "Citation entre guillemets détachée au-delà de (lignes, 0 = jamais)", "int", (0, 10)),
+                   ("quotes.inline_italic", "Citation courte en italique", "bool", None), ("quotes.space_pt", "Espace autour (pt)", "num", (0, 20))]),
     ("Pages de début", [("front.half_title", "Faux-titre (+ verso blanc)", "bool", None), ("front.title_page", "Page de titre (+ verso)", "bool", None),
-                        ("front.legal", "Mentions légales au verso de la page de titre", "bool", None), ("front.subtitle", "Sous-titre", "texte", None),
-                        ("front.translator", "Traducteur (écrit « traduit par … »)", "texte", None), ("front.publisher", "Éditeur", "texte", None),
+                        ("front.legal", "Mentions légales (verso de la page de titre)", "bool", None), ("front.subtitle", "Sous-titre", "texte", None),
+                        ("front.translator", "Traducteur", "texte", None), ("front.publisher", "Éditeur", "texte", None),
                         ("front.copyright", "Copyright", "texte", None), ("front.isbn", "ISBN", "texte", None),
                         ("front.legal_deposit", "Dépôt légal", "texte", None), ("front.printer", "Imprimeur", "texte", None)]),
 ]

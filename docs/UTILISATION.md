@@ -122,8 +122,8 @@ headings:
 ```
 (`h1_scale`, `h2_scale`, `part_scale` restent les tailles de base du chapitre, de la section et de la partie.)
 
-Plan du livre > « Modifier le niveau de plusieurs titres » : cocher des titres (Maj + clic pour une série), choisir le niveau, « Appliquer » ; la flèche ↶ en haut à droite (Ctrl+Z) les rétablit ensemble, ↷ (Ctrl+Y) refait. Aide (« ? ») et « Réglages du livre » sont aussi en haut à droite. Liste des livres : « Changer le texte » remplace le texte d'un livre, « Retirer de la liste » range son dossier dans `_corbeille/`.
-Dans l'interface, « Réglages du livre » > « Personnaliser la charte » modifie les plus courants (corps, interligne, alinéa, marges, titres, citations) sans écrire le YAML.
+Plan du livre > « Changer le niveau de plusieurs titres » : cocher des titres (Maj + clic pour une série), choisir le niveau, « Appliquer » ; la flèche ↶ en haut à droite (Ctrl+Z) les rétablit ensemble, ↷ (Ctrl+Y) refait. Aide (« ? ») et « ⚙ Réglages » sont aussi en haut à droite. Liste des livres : « Changer le texte » remplace le texte d'un livre, « Retirer de la liste » range son dossier dans `_corbeille/`.
+Dans l'interface, « ⚙ Réglages » > « Ajuster la charte pour ce livre » modifie les plus courants (corps, interligne, alinéa, marges, titres, citations) sans écrire le YAML.
 Pages de début (facultatives, `front:` dans publication.yaml ou panneau « Pages de début ») : `half_title` (faux-titre + verso blanc), `title_page` (page de titre + verso), `legal` (mentions légales au verso, exige `title_page`), puis `subtitle`, `translator`, `publisher`, `copyright`, `isbn`, `legal_deposit`, `printer` (textes écrits tels quels).
 La liste complète des réglages et leurs valeurs permises : `styles/defaut.yaml` et `profiles/defaut.yaml`.
 Une clé inconnue ou une valeur invalide arrête le build avec un message clair.

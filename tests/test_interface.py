@@ -61,7 +61,7 @@ def test_title_decision_changes_the_text_and_is_undone_alone(tmp_path):
     assert "\n### C'est pourquoi nous\n" in _text(pub) and "Fin modifiée." in _text(pub) and item not in revision.accepted(pub)
     decide(pub, item, "texte")
     (pub / "source" / "texte.md").write_text(_text(pub).replace("C'est pourquoi nous", "C'est pourquoi"), encoding="utf-8")
-    with pytest.raises(ValueError, match="a changé"):                 # le passage lui-même a changé : on ne touche à rien
+    with pytest.raises(ValueError, match="Passage modifié"):                 # le passage lui-même a changé : on ne touche à rien
         undo(pub, item)
 
 
@@ -85,7 +85,7 @@ def test_list_with_inner_list_and_missing_formula(tmp_path):
     first = next(p for p in book(pub)["points"] if p["id"].startswith("tableaux:image_absente") and not p["choisi"])["id"]
     decide(pub, first, "retirer")
     assert "Soit et √−1 ici." in _text(pub)
-    with pytest.raises(ValueError, match="Écrire d'abord"):
+    with pytest.raises(ValueError, match="Écrivez d'abord"):
         decide(pub, second, "inserer", " ")
 
 
@@ -132,7 +132,7 @@ def test_server_actions(server):
     assert _ask(s, "POST", "/api/signaler", {"cle": "un", "oui": True})[0] == 200
     assert [p["id"] for p in book(pub)["points"] if p["id"].startswith("table_des_matieres:titre_signale")] == ["table_des_matieres:titre_signale:un"]
     status, body = _ask(s, "POST", "/api/decider", {"id": "inconnu", "choix": "accepter"})
-    assert status == 400 and "recharger" in json.loads(body)["erreur"]
+    assert status == 400 and "rechargez" in json.loads(body)["erreur"]
 
 
 def test_server_refuses_other_sites(server):
@@ -394,7 +394,7 @@ def test_an_older_modification_can_be_undone_alone(tmp_path):
     assert _text(pub) == MD
     edit_block(pub, ids()["Fin."], "Fin.", "Fin A")
     edit_block(pub, ids()["Fin A"], "Fin A", "Fin B")  # même passage retouché : l'ancienne ne peut plus s'annuler seule
-    with pytest.raises(ValueError, match="a changé"):
+    with pytest.raises(ValueError, match="Passage modifié"):
         undo_edit(pub, 0)
     with pytest.raises(ValueError, match="n'existe plus"):
         undo_edit(pub, 9)
