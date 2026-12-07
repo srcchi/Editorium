@@ -55,5 +55,5 @@ GUI, exécutable, installateur, éditeur intégré, création graphique de couve
 ## Première tâche
 Examiner l'environnement (Python, LuaLaTeX, outils), proposer une architecture minimale, lister les choix restants, proposer les premières étapes. Priorité : Markdown → LaTeX → LuaLaTeX → PDF A5.
 
-## V2.0 (lointain)
+## Phase 2 (lointain)
 Entrées PDF/docx/odt/epub/txt ; identification des sections sans LLM ; liste des vérifications à confirmer par l'utilisateur.

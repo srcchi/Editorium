@@ -1,4 +1,4 @@
-# V3 — Interface de relecture (cahier des charges)
+# Phase 3 — Interface de relecture (cahier des charges)
 
 Statut : **validé** par l'utilisateur le 2026-12-03. Étape en cours : 0 (maquette, `docs/maquette.html`).
 

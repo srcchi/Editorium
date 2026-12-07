@@ -1,4 +1,4 @@
-# V2.0 — Importation et relecture de la structure (cahier des charges)
+# Phase 2 — Importation et relecture de la structure (cahier des charges)
 
 Statut (fin de session du 2026-12-02) : cadré avec l'utilisateur et PARTIELLEMENT mis en œuvre : voir les paragraphes « MISE EN ŒUVRE » ci-dessous
 (relecture `revision`, rubriques, numérotations, intertitres incorporés, niveau « partie »). Reste à faire : titres non marqués dans un texte sans styles

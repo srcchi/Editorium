@@ -1,4 +1,4 @@
-"""Interface de relecture (V3, étape 1) : un serveur local (bibliothèque standard) sert une page et le livre en JSON.
+"""Interface de relecture (phase 3, étape 1) : un serveur local (bibliothèque standard) sert une page et le livre en JSON.
 
 Le texte reste `source/*.md`, les réponses restent `config/revision.yaml` : tout est lisible et modifiable sans l'interface.
 Une décision qui change le texte garde le passage d'avant et celui d'après (`decisions:` dans config/revision.yaml) : elle s'annule

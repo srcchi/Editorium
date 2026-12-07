@@ -1,4 +1,4 @@
-"""Relecture avant génération : l'entonnoir de validation de V2.0 (voir docs/V2_CAHIER_DES_CHARGES.md).
+"""Relecture avant génération : l'entonnoir de validation de phase 2 (voir docs/PHASE2_CAHIER_DES_CHARGES.md).
 
 Les détecteurs (œuvre, table des matières, structure, numérotations) produisent des ÉLÉMENTS de relecture : des ERREURS
 (contradictions prouvées, présentées d'abord) et des DOUTES. L'utilisateur les corrige dans le texte ou la configuration
