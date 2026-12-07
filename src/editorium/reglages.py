@@ -1,0 +1,241 @@
+"""Réglages du livre choisis dans l'interface (charte, papier, tranche) : lecture et écriture de config/publication.yaml.
+
+L'écriture change UNE ligne du fichier et laisse le reste (commentaires compris) tel quel ; seul un fichier écrit en notation
+`{ … }` sur une ligne est réécrit en entier (les commentaires y sont perdus).
+"""
+import re
+from pathlib import Path
+
+import yaml
+
+from .build import ROOT, _yaml, load_config
+
+KEYS = {"style": ["style"], "papier": ["printing", "interior", "paper"], "epaisseur": ["printing", "interior", "caliper_mm"],
+        "multiple": ["printing", "page_multiple"]}
+
+
+def styles() -> dict:
+    """{nom de charte : première ligne de commentaire de son fichier}."""
+    out = {}
+    for f in sorted((ROOT / "styles").glob("*.yaml"), key=lambda f: (f.stem != "defaut", f.stem)):  # la charte par défaut d'abord
+        first = f.read_text(encoding="utf-8").split("\n", 1)[0]
+        out[f.stem] = first.lstrip("# ").strip() if first.startswith("#") else ""
+    return out
+
+
+def set_yaml_value(text: str, path: list[str], value) -> str:
+    """`text` avec la clé `path` (ex. ["printing", "interior", "caliper_mm"]) à `value`, les autres lignes inchangées."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    start, end, indent = 0, len(lines), 0
+    for depth, key in enumerate(path):
+        found = next((i for i in range(start, end) if re.match(rf"^{' ' * indent}{re.escape(key)}:(\s|$)", lines[i])), None)
+        last = depth == len(path) - 1
+        if found is not None and not last and lines[found].split(":", 1)[1].split("#")[0].strip():
+            return _rewrite(text, path, value)  # notation « { … } » sur une ligne : on réécrit le fichier
+        if last or found is None:
+            for k in path[depth:-1]:  # clés intermédiaires absentes : créées à la suite
+                lines.insert(end, f"{' ' * indent}{k}:")
+                end, indent = end + 1, indent + 2
+            if found is not None and last:
+                lines[found] = f"{' ' * indent}{path[-1]}: {_scalar(value)}"
+            else:
+                lines.insert(end, f"{' ' * indent}{path[-1]}: {_scalar(value)}")
+            break
+        j = found + 1  # le bloc de cette clé : les lignes plus décalées, vides ou en commentaire
+        while j < end and (not lines[j].strip() or lines[j].lstrip().startswith("#") or len(lines[j]) - len(lines[j].lstrip()) > indent):
+            j += 1
+        while j > found + 1 and (not lines[j - 1].strip() or lines[j - 1].lstrip().startswith("#")):
+            j -= 1  # les lignes vides et commentaires de fin appartiennent à la suite
+        start, end, indent = found + 1, j, indent + 2
+    return "\n".join(lines) + "\n"
+
+
+def _scalar(value) -> str:
+    return yaml.safe_dump(value, default_flow_style=True, allow_unicode=True, width=10**6).split("\n")[0]  # width : jamais de coupure de ligne
+
+
+def _rewrite(text: str, path: list[str], value=None, remove: bool = False) -> str:
+    """Le fichier entier réécrit (clés en notation `{ … }` sur une ligne) avec `path` changé ou retiré ; les commentaires sont perdus."""
+    data = yaml.safe_load(text) or {}
+    node = data
+    for k in path[:-1]:
+        if remove and not isinstance(node.get(k), dict):
+            return text
+        node = node.setdefault(k, {})
+    if remove:
+        node.pop(path[-1], None)
+    else:
+        node[path[-1]] = value
+    return yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=10**6)
+
+
+def set_setting(pub, key: str, value) -> None:
+    """Écrit un réglage (`style`, `papier`, `epaisseur`, `multiple`) après l'avoir vérifié ; refuse (et ne touche à rien) s'il est invalide."""
+    pub = Path(pub)
+    if key not in KEYS:
+        raise ValueError(f"Réglage inconnu : {key}")
+    if key == "style" and value not in styles():
+        raise ValueError(f"Charte inconnue : {value}")
+    if key == "papier" and value not in _yaml(ROOT / "profiles" / "papiers.yaml"):
+        raise ValueError(f"Papier inconnu : {value}")
+    if key == "epaisseur":
+        try:
+            value = None if str(value).strip() == "" else float(str(value).replace(",", "."))
+        except ValueError:
+            raise ValueError("L'épaisseur d'une feuille s'écrit en millimètres, par exemple 0,10.") from None
+        if value is not None and not 0.03 <= value <= 0.5:
+            raise ValueError("Une feuille mesure entre 0,03 et 0,5 mm d'épaisseur.")
+    if key == "multiple":
+        value = int(value)
+        if value not in (2, 4):
+            raise ValueError("Le nombre de pages est un multiple de 2 (recto verso) ou de 4 (cahiers).")
+    f = pub / "config" / "publication.yaml"
+    old = f.read_text(encoding="utf-8") if f.is_file() else ""
+    f.parent.mkdir(exist_ok=True)
+    f.write_text(set_yaml_value(old, KEYS[key], value), encoding="utf-8", newline="\n")
+    try:
+        load_config(pub)
+    except SystemExit as e:  # valeur refusée par le contrôle de la configuration
+        f.write_text(old, encoding="utf-8", newline="\n")
+        raise ValueError(str(e)) from None
+
+
+# Réglages de la charte proposés dans l'interface : (clé de la configuration, libellé, type, limites ou choix).
+# num = nombre entre deux bornes ; int = entier ; bool ; choix = liste ; marge = « auto » ou un nombre. Le reste de la configuration
+# (listes, tableaux, notes, table des matières, qualité) reste à écrire à la main dans config/publication.yaml.
+CHAMPS = [
+    ("Texte", [("font.size_pt", "Corps du texte (points)", "num", (8, 14)), ("font.leading", "Interligne (× le corps)", "num", (1.0, 2.0)),
+               ("paragraph.indent_mm", "Alinéa (mm)", "num", (0, 15)), ("justify", "Texte justifié", "bool", None),
+               ("font.main", "Police du texte", "choix", ["Libertinus Serif", "Latin Modern Roman"]),
+               ("font.sans", "Police sans empattement", "choix", ["Libertinus Sans", "Latin Modern Sans"])]),
+    ("Page", [("margins_mm.outer", "Marge extérieure (mm)", "num", (8, 25)), ("margins_mm.top", "Marge du haut (mm)", "num", (10, 30)),
+              ("margins_mm.bottom", "Marge du bas (mm)", "num", (10, 30)),
+              ("margins_mm.inner", "Marge intérieure (mm, ou « auto » : selon la tranche)", "marge", (10, 35))]),
+    ("Titres", [("headings.align", "Chapitres", "choix", ["left", "center"]), ("headings.family", "Police des titres", "choix", ["serif", "sans"]),
+                ("headings.part_scale", "Taille des parties (× le corps)", "num", (1.2, 3.5)), ("headings.h1_scale", "Taille des chapitres", "num", (1.0, 2.5)),
+                ("headings.h2_scale", "Taille des sections", "num", (0.9, 1.6)), ("headings.chapter_drop", "Espace avant un chapitre (× le corps)", "num", (0, 10)),
+                ("headings.chapter_after", "Espace après un titre de chapitre", "num", (0, 6)),
+                ("numbering", "Numérotation des titres", "choix", ["none", "chapters", "sections"]),
+                ("chapter_start", "Un chapitre commence", "choix", ["right", "any"])]),
+    ("Citations", [("quotes.indent_mm", "Retrait des citations (mm)", "num", (0, 25)), ("quotes.italic", "Citations en italique", "bool", None),
+                   ("quotes.block_lines", "Citation en retrait au-delà de (lignes ; 0 = jamais)", "int", (0, 10)),
+                   ("quotes.inline_italic", "Citation courte en italique", "bool", None), ("quotes.space_pt", "Espace autour d'une citation (points)", "num", (0, 20))]),
+    ("Pages de début", [("front.half_title", "Faux-titre (+ verso blanc)", "bool", None), ("front.title_page", "Page de titre (+ verso)", "bool", None),
+                        ("front.legal", "Mentions légales au verso de la page de titre", "bool", None), ("front.subtitle", "Sous-titre", "texte", None),
+                        ("front.translator", "Traducteur (écrit « traduit par … »)", "texte", None), ("front.publisher", "Éditeur", "texte", None),
+                        ("front.copyright", "Copyright", "texte", None), ("front.isbn", "ISBN", "texte", None),
+                        ("front.legal_deposit", "Dépôt légal", "texte", None), ("front.printer", "Imprimeur", "texte", None)]),
+]
+_SPEC = {p: (lab, t, arg) for _, fields in CHAMPS for p, lab, t, arg in fields}
+
+
+def _get(data: dict, path: str):
+    for k in path.split("."):
+        data = data.get(k) if isinstance(data, dict) else None
+    return data
+
+
+def _base(pub) -> dict:
+    """La configuration SANS les réglages du livre : base + charte choisie (ce vers quoi « rétablir » revient)."""
+    from .build import _merge
+    own = _yaml(Path(pub) / "config" / "publication.yaml")
+    style = own.get("style", "defaut")
+    cfg = _yaml(ROOT / "styles" / "defaut.yaml")
+    return cfg if style == "defaut" else _merge(cfg, _yaml(ROOT / "styles" / f"{style}.yaml"))
+
+
+def champs(pub) -> list:
+    """Les réglages de la charte avec leur valeur actuelle, celle de la charte, et s'ils sont modifiés pour CE livre."""
+    pub = Path(pub)
+    cfg, base, own = load_config(pub), _base(pub), _yaml(pub / "config" / "publication.yaml")
+    groups = []
+    for nom, fields in CHAMPS:
+        rows = []
+        for p, lab, t, arg in fields:
+            rows.append({"chemin": p, "libelle": lab, "type": t, "arg": arg, "valeur": _get(cfg, p), "base": _get(base, p), "modifie": _get(own, p) is not None})
+        groups.append({"nom": nom, "champs": rows})
+    return groups
+
+
+def _remove_lines(text: str, path: list[str]) -> str | None:
+    """`text` sans la clé `path` (et sans ses parents devenus vides) ; None si le fichier est en notation `{ … }` sur une ligne."""
+    lines, idx, indent, start = text.split("\n"), [], 0, 0
+    for key in path:
+        found = next((i for i in range(start, len(lines)) if re.match(rf"^{' ' * indent}{re.escape(key)}:(\s|$)", lines[i])), None)
+        if found is None:
+            return text  # déjà absente
+        idx.append(found)
+        if key != path[-1] and lines[found].split(":", 1)[1].split("#")[0].strip():
+            return None
+        start, indent = found + 1, indent + 2
+    for depth in range(len(idx) - 1, -1, -1):
+        i = idx[depth]
+        if depth < len(idx) - 1:  # un parent n'est retiré que s'il n'a plus d'enfant
+            nxt = next((l for l in lines[i + 1:] if l.strip() and not l.lstrip().startswith("#")), None)
+            if nxt is not None and len(nxt) - len(nxt.lstrip()) > len(lines[i]) - len(lines[i].lstrip()):
+                break
+        del lines[i]
+    return "\n".join(lines)
+
+
+def set_champ(pub, chemin: str, valeur) -> None:
+    """Change un réglage de la charte pour ce livre (valeur vide : rétablir celle de la charte). Vérifié avant d'être gardé."""
+    pub = Path(pub)
+    if chemin not in _SPEC:
+        raise ValueError(f"Réglage inconnu : {chemin}")
+    lab, t, arg = _SPEC[chemin]
+    f = pub / "config" / "publication.yaml"
+    old = f.read_text(encoding="utf-8") if f.is_file() else ""
+    path = chemin.split(".")
+    if valeur is None or valeur == "":
+        new = _remove_lines(old, path)
+        if new is None:  # notation sur une ligne : fichier réécrit
+            new = _rewrite(old, path, remove=True)
+    else:
+        try:
+            if t == "bool":
+                if not isinstance(valeur, bool):
+                    raise ValueError
+            elif t == "texte":
+                valeur = str(valeur).strip()
+            elif t == "choix":
+                if valeur not in arg:
+                    raise ValueError
+            elif t == "marge" and str(valeur).strip().lower() == "auto":
+                valeur = "auto"
+            elif t in ("num", "int", "marge"):
+                valeur = float(str(valeur).replace(",", "."))
+                if t == "int":
+                    if valeur != int(valeur):
+                        raise ValueError
+                    valeur = int(valeur)
+                elif valeur == int(valeur):
+                    valeur = int(valeur)
+                if not arg[0] <= valeur <= arg[1]:
+                    raise ValueError
+        except ValueError:
+            raise ValueError(f"« {lab} » : valeur refusée" + (f" (entre {arg[0]} et {arg[1]})" if t in ("num", "int", "marge") else "")
+                             + (f" (choix : {', '.join(arg)})" if t == "choix" else "") + ".") from None
+        new = set_yaml_value(old, path, valeur)
+    f.parent.mkdir(exist_ok=True)
+    f.write_text(new, encoding="utf-8", newline="\n")
+    try:
+        load_config(pub)
+    except SystemExit as e:  # refusé par le contrôle de la configuration
+        f.write_text(old, encoding="utf-8", newline="\n")
+        raise ValueError(str(e)) from None
+
+
+def read(pub) -> dict:
+    """Ce que la page affiche : charte, papier, épaisseur (déclarée ou estimée), couverture déjà calculée."""
+    pub = Path(pub)
+    cfg = load_config(pub)
+    papers = _yaml(ROOT / "profiles" / "papiers.yaml")
+    inner = cfg["printing"]["interior"]
+    cover = pub / "output" / "couverture.yaml"
+    return {"chartes": styles(), "charte": cfg["style"], "papiers": papers, "papier": inner["paper"], "epaisseur": inner.get("caliper_mm"),
+            "multiple": cfg["printing"]["page_multiple"],
+            "couverture": (yaml.safe_load(cover.read_text(encoding="utf-8")) or {}) if cover.is_file() else None,
+            "couverture_perimee": cover.is_file() and (pub / "config" / "publication.yaml").is_file() and (pub / "config" / "publication.yaml").stat().st_mtime > cover.stat().st_mtime}

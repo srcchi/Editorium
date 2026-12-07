@@ -1,0 +1,171 @@
+# Utilisation d'Editorium
+
+Installation : voir `SETUP.md`. Vérification : `python main.py doctor`.
+
+Commandes : `build` (génère), `revision` (relecture avant génération), `rubriques` et `numerotations` (choix et corrections détectés),
+`planche` (comparer des maquettes, épreuve à imprimer), `doctor`. Flux conseillé pour un nouveau texte : importer
+(`python main.py importer <dossier>` : .odt, .docx, .rtf, .txt, .epub, .pdf -> `source/<nom>.md`) -> `numerotations --propose` -> `revision` -> `build`.
+
+Avant d'importer : un fichier pré-traité est bien mieux détecté. Dans Word ou LibreOffice, appliquer les styles « Titre 1, 2, 3… » aux titres et le style « Citation » aux citations, plutôt qu'une mise en forme à la main (gras, centré, retrait). Sans styles, le moteur devine les titres (retrouvés, mais leur niveau est souvent faux) et ne retrouve pas les citations sans guillemets.
+
+## Une publication = un dossier
+```
+MaPublication/
+  source/texte.md          # le texte en Markdown (tous les source/*.md, par ordre alphabétique)
+  config/publication.yaml  # titre, auteur, réglages (tout est facultatif sauf si on veut changer un défaut)
+  output/                  # produit par le moteur (ignoré par Git)
+```
+Markdown : `#` chapitre, `##` section, `###` sous-section (ou `#` partie, `##` chapitre… avec `top_level: part`) ; *italique*, **gras**, citations `>`, listes.
+**Citations** : blocs `>` ; rendues en italique, avec un retrait réduit des deux côtés, de l'espace avant et après, et des
+guillemets français ajoutés si absents (réglages `quotes:` : `indent_mm`, `italic`, `guillemets: auto|never`, `space_pt`).
+Un mot en `*emphase*` dans une citation s'affiche droit (convention typographique).
+**Énumérations** : listes Markdown (`- puce`, `1. un`, `1) un`) ; pour d'autres étiquettes, une directive juste avant la liste :
+`<!-- liste: a) -->` (types `1 a A i I`, délimiteur `.` ou `)`), puis les éléments écrits `1. …`. Retrait, espacement et puce :
+`lists:` (`indent_mm`, `label_sep_mm`, `item_gap_pt`, `space_pt`, `bullet`).
+**Rubriques récurrentes** (« Lecture(s) », « Questions de contrôle »… : un même titre répété) : leur mise en page est un choix.
+`python main.py rubriques chemin/MaPublication [--pages] [--titres "Lecture,…"]` les liste, avec leur réponse actuelle, et avec
+`--pages` donne le nombre de pages du livre pour chaque réponse. La réponse se donne dans `publication.yaml` :
+```yaml
+rubrics:
+  Lecture: page            # section = titre ordinaire | page = bloc isolé sur sa page (saut avant ET après), petit titre centré | inline = petit titre à la suite
+  Conclusion: section
+```
+Sans réponse, le titre est ordinaire et le contrôle qualité signale `rubrique_a_confirmer`. Le titre de rubrique se règle par
+`headings.levels.rubric` (défaut : sans empattement, 0,95x, centré, gras).
+**Numérotations tapées à la main** (« 1.  Quelle… », « a) Une lutte… », « II. … » écrits comme du texte) :
+`python main.py numerotations chemin/MaPublication [--propose]` les détecte, erreurs d'abord. Une suite n'est crédible que si elle
+commence à 1 (ou a, A, I) et progresse sans saut ; « I. Kant » ou « 1914. La guerre » isolés sont ignorés. `--propose` écrit
+`output/<fichier>.propose.md` (suites converties en vraies listes, avec la directive `<!-- liste: a) -->` si besoin) sans toucher
+`source/` : relire la différence, puis remplacer le fichier. Les titres numérotés sont signalés, jamais convertis. Une suite
+qui saute ou répète un numéro n'est pas convertie ; le contrôle qualité la signale (`numerotation_incoherente`).
+**Table des matières** : `toc: {position: end, depth: chapter, title: Sommaire}` dans `publication.yaml` (défaut : aucune). Elle est
+générée par le moteur en fin d'ouvrage, sur une page de droite, avec points de conduite et numéros de page exacts (le livre est
+compilé deux fois). `depth` : `chapter` (parties et chapitres), `section`, `subsection`. Les rubriques (« Lecture »…) n'y figurent pas.
+Elle ajoute quelques pages (le livre reste pair, la tranche et la marge intérieure en tiennent compte). Une « Table des matières »
+déjà écrite dans le texte est signalée par la relecture (`table_presente`) : la retirer pour éviter un doublon.
+**Notes de bas de page** : `[^1]` dans le texte, et `[^1]: texte de la note` en fin de fichier (les étiquettes peuvent
+être des nombres ou des mots ; la numérotation imprimée est automatique et recommence à chaque chapitre).
+Page de partie (`top_level: part`) : titre centré au milieu exact de la page de droite, sans folio, suivi d'une page blanche ; taille : `headings.part_scale`.
+Corps de la note réglable (`footnotes.size_scale`). Limite : pas de note dans un titre.
+
+## Compiler
+```
+python main.py build chemin/MaPublication [--style NOM] [--profile NOM] [--force]
+```
+**Relecture avant génération** : `build` refuse de produire le PDF tant que la relecture n'est pas terminée (`--force` pour passer
+outre). `python main.py revision chemin/MaPublication` affiche d'abord les ERREURS détectées (sauts de niveau, suites de numéros
+incohérentes, titre absent, même titre à des niveaux différents), puis les DOUTES par étape de l'entonnoir : œuvre, table des
+matières, structure (rubriques, titres trop longs), puces et numérotations. Chaque élément a un identifiant entre crochets.
+Deux façons de le résoudre : le corriger dans le texte ou la configuration (il disparaît au prochain passage), ou l'ACCEPTER
+explicitement : `python main.py revision <dossier> --accepter ID [ID…] --motif "voulu"` ou `--accepter-etape structure`
+(écrit `config/revision.yaml`, à versionner avec le livre). Rien n'est jamais corrigé en silence.
+
+La même relecture s'ouvre dans le navigateur : `python main.py interface chemin/MaPublication` (serveur local, sans internet ;
+Ctrl+C pour l'arrêter). Plan du livre, texte section par section, points en bulles, en cinq étapes : Titres (dont la
+comparaison avec la table des matières), Phrases isolées, Listes, Tableaux et formules, Livre. Chaque réponse s'applique
+au texte (`source/*.md`) ou à `config/publication.yaml` et reste annulable seule (« Annuler » après la décision, ou un
+autre choix dans la bulle) ; elle est gardée sous `decisions:` dans `config/revision.yaml`. « J'ai relu » marque une section.
+Modifier le texte librement se fait encore dans `source/*.md`.
+
+Résultats dans `output/` :
+
+| Fichier | Contenu |
+|---|---|
+| `interieur.pdf` | PDF intérieur A5, prêt à imprimer |
+| `couverture.yaml` | pages, tranche, dimensions de la couverture déployée, avertissements |
+| `couverture.svg` / `.pdf` | gabarit de couverture (fond perdu, sécurité, plis, traits de coupe) |
+| `controle.yaml` | résultat du contrôle qualité |
+| `build.yaml` | configuration finale utilisée |
+| `interieur.tex` / `.log` | source LaTeX et journal (pour comprendre une erreur) |
+
+## Comparer des maquettes (planche d'essai)
+```
+python main.py planche chemin/MaPublication [--chartes defaut,compact,macharte]
+```
+Compile le livre avec chaque charte (toutes celles de `styles/` si `--chartes` est omis) et produit
+`output/planche/planche.pdf` : une ligne par charte, une colonne par type de page (première page de chaque niveau de titre,
+puis une page de corps de texte), plus un PDF complet par charte. Une charte qui ne compile pas (police inconnue…) est signalée,
+les autres continuent. **Épreuve à imprimer** : `python main.py planche <dossier> --chartes a,b,c --epreuve [--types "Corps de texte,Chapitre"]` écrit aussi
+`output/planche/epreuve.pdf` : pour chaque type de page, la DOUBLE PAGE (verso à gauche, recto à droite) de chaque charte, à taille
+réelle, avec une légende discrète en haut et des repères du dos. Pour un livre A5, chaque feuille mesure 296 x 210 mm : imprimer
+en A4 paysage, à 100 % (« taille réelle », jamais « ajuster à la page »), puis plier au milieu pour juger la marge de reliure et
+le rythme du texte. À type de page égal, les chartes sont à la suite pour être comparées ; le corps de texte est pris sur le même
+passage dans chaque charte. Types : Partie (si `top_level: part`), Chapitre, Section, Sous-section, Corps de texte.
+
+Pour tester une idée : copier une charte en `styles/test1.yaml`, y changer `headings.levels`,
+`paragraph.indent_mm`, `font.size_pt`…, puis relancer la planche (~4 s par charte pour un livre de 200 pages).
+
+## Réglages (`config/publication.yaml`)
+Ordre de priorité : `styles/defaut.yaml` < charte (`style:`) < `publication.yaml`. Exemple :
+```yaml
+title: Mon livre
+author: Moi
+style: compromis      # defaut | compact | compromis | aeree | une charte à vous dans styles/
+profile: cahiers      # profil d'impression (profiles/<nom>.yaml)
+numbering: chapters   # none | chapters | sections
+top_level: part       # chapter (défaut : # = chapitre) | part (# = partie, ## = chapitre, ### = section…)
+chapter_start: right  # right (page impaire) | any
+margins_mm: {inner: 22, outer: 15}
+printing:
+  interior: {paper: standard_90, caliper_mm: 0.105}
+```
+**Typographie par niveau** (pour comparer des maquettes) : `headings.levels.<niveau>` avec `part`, `chapter`, `section`,
+`subsection`, `subsubsection` ; chacun accepte `family` (`serif`, `sans` ou le nom d'une police installée, ex.
+`"Libertinus Sans"`), `scale` (taille / corps), `align` (`left`, `center`, `right`, `justify`), `bold`, `italic`. Seuls les
+réglages donnés changent, le reste garde le défaut. `paragraph.indent_mm` règle l'alinéa (défaut : 5 mm).
+```yaml
+paragraph: {indent_mm: 5}
+headings:
+  levels:
+    chapter: {family: sans, align: center, scale: 1.8}
+    section: {family: "Libertinus Sans", align: left, scale: 1.2}
+```
+(`h1_scale`, `h2_scale`, `part_scale` restent les tailles de base du chapitre, de la section et de la partie.)
+
+Plan du livre > « Modifier le niveau de plusieurs titres » : cocher des titres (Maj + clic pour une série), choisir le niveau, « Appliquer » ; « Annuler la dernière modification » les rétablit ensemble. Liste des livres : « Changer le texte » remplace le texte d'un livre, « Retirer de la liste » range son dossier dans `_corbeille/`.
+Dans l'interface, « Réglages du livre » > « Personnaliser la charte » modifie les plus courants (corps, interligne, alinéa, marges, titres, citations) sans écrire le YAML.
+Pages de début (facultatives, `front:` dans publication.yaml ou panneau « Pages de début ») : `half_title` (faux-titre + verso blanc), `title_page` (page de titre + verso), `legal` (mentions légales au verso, exige `title_page`), puis `subtitle`, `translator`, `publisher`, `copyright`, `isbn`, `legal_deposit`, `printer` (textes écrits tels quels).
+La liste complète des réglages et leurs valeurs permises : `styles/defaut.yaml` et `profiles/defaut.yaml`.
+Une clé inconnue ou une valeur invalide arrête le build avec un message clair.
+
+**Charte par défaut** (`styles/defaut.yaml`) : A5, corps 11 pt, interligne 1,45, alinéa 5 mm, justifié, marges 13 mm extérieure / 18 haut / 20 bas /
+intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes fournies (toutes justifiées) : `compact` (1,2 ; 4 mm), `compromis` (1,35 ; 6 mm), `aeree` (1,55 ; 5 mm) ; elles ne surchargent que ce qui change.
+**Chartes** : copier `styles/compact.yaml` en `styles/macharte.yaml`, ne garder que ce qui change, puis `style: macharte`.
+**Profils d'impression** : même principe dans `profiles/` (`page_multiple`, fonds perdus, marge de sécurité, papier).
+
+## Impression et couverture
+- **Marge intérieure selon l'épaisseur** (c'est le défaut de la charte par défaut) : `margins_mm: {inner: auto, outer: 13}`. La marge intérieure devient la marge extérieure
+  + un supplément de reliure = `printing.gutter.base_mm` (3 mm) + `per_spine_mm` (0,25) x épaisseur de la tranche (profil
+  d'impression). Comme le nombre de pages dépend des marges, le livre est recomposé jusqu'à stabilité (2 à 3 passes). La valeur
+  retenue est affichée et écrite dans `couverture.yaml` ; elle est marquée ESTIMÉE tant que `caliper_mm` n'est pas fourni.
+  Le résultat n'est jamais inférieur à `printing.gutter.min_inner_mm` (15 mm).
+  Exemples : 100 p. ~4,3 mm de supplément, 200 p. ~5,5 mm, 400 p. ~8 mm.
+- Le nombre de pages est lu dans le PDF compilé. Si l'imprimeur exige un multiple de N (`page_multiple`), des pages
+  blanches sont ajoutées en fin de livre et signalées.
+- **Épaisseur du papier** : sans `caliper_mm` (valeur fournie par l'imprimeur), la tranche est une ESTIMATION générique,
+  signalée comme non garantie. Toujours confirmer les dimensions de couverture auprès de l'imprimeur.
+
+## Contrôle qualité
+À chaque build, `controle.yaml` liste les problèmes et le terminal les affiche :
+`error` = à corriger avant d'envoyer ; `warning` = à regarder.
+
+| Code | Signification |
+|---|---|
+| `pages_impaires`, `multiple_imprimeur` | nombre de pages incompatible |
+| `format` | le PDF n'a pas le format configuré |
+| `glyphe_manquant` | caractère absent de la police |
+| `lignes_trop_larges` | trop de lignes dépassent la justification (seuil : `quality:`) |
+| `titre_absent`, `sous_titre_absent` | un titre du Markdown n'est pas dans le PDF |
+| `note_sans_definition`, `note_absente` | appel `[^x]` sans définition ; texte de la note absent du PDF |
+| `note_non_appelee` | note définie mais jamais appelée |
+| `folio_manquant` | page de corps de texte sans numéro (page de titre et pages de partie exemptées) |
+| `marge_faible`, `marge_interieure_large` | marge extérieure/haut/bas sous 10 mm, intérieure sous 15 mm ou au-delà de 20 mm (repères imprimeur, seuils `quality:`) |
+| `rubrique_a_confirmer` | titre répété dont la mise en page n'a pas encore été choisie (clé `rubrics:`) |
+| `numerotation_incoherente` | suite de numéros tapés qui saute ou répète un numéro (lignes indiquées) |
+| `chapitre_page_paire` | chapitre qui devrait commencer à droite |
+| `page_blanche` | page blanche non justifiée |
+
+Les contrôles sont mécaniques : ils ne remplacent pas une relecture du PDF.
+
+## Tests (développement)
+`python -m pytest` (~3 min) compile tout le corpus (`corpus/`) et vérifie le contrôle qualité, les convertisseurs, la relecture, la planche.

@@ -1,0 +1,5 @@
+# Papiers intérieurs. ATTENTION : `estimated_caliper_mm` est une estimation GÉNÉRIQUE, pas une garantie.
+# L'épaisseur réelle vient du fabricant ou de l'imprimeur : la renseigner dans `printing.interior.caliper_mm`.
+standard_80: {grammage: 80, estimated_caliper_mm: 0.10}
+standard_90: {grammage: 90, estimated_caliper_mm: 0.11}
+bouffant_80: {grammage: 80, estimated_caliper_mm: 0.13}

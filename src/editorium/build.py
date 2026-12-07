@@ -1,0 +1,284 @@
+"""Chaîne : dossier de publication -> LaTeX -> PDF -> dimensions de couverture."""
+import shutil
+import subprocess
+from pathlib import Path
+
+import yaml
+
+from . import __version__
+from .checkconfig import check_config
+from .cover import cover_dimensions, inner_margin_mm
+from .cover_svg import template_svg
+from .mdtex import LINE_CHARS, citations, escape, md_to_tex
+from .rubriques import answers
+from .validator import validate
+
+ROOT = Path(__file__).resolve().parents[2]  # shortcut: suppose une install editable (styles/ et templates/ à la racine)
+
+
+def _merge(base: dict, over: dict) -> dict:
+    for k, v in over.items():
+        base[k] = _merge(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+    return base
+
+
+def _yaml(path: Path) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def _load_printing(profile: str) -> dict:
+    printing = _yaml(ROOT / "profiles" / "defaut.yaml")["printing"]
+    if profile != "defaut":
+        path = ROOT / "profiles" / f"{profile}.yaml"
+        if not path.is_file():
+            known = sorted(p.stem for p in (ROOT / "profiles").glob("*.yaml") if p.stem != "papiers")
+            raise SystemExit(f"Profil inconnu : {profile!r}. Profils disponibles : {', '.join(known)}")
+        printing = _merge(printing, _yaml(path).get("printing", {}))
+    return printing
+
+
+def load_config(pub: Path, style: str | None = None, profile: str | None = None) -> dict:
+    """Styles : defaut -> <style> -> publication.yaml. Impression : profiles/defaut -> <profil> -> `printing:`."""
+    own = _yaml(pub / "config" / "publication.yaml")
+    style = style or own.get("style", "defaut")
+    cfg = _yaml(ROOT / "styles" / "defaut.yaml")
+    reference = _yaml(ROOT / "styles" / "defaut.yaml") | {"printing": _yaml(ROOT / "profiles" / "defaut.yaml")["printing"]}
+    if style != "defaut":
+        path = ROOT / "styles" / f"{style}.yaml"
+        if not path.is_file():
+            known = sorted(p.stem for p in (ROOT / "styles").glob("*.yaml"))
+            raise SystemExit(f"Style inconnu : {style!r}. Styles disponibles : {', '.join(known)}")
+        cfg = _merge(cfg, _yaml(path))
+    profile = profile or own.get("profile", "defaut")
+    cfg["printing"] = _load_printing(profile)
+    cfg = _merge(cfg, own)
+    cfg["style"], cfg["profile"] = style, profile
+    check_config(cfg, reference)
+    return cfg
+
+
+_NUMBERING = {"none": -1, "chapters": 0, "sections": 1}
+_CHAPTER_START = {"right": "right", "any": "any"}
+
+
+_ALIGN = {"left": "\\raggedright", "center": "\\centering", "right": "\\raggedleft", "justify": ""}
+
+
+def level_specs(cfg: dict) -> dict:
+    """Réglages typographiques par niveau : défauts issus des clés `headings.*`, surchargés par `headings.levels.<niveau>`."""
+    h = cfg["headings"]
+    base = {"part": dict(family=h["family"], scale=h["part_scale"], align="center", bold=True, italic=False),
+            "chapter": dict(family=h["family"], scale=h["h1_scale"], align=h["align"], bold=True, italic=False),
+            "section": dict(family=h["family"], scale=h["h2_scale"], align="left", bold=True, italic=False),
+            "subsection": dict(family=h["family"], scale=None, align="left", bold=True, italic=True),
+            "rubric": dict(family="sans", scale=0.95, align="center", bold=True, italic=False)}  # titre de rubrique (« Lecture »…)
+    for name, over in (h.get("levels") or {}).items():
+        base[name] = {**base.get(name, dict(family=h["family"], scale=None, align="left", bold=True, italic=False)), **over}
+    return base
+
+
+def _headings_tex(cfg: dict, specs: dict) -> tuple[str, dict]:
+    """LaTeX des titres (titlesec) généré depuis les réglages par niveau ; renvoie aussi les styles de partie."""
+    s, fonts = cfg["font"]["size_pt"], {}
+
+    def style(sp, align=True, sized=True):
+        fam = sp["family"]
+        if fam in ("serif", "sans"):
+            fam_cmd = {"serif": "\\rmfamily", "sans": "\\sffamily"}[fam]
+        else:  # nom de police installée : une commande par police
+            fam_cmd = "\\hfont" + "".join(chr(65 + int(d)) for d in str(fonts.setdefault(fam, len(fonts))))
+        size = f"\\fontsize{{{round(s * sp['scale'], 2)}pt}}{{{round(s * sp['scale'] * 1.2, 2)}pt}}\\selectfont" if sp["scale"] and sized else ""
+        return ("\\normalfont" + ("\\bfseries" if sp["bold"] else "") + ("\\itshape" if sp["italic"] else "")
+                + fam_cmd + (_ALIGN[sp["align"]] if align else "") + size)
+
+    h = cfg["headings"]
+    spacing = {"chapter": f"{round(s * h['chapter_drop'], 1)}pt}}{{{round(s * h['chapter_after'], 1)}pt",
+               "section": "2.2ex plus .4ex}{1.2ex", "subsection": "1.8ex plus .4ex}{1ex",
+               "subsubsection": "1.4ex plus .3ex}{.8ex"}
+    lines = []
+    for name in ("chapter", "section", "subsection", "subsubsection"):
+        if name not in specs or name == "rubric":  # sous-sous-section : réglage de la classe `book` sauf si la charte la définit
+            continue
+        shape = "[block]" if name == "chapter" else ""
+        lines.append(f"\\titleformat{{\\{name}}}{shape}{{{style(specs[name])}}}{{\\the{name}\\quad}}{{0pt}}{{}}")
+        lines.append(f"\\titlespacing*{{\\{name}}}{{0pt}}{{{spacing[name]}}}")
+    defs = [f"\\newfontfamily\\hfont{''.join(chr(65 + int(d)) for d in str(i))}{{{name}}}" for name, i in fonts.items()]
+    return "\n".join(defs + lines), {"RUBRIC_STYLE": style(specs["rubric"]), "PART_STYLE": style(specs["part"], align=False, sized=False), "PART_ALIGN": _ALIGN[specs["part"]["align"]]}
+
+
+_BLANK_PAGE = "\\thispagestyle{empty}\\null\\clearpage"
+
+
+def front_pages(cfg: dict) -> int:
+    """Nombre de pages de début composées (chaque groupe occupe un recto et son verso) : 0 = ni faux-titre ni page de titre."""
+    return 2 * cfg["front"]["half_title"] + 2 * cfg["front"]["title_page"]
+
+
+def _front_tex(cfg: dict) -> str:
+    """Faux-titre, verso blanc, page de titre, verso (mentions légales) ; sans numéro de page. `\\maketitle` si rien n'est demandé."""
+    f, s = cfg["front"], cfg["font"]["size_pt"]
+    if not front_pages(cfg):
+        return "\\maketitle"
+    size = lambda k, t, extra="": f"{{{extra}\\fontsize{{{round(s * k, 2)}pt}}{{{round(s * k * 1.2, 2)}pt}}\\selectfont {t}\\par}}"
+    title, author = escape(cfg.get("title", "")), escape(cfg.get("author", ""))
+    out = []
+    if f["half_title"]:
+        out.append("\\thispagestyle{empty}\\null\\vfill\\begin{center}" + size(1.8, title) + "\\end{center}\\vfill\\clearpage" + _BLANK_PAGE)
+    if f["title_page"]:
+        block = [size(2.2, title, "\\bfseries ")]
+        if f["subtitle"]:
+            block.append("\\vskip 1em" + size(1.3, escape(f["subtitle"]), "\\itshape "))
+        block.append("\\vskip 3em" + size(1.3, author))
+        if f["translator"]:
+            block.append("\\vskip 1em" + size(1.0, "traduit par " + escape(f["translator"])))
+        pub = size(1.0, escape(f["publisher"])) if f["publisher"] else ""
+        out.append("\\thispagestyle{empty}\\null\\vskip 0.2\\textheight\\begin{center}" + "".join(block) + "\\end{center}\\vfill\\begin{center}" + pub + "\\end{center}\\clearpage")
+        lines = ([escape(f["copyright"])] if f["copyright"] else []) + ([f"ISBN : {escape(f['isbn'])}"] if f["isbn"] else []) \
+            + ([f"Dépôt légal : {escape(f['legal_deposit'])}"] if f["legal_deposit"] else []) + ([f"Imprimé par {escape(f['printer'])}"] if f["printer"] else [])
+        out.append("\\thispagestyle{empty}\\null\\vfill{\\footnotesize\\raggedright " + "\\par\\smallskip ".join(lines) + "\\par}\\clearpage"
+                   if f["legal"] and lines else _BLANK_PAGE)
+    return "\n".join(out)
+
+
+def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
+    f, p, m = cfg["font"], cfg["page"], cfg["margins_mm"]
+    s, h = f["size_pt"], cfg["headings"]
+    part = cfg["top_level"] == "part"  # les parties (niveau -1) sont numérotées dès secnumdepth >= -1
+    specs = level_specs(cfg)
+    heads, part_vals = _headings_tex(cfg, specs)
+    ind = cfg["paragraph"]["indent_mm"]
+    toc = cfg["toc"]
+    toc_tex = ("" if toc["position"] == "none" else
+               (f"\\renewcommand\\contentsname{{{escape(toc['title'])}}}" if toc["title"] else "") + "\\tableofcontents\n")
+    ch = "1em" if part else "0em"  # chapitres en retrait sous les parties
+    vals = {**part_vals, "TOC": toc_tex, "TOC_DEPTH": {"chapter": 0, "section": 1, "subsection": 2}[toc["depth"]],
+            "TOC_CH_INDENT": ch, "TOC_SEC_INDENT": "2.5em" if part else "1.5em", "TOC_SUB_INDENT": "4.5em" if part else "3.5em", "HEADINGS": heads, "PARINDENT": "" if ind is None else f"\\setlength{{\\parindent}}{{{ind}mm}}",
+            "SECNUMDEPTH": _NUMBERING[cfg["numbering"]] - (cfg["numbering"] == "none" and part), "CHAPTER_START": _CHAPTER_START[cfg["chapter_start"]],
+            "END_PAGES": ("\\cleardoublepage" if cfg["even_pages"] else "\\clearpage") + _BLANK_PAGE * extra_blank,
+            "SANSFONT": f["sans"],
+            "H1": round(s * specs["chapter"]["scale"], 2), "H1L": round(s * specs["chapter"]["scale"] * 1.2, 2),
+            "PART": round(s * specs["part"]["scale"], 2), "PARTL": round(s * specs["part"]["scale"] * 1.2, 2),
+            "PART_SHIFT": m["bottom"] - m["top"], "CHAPTER_DROP": round(s * h["chapter_drop"], 1), "CHAPTER_AFTER": round(s * h["chapter_after"], 1),"FONT": f["main"], "LANGUAGE": cfg["language"], "WIDTH": p["width_mm"], "HEIGHT": p["height_mm"],
+            "INNER": m["inner"], "OUTER": m["outer"], "TOP": m["top"], "BOTTOM": m["bottom"],
+            "SIZE": f["size_pt"],
+            "QUOTE_INDENT": cfg["quotes"]["indent_mm"], "QUOTE_SPACE": cfg["quotes"]["space_pt"],
+            "QUOTE_STYLE": "\\itshape" if cfg["quotes"]["italic"] else "",
+            "LIST_INDENT": cfg["lists"]["indent_mm"], "LIST_SEP": cfg["lists"]["label_sep_mm"],
+            "LIST_ITEMSEP": cfg["lists"]["item_gap_pt"], "LIST_SPACE": cfg["lists"]["space_pt"],
+            "LIST_BULLET": escape(cfg["lists"]["bullet"]),
+            "TABSIZE": round(s * cfg["tables"]["size_scale"], 2), "TABLEAD": round(s * cfg["tables"]["size_scale"] * 1.2, 2),
+            "FOOTSIZE": round(s * cfg["footnotes"]["size_scale"], 2),
+            "FOOTLEAD": round(s * cfg["footnotes"]["size_scale"] * f["leading"], 3), "LEADING": round(f["size_pt"] * f["leading"], 3),
+            "JUSTIFY": "" if cfg["justify"] else "\\raggedright",
+            "FRONT": _front_tex(cfg), "TITLE": escape(cfg.get("title", "")), "AUTHOR": escape(cfg.get("author", "")), "BODY": body}
+    tex = (ROOT / "templates" / "interieur.tex").read_text(encoding="utf-8")
+    for k, v in vals.items():
+        tex = tex.replace(f"<<{k}>>", str(v))
+    return tex
+
+
+def _compile(out: Path, tex: Path) -> None:
+    lualatex = shutil.which("lualatex")
+    if not lualatex:
+        raise SystemExit("lualatex introuvable dans le PATH (voir docs/SETUP.md).")
+    try:
+        r = subprocess.run([lualatex, "-interaction=nonstopmode", "-halt-on-error", tex.name], cwd=out, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=1800)  # sans limite, un blocage figerait aussi les travaux de l'interface
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"LuaLaTeX n'a pas fini en 30 minutes : arrêté, voir {out / 'interieur.log'}") from None
+    if r.returncode:
+        raise SystemExit(f"Échec LuaLaTeX, voir {out / 'interieur.log'}\n{r.stdout[-800:]}")
+
+
+def _compile_book(out: Path, tex: Path, cfg: dict) -> None:
+    """Compile ; avec une table des matières, une 2e passe lui fait lire les numéros de page de la 1re."""
+    _compile(out, tex)
+    if cfg["toc"]["position"] != "none":
+        _compile(out, tex)
+
+
+def _body(cfg: dict, texts: list[str]) -> str:
+    q = cfg["quotes"]
+    return "\n".join(md_to_tex(citations(t, q["block_lines"] * LINE_CHARS, q["inline_italic"]), cfg["top_level"],
+                               q["guillemets"] == "auto", answers(cfg["rubrics"])) for t in texts)
+
+
+def preview(pub, md: str) -> tuple[Path, int]:
+    """PDF provisoire d'un extrait (un chapitre) dans output/apercu/ : même charte que le livre, mais marge intérieure estimée sans
+    connaître la tranche, pas de pages blanches d'imprimeur, numéros de page et de note comptés depuis l'extrait. Renvoie (pdf, pages)."""
+    import pymupdf
+
+    pub = Path(pub).resolve()
+    cfg = load_config(pub)
+    m = cfg["margins_mm"]
+    if m["inner"] == "auto":
+        m["inner"] = inner_margin_mm(0, m["outer"], cfg["printing"], _yaml(ROOT / "profiles" / "papiers.yaml"))
+    out = pub / "output" / "apercu"
+    out.mkdir(parents=True, exist_ok=True)
+    tex = out / "interieur.tex"
+    tex.write_text(render_tex({**cfg, "toc": {**cfg["toc"], "position": "none"}}, _body(cfg, [md])), encoding="utf-8")
+    _compile(out, tex)
+    with pymupdf.open(out / "interieur.pdf") as doc:
+        return out / "interieur.pdf", len(doc)
+
+
+def build(pub, style: str | None = None, profile: str | None = None) -> Path:
+    import pymupdf  # nombre de pages et format lus dans le PDF réellement compilé
+
+    pub = Path(pub).resolve()
+    cfg = load_config(pub, style, profile)
+    sources = [p.read_text(encoding="utf-8") for p in sorted((pub / "source").glob("*.md"))]
+    body = _body(cfg, sources)
+    out = pub / "output"
+    out.mkdir(exist_ok=True)
+    tex, pdf = out / "interieur.tex", out / "interieur.pdf"
+    papers = _yaml(ROOT / "profiles" / "papiers.yaml")
+    m = cfg["margins_mm"]
+    auto = m["inner"] == "auto"  # marge intérieure = extérieure + supplément de reliure selon l'épaisseur du livre
+    if auto:
+        m["inner"] = inner_margin_mm(0, m["outer"], cfg["printing"], papers)
+    converged = True
+    for _ in range(4):  # le nombre de pages dépend des marges : on recompose jusqu'à stabilité
+        tex.write_text(render_tex(cfg, body), encoding="utf-8")
+        _compile_book(out, tex, cfg)
+        with pymupdf.open(pdf) as doc:
+            pages = len(doc)
+        missing = -pages % cfg["printing"]["page_multiple"]
+        if missing:  # contrainte de l'imprimeur : pages blanches en fin (les pages précédentes ne bougent pas)
+            tex.write_text(render_tex(cfg, body, missing), encoding="utf-8")
+            _compile_book(out, tex, cfg)
+            with pymupdf.open(pdf) as doc:
+                pages = len(doc)
+        if not auto:
+            break
+        wanted = inner_margin_mm(pages, m["outer"], cfg["printing"], papers)
+        converged = abs(wanted - m["inner"]) < 0.05
+        if converged:
+            break
+        m["inner"] = wanted
+    with pymupdf.open(pdf) as doc:
+        pages, rect = len(doc), doc[0].rect
+        issues = validate(doc, (out / "interieur.log").read_text(encoding="utf-8", errors="replace"),
+                          "\n".join(sources), cfg)
+    page = cfg["page"]
+    cover = cover_dimensions(pages, page["width_mm"], page["height_mm"], cfg["printing"], papers)
+    if auto:
+        cover["inner_margin_mm"] = m["inner"]
+        cover["inner_margin"] = "calculée (extérieure + supplément de reliure selon la tranche)"
+        if cover["caliper_source"] == "estimated":
+            cover["warnings"].append("La marge intérieure calculée repose sur une épaisseur de papier ESTIMÉE, non garantie.")
+        if not converged:
+            cover["warnings"].append("La marge intérieure n'a pas fini de se stabiliser (le nombre de pages varie avec la marge).")
+    if abs(rect.width * 25.4 / 72 - page["width_mm"]) > 0.5 or abs(rect.height * 25.4 / 72 - page["height_mm"]) > 0.5:
+        cover["warnings"].append("Le format du PDF ne correspond pas au format fermé configuré.")
+    if missing:
+        cover["blank_pages_added_for_printer"] = missing
+    svg = template_svg(cover)
+    (out / "couverture.svg").write_text(svg, encoding="utf-8")
+    with pymupdf.open(stream=svg.encode("utf-8"), filetype="svg") as g:  # export PDF du gabarit
+        (out / "couverture.pdf").write_bytes(g.convert_to_pdf())
+    (out / "couverture.yaml").write_text(yaml.safe_dump(cover, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    (out / "controle.yaml").write_text(yaml.safe_dump(issues, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    (out / "build.yaml").write_text(yaml.safe_dump({"editorium": __version__, "config": cfg}, allow_unicode=True),
+                                    encoding="utf-8")
+    return pdf

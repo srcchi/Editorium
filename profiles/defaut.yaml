@@ -1,0 +1,14 @@
+# Profil d'impression par défaut (imprimeur générique). Un profil nommé (profiles/<nom>.yaml) le surcharge,
+# puis la clé `printing:` de config/publication.yaml.
+printing:
+  binding: perfect          # dos carré collé (seule reliure gérée)
+  interior:
+    paper: standard_80      # voir profiles/papiers.yaml
+    caliper_mm: 0.10        # épaisseur réelle d'une feuille ; null = estimation générique signalée
+  bleed_mm: 3
+  safety_margin_mm: 5
+  gutter:                   # marge intérieure `auto` = marge extérieure + base_mm + per_spine_mm x épaisseur de la tranche
+    base_mm: 3              # supplément de reliure pour un livre très mince
+    per_spine_mm: 0.25      # supplément par mm de tranche (livre de 200 p. : ~5,5 mm ; 400 p. : ~8 mm)
+    min_inner_mm: 15        # plancher de la marge intérieure calculée (dos carré collé)
+  page_multiple: 2          # le nombre de pages doit être un multiple de N (2 = recto verso ; 4 = cahiers)

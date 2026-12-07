@@ -1,0 +1,67 @@
+\documentclass[10pt,twoside,open<<CHAPTER_START>>]{book}
+\usepackage{fontspec}
+\setmainfont{<<FONT>>}
+\setsansfont{<<SANSFONT>>}
+\usepackage[<<LANGUAGE>>]{babel}
+\usepackage[paperwidth=<<WIDTH>>mm,paperheight=<<HEIGHT>>mm,inner=<<INNER>>mm,outer=<<OUTER>>mm,top=<<TOP>>mm,bottom=<<BOTTOM>>mm]{geometry}
+\usepackage{microtype}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{array,longtable}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+\pagestyle{plain}
+<<JUSTIFY>><<PARINDENT>>
+\clubpenalty=10000 \widowpenalty=10000 \displaywidowpenalty=10000
+\emergencystretch=3em % texte justifié : étire un peu les espaces des paragraphes qui déborderaient sinon
+% Énumérations : environnement `liste` produit par mdtex (étiquette et compteur par profondeur) ; réglages `lists:`.
+\newcounter{listeA}\newcounter{listeB}\newcounter{listeC}
+\newcommand\listbullet{<<LIST_BULLET>>}
+\newenvironment{liste}[3]{\begin{list}{#3}{\usecounter{liste#1}\setcounter{liste#1}{#2}%
+  \setlength{\leftmargin}{<<LIST_INDENT>>mm}\setlength{\rightmargin}{0pt}\setlength{\labelsep}{<<LIST_SEP>>mm}%
+  \setlength{\labelwidth}{\dimexpr\leftmargin-\labelsep\relax}\setlength{\itemindent}{0pt}\setlength{\listparindent}{0pt}%
+  \setlength{\itemsep}{<<LIST_ITEMSEP>>pt}\setlength{\parsep}{0pt}\setlength{\topsep}{<<LIST_SPACE>>pt}\setlength{\partopsep}{0pt}}}{\end{list}}
+% Rubriques (« Lecture », « Questions de contrôle »…) : `\rubriquepage` = nouvelle page, `\rubriqueinline` = à la suite.
+\newcommand\rubriquestyle{<<RUBRIC_STYLE>>}
+\newcommand\rubriquepage[1]{\clearpage{\centering\interlinepenalty=10000\rubriquestyle #1\par}\nopagebreak\vskip 1.5ex}
+\newcommand\rubriqueinline[1]{\vskip 2.5ex{\centering\interlinepenalty=10000\rubriquestyle #1\par}\nopagebreak\vskip 1.2ex}
+% Tableaux (réglage `tables:`).
+\newcommand\tablestyle{\fontsize{<<TABSIZE>>pt}{<<TABLEAD>>pt}\selectfont\setlength\tabcolsep{3pt}}
+% Citations (blocs `>`) : retrait réduit des deux côtés, espace avant et après ; réglages `quotes:`.
+\renewenvironment{quote}{\list{}{\setlength{\leftmargin}{<<QUOTE_INDENT>>mm}\setlength{\rightmargin}{<<QUOTE_INDENT>>mm}%
+  \setlength{\listparindent}{0pt}\setlength{\itemindent}{0pt}\setlength{\topsep}{<<QUOTE_SPACE>>pt}\setlength{\partopsep}{0pt}%
+  \setlength{\parsep}{4pt}}\item\relax<<QUOTE_STYLE>>}{\endlist}
+\setcounter{secnumdepth}{<<SECNUMDEPTH>>}
+% Titres : tailles proportionnelles au corps (\fontsize est fixé dans le document).
+<<HEADINGS>>
+% Pages blanches insérées par \cleardoublepage : vraiment vides (ni folio).
+\makeatletter
+\def\cleardoublepage{\clearpage\if@twoside\ifodd\c@page\else\hbox{}\thispagestyle{empty}\newpage\fi\fi}
+% Page de partie : seule sur une page de droite, titre centré au milieu EXACT de la page (sans folio), verso blanc.
+% Le titre est centré dans une boîte de la hauteur du texte ; un espace de <<PART_SHIFT>> mm (= marge basse - marge haute)
+% en haut de la boîte le recentre sur la page entière (les marges haute et basse sont inégales).
+\renewcommand\part{\if@openright\cleardoublepage\else\clearpage\fi\thispagestyle{empty}\secdef\@part\@spart}
+\newcommand\partpage[1]{\vbox to\textheight{\vskip<<PART_SHIFT>>mm\vfil
+  {<<PART_ALIGN>>\interlinepenalty\@M<<PART_STYLE>>#1\par}\vfil}\@endpart}
+\def\@part[#1]#2{\ifnum\c@secnumdepth>-2\relax\refstepcounter{part}\addcontentsline{toc}{part}{\partname\nobreakspace\thepart\hspace{1em}#1}%
+  \else\addcontentsline{toc}{part}{#1}\fi\markboth{}{}%
+  \partpage{\ifnum\c@secnumdepth>-2\relax{\fontsize{<<H1>>pt}{<<H1L>>pt}\selectfont\partname\nobreakspace\thepart\par}\vskip 1.5ex\fi
+  {\fontsize{<<PART>>pt}{<<PARTL>>pt}\selectfont #2\par}}}
+\def\@spart#1{\partpage{\fontsize{<<PART>>pt}{<<PARTL>>pt}\selectfont #1\par}}
+\def\@endpart{\newpage\if@twoside\if@openright\null\thispagestyle{empty}\newpage\fi\fi}
+% Table des matières (placée en fin d'ouvrage par `toc.position: end`) : points de conduite, parties en gras.
+\setcounter{tocdepth}{<<TOC_DEPTH>>}
+\renewcommand*\l@part[2]{\addpenalty{-\@highpenalty}\addvspace{1.2em \@plus\p@}{\bfseries\@dottedtocline{0}{0em}{0em}{#1}{#2}}}
+\renewcommand*\l@chapter[2]{\addpenalty{-\@highpenalty}\addvspace{0.3em \@plus\p@}\@dottedtocline{0}{<<TOC_CH_INDENT>>}{1.8em}{#1}{#2}}
+\renewcommand*\l@section{\@dottedtocline{1}{<<TOC_SEC_INDENT>>}{2.4em}}
+\renewcommand*\l@subsection{\@dottedtocline{2}{<<TOC_SUB_INDENT>>}{3.2em}}
+\makeatother
+\title{<<TITLE>>}
+\author{<<AUTHOR>>}
+\date{}
+\begin{document}
+\renewcommand{\footnotesize}{\fontsize{<<FOOTSIZE>>pt}{<<FOOTLEAD>>pt}\selectfont}
+\fontsize{<<SIZE>>pt}{<<LEADING>>pt}\selectfont
+<<FRONT>>
+<<BODY>>
+<<TOC>><<END_PAGES>>
+\end{document}

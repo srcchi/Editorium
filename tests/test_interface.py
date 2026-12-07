@@ -1,0 +1,468 @@
+"""Interface de relecture : livre découpé pour l'affichage, décisions qui changent le texte et leur annulation, serveur local."""
+import http.client
+import json
+import threading
+
+import pytest
+import yaml
+
+from editorium import revision
+from editorium.interface import LOT, book, decide, delete_block, delete_note, edit_block, edit_note, merge_block, next_note, serve, undo, undo_edit
+
+LONG = "Un long paragraphe qui suit et fait bien plus de cent vingt caractères, pour ressembler à du texte courant de livre. " * 2
+MD = ("# Première partie\n\n## Un\n\nTexte avec note[^1].\n\n### C'est pourquoi nous\n\n" + LONG + "\n\n## Deux\n\n"
+      "<!-- liste: I. -->\n1. Premier\n\n2. Second\n\n### Section\n\nFin.\n\n[^1]: La note.\n")
+CFG = "title: T\nauthor: A\ntop_level: part\nprinting: {interior: {caliper_mm: 0.1}}\n"
+
+
+def _pub(tmp_path, md=MD, cfg=CFG):
+    p = tmp_path / "livre"
+    (p / "source").mkdir(parents=True), (p / "config").mkdir()
+    (p / "source" / "texte.md").write_text(md, encoding="utf-8")
+    (p / "config" / "publication.yaml").write_text(cfg, encoding="utf-8")
+    return p
+
+
+def _text(pub):
+    return (pub / "source" / "texte.md").read_text(encoding="utf-8")
+
+
+def _point(pub, start):
+    return next(p for p in book(pub)["points"] if p["id"].startswith(start))
+
+
+def test_book_sections_blocks_and_points(tmp_path):
+    pub = _pub(tmp_path)
+    b = book(pub)
+    assert [s["nom"] for s in b["sections"]] == ["Première partie", "Un", "Deux"]   # partie : coupe aux niveaux 1 et 2
+    deux = b["sections"][2]["blocs"]
+    assert [x["niveau"] for x in deux] == [2, 0, 0, 3, 0] and deux[3]["texte"] == "Section"
+    assert '<ol type="I">' in deux[1]["html"] and '<ol type="I" start="2">' in deux[2]["html"]  # « 2. » garde les romains de sa liste
+    assert 'data-n="1"' in b["sections"][1]["blocs"][1]["html"] and b["notes"] == {"1": "La note."}
+    assert not any("La note." in x["html"] for s in b["sections"] for x in s["blocs"])   # la définition n'est pas un paragraphe
+    p = _point(pub, "structure:titre_phrase")
+    assert p["bloc"] == "texte.md:7" and p["etape"] == "titres" and p["choisi"] is None and p["question"] == "Titre ou paragraphe ?"
+    assert [c["libelle"] for c in p["choix"]] == ["Laisser tel quel", "Partie", "Chapitre", "Sous-intertitre", "Texte"]  # pas le niveau actuel
+    lot = _point(pub, LOT)
+    assert "sans table des matières" in lot["detail"] and b["table"]["avec_table"] is False
+
+
+def test_title_decision_changes_the_text_and_is_undone_alone(tmp_path):
+    pub = _pub(tmp_path)
+    item = _point(pub, "structure:titre_phrase")["id"]
+    decide(pub, item, "texte")
+    assert "\nC'est pourquoi nous\n" in _text(pub)
+    p = next(p for p in book(pub)["points"] if p["id"] == item)       # le point a disparu du moteur, la décision reste montrée
+    assert p["choisi"] == "texte" and p["bloc"] == "texte.md:7"
+    decide(pub, item, "niveau:4")                                      # changer d'avis : annule puis applique
+    assert "\n#### C'est pourquoi nous\n" in _text(pub) and item in revision.accepted(pub)   # toujours un titre douteux : accepté
+    (pub / "source" / "texte.md").write_text(_text(pub).replace("Fin.", "Fin modifiée."), encoding="utf-8")  # autre travail entre-temps
+    undo(pub, item)
+    assert "\n### C'est pourquoi nous\n" in _text(pub) and "Fin modifiée." in _text(pub) and item not in revision.accepted(pub)
+    decide(pub, item, "texte")
+    (pub / "source" / "texte.md").write_text(_text(pub).replace("C'est pourquoi nous", "C'est pourquoi"), encoding="utf-8")
+    with pytest.raises(ValueError, match="a changé"):                 # le passage lui-même a changé : on ne touche à rien
+        undo(pub, item)
+
+
+def test_list_with_inner_list_and_missing_formula(tmp_path):
+    md = ("# Un\n\nI. Un\n\nII. Deux\n\nA. a\n\nB. b\n\nIII. Trois\n\n"
+          "Soit <!-- image ou équation absente --> et <!-- image ou équation absente --> ici.\n")
+    pub = _pub(tmp_path, md, CFG.replace("top_level: part\n", "top_level: chapter\n"))
+    items = [p for p in book(pub)["points"] if p["etape"] == "listes"]
+    assert len(items) == 1 and "à l'intérieur de son élément « 2 »" in items[0]["detail"]   # la liste intérieure n'est pas un point à part
+    decide(pub, items[0]["id"], "convertir")
+    assert "2. Deux\n\n   <!-- liste: A. -->\n   1. a" in _text(pub) and "\n3. Trois" in _text(pub)
+    decide(pub, items[0]["id"], "convertir-plat")
+    assert "\n<!-- liste: A. -->\n1. a" in _text(pub)
+    undo(pub, items[0]["id"])
+    assert _text(pub) == md
+    formulas = [p for p in book(pub)["points"] if p["id"].startswith("tableaux:image_absente")]
+    assert "√" in dict(formulas[0]["symboles"])["Opérations"]   # palette de signes pour écrire la formule
+    second = formulas[1]["id"]
+    decide(pub, second, "inserer", "√−1")
+    assert "Soit <!-- image ou équation absente --> et √−1 ici." in _text(pub)
+    first = next(p for p in book(pub)["points"] if p["id"].startswith("tableaux:image_absente") and not p["choisi"])["id"]
+    decide(pub, first, "retirer")
+    assert "Soit et √−1 ici." in _text(pub)
+    with pytest.raises(ValueError, match="Écrire d'abord"):
+        decide(pub, second, "inserer", " ")
+
+
+def test_config_decisions(tmp_path):
+    pub = _pub(tmp_path, cfg="printing: {interior: {caliper_mm: 0.1}}\n")
+    decide(pub, "structure:niveau_superieur:top", "top:chapter")
+    decide(pub, "oeuvre:titre_absent:title", "titre", "Le « livre »")
+    cfg = yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8"))
+    assert cfg["top_level"] == "chapter" and cfg["title"] == "Le « livre »"
+    undo(pub, "structure:niveau_superieur:top")
+    assert "top_level" not in yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def server(tmp_path):
+    pub = _pub(tmp_path)
+    s = serve(pub, open_browser=False)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield s, pub
+    s.shutdown()
+
+
+def _ask(server, method, path, body=None, host=None, kind="application/json"):
+    c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+    headers = {"Content-Type": kind}
+    if host:
+        headers["Host"] = host
+    c.request(method, path, json.dumps(body) if body is not None else None, headers)
+    r = c.getresponse()
+    return r.status, r.read()
+
+
+def test_server_actions(server):
+    s, pub = server
+    assert _ask(s, "GET", "/")[0] == 200
+    status, body = _ask(s, "GET", "/api/livre")
+    item = next(p["id"] for p in json.loads(body)["points"] if p["id"].startswith("structure:titre_phrase"))
+    assert _ask(s, "POST", "/api/relu", {"section": "Un", "relu": True})[0] == 200
+    assert _ask(s, "POST", "/api/decider", {"id": item, "choix": "accepter"})[0] == 200
+    saved = yaml.safe_load((pub / "config" / "revision.yaml").read_text(encoding="utf-8"))
+    assert item in saved["acceptes"] and saved["relu"] == ["Un"]                 # accepter garde les sections relues
+    assert _ask(s, "POST", "/api/defaire", {"id": item})[0] == 200 and item not in revision.accepted(pub)
+    assert _ask(s, "POST", "/api/titres", {})[0] == 200 and _point(pub, LOT)["choisi"] == "accepter"
+    assert _ask(s, "POST", "/api/signaler", {"cle": "un", "oui": True})[0] == 200
+    assert [p["id"] for p in book(pub)["points"] if p["id"].startswith("table_des_matieres:titre_signale")] == ["table_des_matieres:titre_signale:un"]
+    status, body = _ask(s, "POST", "/api/decider", {"id": "inconnu", "choix": "accepter"})
+    assert status == 400 and "recharger" in json.loads(body)["erreur"]
+
+
+def test_server_refuses_other_sites(server):
+    s, _ = server
+    assert _ask(s, "GET", "/api/livre", host="exemple.com")[0] == 403                   # DNS rebinding
+    assert _ask(s, "POST", "/api/relu", {"section": "x", "relu": True}, kind="text/plain")[0] == 403   # formulaire d'un autre site
+
+
+def test_edit_block_changes_only_that_paragraph_and_is_undone(tmp_path):
+    pub = _pub(tmp_path)
+    blocs = {b["md"]: b["id"] for s in book(pub)["sections"] for b in s["blocs"]}
+    old = "Texte avec note[^1]."
+    edit_block(pub, blocs[old], old, "Texte *corrigé* avec note[^1].\n\nUn second paragraphe.")  # peut aussi couper en deux
+    assert _text(pub) == MD.replace(old, "Texte *corrigé* avec note[^1].\n\nUn second paragraphe.")
+    assert book(pub)["modifications"] == 1
+    fin = next(b["id"] for s in book(pub)["sections"] for b in s["blocs"] if b["md"] == "Fin.")  # les lignes ont bougé : recharger
+    edit_block(pub, fin, "Fin.", "Fin !")
+    undo_edit(pub)
+    assert "Fin." in _text(pub) and "corrigé" in _text(pub)
+    undo_edit(pub)
+    assert _text(pub) == MD and book(pub)["modifications"] == 0
+    with pytest.raises(ValueError, match="Aucune modification"):
+        undo_edit(pub)
+
+
+def test_edit_block_refuses_a_changed_or_empty_paragraph(tmp_path):
+    pub = _pub(tmp_path)
+    bid = next(b["id"] for s in book(pub)["sections"] for b in s["blocs"] if b["md"] == "Fin.")
+    with pytest.raises(ValueError, match="a changé"):
+        edit_block(pub, bid, "Autre texte.", "X")
+    with pytest.raises(ValueError, match="vide"):
+        edit_block(pub, bid, "Fin.", "  \n")
+    assert _text(pub) == MD
+
+
+def test_edit_never_touches_another_character_of_the_corpus():
+    """Sur chaque texte du corpus : modifier un paragraphe du milieu ne change que lui, et l'annulation rend le fichier identique."""
+    import shutil
+    import tempfile
+    from pathlib import Path
+    for src in sorted(Path(__file__).parents[1].glob("corpus/*/source/texte.md")):
+        with tempfile.TemporaryDirectory() as t:
+            pub = _pub(Path(t), src.read_text(encoding="utf-8"))
+            blocs = [b for s in book(pub)["sections"] for b in s["blocs"] if not b["niveau"] and len(b["md"]) > 40]
+            b = blocs[len(blocs) // 2]
+            before = _text(pub)
+            edit_block(pub, b["id"], b["md"], b["md"] + " Ajout.")
+            assert _text(pub) == before.replace(b["md"], b["md"] + " Ajout.", 1), src
+            undo_edit(pub)
+            assert _text(pub) == before, src
+
+
+def test_restyle_paragraph_and_undo(tmp_path):
+    from editorium.interface import restyle
+    assert restyle("Un texte\nsur deux lignes", "citation") == "> Un texte\n> sur deux lignes"
+    assert restyle("> Un texte\n> sur deux lignes", "texte") == "Un texte\nsur deux lignes"
+    assert restyle("Un titre", "niveau:3") == "### Un titre" and restyle("## Un titre", "texte") == "Un titre"
+    assert restyle("## 1. Titre", "texte") == r"1\. Titre"  # un ancien titre numéroté ne devient pas une liste
+    assert restyle("> a\n> b", "niveau:2") == "## a b"
+    for bad in ("1. Premier", "- puce", "| a | b |", "<!-- liste: I. -->\n1. x"):
+        with pytest.raises(ValueError, match="liste"):
+            restyle(bad, "citation")
+    with pytest.raises(ValueError, match="inconnu"):
+        restyle("Texte", "niveau:9")
+    pub = _pub(tmp_path)
+    fin = next(b for s in book(pub)["sections"] for b in s["blocs"] if b["md"] == "Fin.")
+    edit_block(pub, fin["id"], "Fin.", restyle("Fin.", "niveau:2"))
+    assert _text(pub) == MD.replace("\nFin.\n", "\n## Fin.\n")
+    undo_edit(pub)
+    assert _text(pub) == MD
+    assert book(pub)["niveaux"] == {1: "Partie", 2: "Chapitre", 3: "Intertitre", 4: "Sous-intertitre"}
+
+
+def _bloc(pub, md):
+    return next(b["id"] for s in book(pub)["sections"] for b in s["blocs"] if b["md"] == md)
+
+
+def test_merge_and_delete_paragraphs_and_undo(tmp_path):
+    pub = _pub(tmp_path, MD.replace("Fin.\n", "Fin.\n\nEt la suite.\n"))
+    start = _text(pub)
+    merge_block(pub, _bloc(pub, "Fin."), "Fin.")
+    assert "\nFin. Et la suite.\n" in _text(pub)
+    undo_edit(pub)
+    delete_block(pub, _bloc(pub, "Et la suite."), "Et la suite.")
+    assert _text(pub) == start.replace("Et la suite.\n\n", "") and "Et la suite" not in _text(pub)
+    undo_edit(pub)
+    assert _text(pub) == start
+    for bid, old in ((_bloc(pub, "Texte avec note[^1]."), "Texte avec note[^1]."), (_bloc(pub, "## Deux"), "## Deux")):  # le suivant n'est pas du texte courant, ou le paragraphe n'en est pas
+        if old.startswith("#"):
+            with pytest.raises(ValueError, match="réuni"):
+                merge_block(pub, bid, old)
+    with pytest.raises(ValueError, match="réuni"):
+        merge_block(pub, _bloc(pub, "Et la suite."), "Et la suite.")  # dernier paragraphe : rien à réunir (la note suit)
+    assert _text(pub) == start
+
+
+def test_decision_still_undone_after_the_text_above_changed(tmp_path):
+    pub = _pub(tmp_path)
+    before = _text(pub)
+    pid = _point(pub, "structure:titre_phrase")["id"]
+    decide(pub, pid, "texte")
+    edit_block(pub, _bloc(pub, "Texte avec note[^1]."), "Texte avec note[^1].", "Un début\n\nplus long\n\nque l'autre[^1].")  # les lignes au-dessous bougent
+    undo(pub, pid)  # la décision retrouve son passage malgré le décalage
+    assert "### C'est pourquoi nous" in _text(pub)
+    undo_edit(pub)
+    assert _text(pub) == before
+
+
+def test_notes_edit_add_delete_and_undo_together(tmp_path):
+    pub = _pub(tmp_path)
+    start = _text(pub)
+    assert next_note(pub) == 2
+    edit_note(pub, '1', 'La note,  corrigée.')
+    assert '[^1]: La note, corrigée.' in _text(pub) and book(pub)['notes'] == {'1': 'La note, corrigée.'}
+    undo_edit(pub)
+    assert _text(pub) == start
+    old = 'Fin.'
+    edit_block(pub, _bloc(pub, old), old, 'Fin[^2].', [{'label': 2, 'texte': 'Nouvelle'+chr(10)+'note.'}, {'label': 3, 'texte': 'Oubliée, sans appel'}])
+    assert _text(pub) == start.replace('Fin.', 'Fin[^2].').rstrip('\n') + '\n[^2]: Nouvelle note.'+chr(10)  # l'appel et sa définition ; une note sans appel est ignorée
+    assert book(pub)['modifications'] == 2
+    undo_edit(pub)  # un seul clic défait l'appel et la définition
+    assert _text(pub) == start and book(pub)['modifications'] == 0
+    delete_note(pub, '1')
+    assert '[^1]' not in _text(pub) and 'Texte avec note.' in _text(pub)
+    undo_edit(pub)
+    assert _text(pub) == start
+    with pytest.raises(ValueError, match='existe plus'):
+        edit_note(pub, '9', 'x')
+
+
+def test_preview_of_a_chapter_is_composed_in_background(server):
+    import time
+    s, pub = server
+    assert json.loads(_ask(s, "GET", "/api/apercu")[1])["etat"] == "aucun"
+    assert _ask(s, "GET", "/apercu.pdf")[0] == 404
+    assert _ask(s, "POST", "/api/apercu", {"livre": False, "section": 1})[0] == 200
+    for _ in range(120):
+        etat = json.loads(_ask(s, "GET", "/api/apercu")[1])
+        if etat["etat"] != "en cours":
+            break
+        time.sleep(1)
+    assert etat["etat"] == "pret" and etat["pages"] >= 1, etat
+    status, pdf = _ask(s, "GET", "/apercu.pdf")
+    assert status == 200 and pdf.startswith(b"%PDF")
+
+
+def test_settings_and_cover_through_the_server(server):
+    import time
+    s, pub = server
+    r = json.loads(_ask(s, "GET", "/api/reglages")[1])
+    assert r["charte"] == "defaut" and "compact" in r["chartes"] and r["couverture"] is None and r["travail"]["etat"] == "aucun"
+    assert _ask(s, "POST", "/api/reglage", {"cle": "style", "valeur": "compact"})[0] == 200
+    assert _ask(s, "POST", "/api/reglage", {"cle": "epaisseur", "valeur": "0,12"})[0] == 200
+    r = json.loads(_ask(s, "GET", "/api/reglages")[1])
+    assert (r["charte"], r["epaisseur"]) == ("compact", 0.12) and "style: compact" in (pub / "config" / "publication.yaml").read_text(encoding="utf-8")
+    assert _ask(s, "POST", "/api/reglage", {"cle": "style", "valeur": "inconnue"})[0] == 400
+    assert _ask(s, "GET", "/couverture.svg")[0] == 404
+    assert _ask(s, "POST", "/api/couverture", {})[0] == 200
+    for _ in range(120):
+        r = json.loads(_ask(s, "GET", "/api/reglages")[1])
+        if r["travail"]["etat"] != "en cours":
+            break
+        time.sleep(1)
+    assert r["travail"]["etat"] == "pret" and r["couverture"]["pages"] == r["travail"]["pages"] and r["couverture"]["caliper_source"] == "declared"
+    assert _ask(s, "GET", "/couverture.svg")[1].startswith(b"<svg") or b"<svg" in _ask(s, "GET", "/couverture.svg")[1][:200]
+    assert r["couverture_perimee"] is False  # la charte change : la couverture calculée n'est plus à jour, et le nombre de pages se recalcule
+    time.sleep(0.05)
+    assert _ask(s, "POST", "/api/charte", {"chemin": "font.leading", "valeur": "1,2"})[0] == 200
+    assert _ask(s, "POST", "/api/charte", {"chemin": "font.leading", "valeur": "9"})[0] == 400
+    r = json.loads(_ask(s, "GET", "/api/reglages")[1])
+    row = next(f for g in r["champs"] for f in g["champs"] if f["chemin"] == "font.leading")
+    assert row["valeur"] == 1.2 and row["modifie"] and r["couverture_perimee"] is True
+    assert _ask(s, "POST", "/api/pages", {})[0] == 200
+    for _ in range(120):
+        r = json.loads(_ask(s, "GET", "/api/reglages")[1])
+        if r["travail"]["etat"] != "en cours":
+            break
+        time.sleep(1)
+    assert r["travail"]["etat"] == "pret" and r["travail"]["tache"] == "pages" and r["travail"]["pages"] > 0 and "problemes" in r["travail"]
+    assert _ask(s, "POST", "/api/charte", {"chemin": "font.leading", "valeur": ""})[0] == 200
+    assert json.loads(_ask(s, "GET", "/api/reglages")[1])["travail"]["etat"] == "aucun"  # l'ancien nombre de pages est effacé
+    assert _ask(s, "GET", "/couverture.pdf")[1].startswith(b"%PDF")
+
+
+def test_new_book_import_and_replacement_keep_the_old_text(tmp_path):
+    import base64
+    pub = tmp_path / "neuf"
+    s = serve(pub, open_browser=False)  # dossier à créer : un livre vide naît
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        assert (pub / "config" / "publication.yaml").is_file() and book(pub)["sections"] == []
+        txt = lambda t: base64.b64encode(t.encode("utf-8")).decode()
+        body = "Un premier paragraphe assez long pour être du texte courant. " * 3
+        status, answer = _ask(s, "POST", "/api/importer", {"nom": "livre.txt", "donnees": txt(f"{body}\n\n{body}\n")})
+        assert status == 200 and "livre.txt -> livre.md" in json.loads(answer)["rapport"][0]
+        assert [x["nom"] for x in book(pub)["sections"]] == ["livre"]
+        assert _ask(s, "POST", "/api/importer", {"nom": "autre.txt", "donnees": txt("Autre.\n")})[0] == 400  # déjà un texte
+        assert _ask(s, "POST", "/api/importer", {"nom": "x.exe", "donnees": txt("x")})[0] == 400
+        assert _ask(s, "POST", "/api/importer", {"nom": "autre.txt", "donnees": txt("Autre.\n"), "remplacer": True})[0] == 200
+        assert sorted(p.name for p in (pub / "source" / "_anciens").iterdir()) == ["livre.md", "livre.txt"]  # rien n'est détruit
+        assert sorted(p.name for p in (pub / "source").glob("*.md")) == ["autre.md"]
+    finally:
+        s.shutdown()
+
+
+def test_library_lists_creates_opens_and_closes_books(tmp_path):
+    lib = tmp_path / "Editorium"
+    (lib / "ancien" / "config").mkdir(parents=True)
+    (lib / "ancien" / "config" / "publication.yaml").write_text("title: Un livre\nauthor: Moi\n", encoding="utf-8")
+    (lib / "dossier-quelconque").mkdir()  # pas un livre : ignoré
+    s = serve(None, open_browser=False, library=lib)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        status, body = _ask(s, "GET", "/api/livre")
+        assert status == 409 and json.loads(body)["livres"] == [{"nom": "ancien", "titre": "Un livre", "auteur": "Moi", "texte": False}]
+        assert _ask(s, "POST", "/api/decider", {"id": "x", "choix": "accepter"})[0] == 409  # aucun livre ouvert
+        assert _ask(s, "POST", "/api/nouveau", {"nom": "ancien"})[0] == 400 and _ask(s, "POST", "/api/nouveau", {"nom": " ../ "})[0] == 400
+        assert _ask(s, "POST", "/api/nouveau", {"nom": "Mon livre"})[0] == 200 and (lib / "Mon livre" / "source").is_dir()
+        status, body = _ask(s, "GET", "/api/livre")
+        assert status == 200 and json.loads(body)["bibliotheque"] is True
+        assert _ask(s, "POST", "/api/accueil", {})[0] == 200 and _ask(s, "GET", "/api/livre")[0] == 409
+        assert _ask(s, "POST", "/api/ouvrir", {"nom": "ancien"})[0] == 200 and _ask(s, "GET", "/api/livre")[0] == 200
+        assert _ask(s, "POST", "/api/ouvrir", {"nom": "inconnu"})[0] == 400
+    finally:
+        s.shutdown()
+
+
+def test_page_of_finds_the_page_where_a_section_starts(tmp_path):
+    import pymupdf
+    from editorium.interface import _page_of
+    pdf = tmp_path / "l.pdf"
+    with pymupdf.open() as doc:
+        for texte in ("Table des matières", "Premier chapitre : le texte commence ici et continue", "Autre page"):
+            doc.new_page().insert_text((72, 100), texte)
+        doc.save(pdf)
+    assert _page_of(pdf, "## Titre\n\nLe titre est ignoré\n\n*Premier chapitre : le texte* commence ici") == 2
+    assert _page_of(pdf, "## Titre\n\nIntrouvable dans ce document du tout") is None
+
+
+def test_an_older_modification_can_be_undone_alone(tmp_path):
+    from editorium.interface import history
+    pub = _pub(tmp_path)
+    old = "Texte avec note[^1]."
+    ids = lambda: {b["md"]: b["id"] for s in book(pub)["sections"] for b in s["blocs"]}
+    edit_block(pub, ids()[old], old, "Texte *corrigé* avec note[^1].")
+    edit_block(pub, ids()["Fin."], "Fin.", "Fin !")
+    assert [h["apres"] for h in history(pub)][0].endswith("Fin !") and len(history(pub)) == 2
+    undo_edit(pub, history(pub)[1]["rang"])  # la plus ancienne, sans toucher à la dernière
+    assert _text(pub) == MD.replace("Fin.", "Fin !") and book(pub)["modifications"] == 1
+    undo_edit(pub)
+    assert _text(pub) == MD
+    edit_block(pub, ids()["Fin."], "Fin.", "Fin A")
+    edit_block(pub, ids()["Fin A"], "Fin A", "Fin B")  # même passage retouché : l'ancienne ne peut plus s'annuler seule
+    with pytest.raises(ValueError, match="a changé"):
+        undo_edit(pub, 0)
+    with pytest.raises(ValueError, match="n'existe plus"):
+        undo_edit(pub, 9)
+
+
+def test_a_failing_action_answers_instead_of_dropping_the_connection(server, monkeypatch):
+    import editorium.interface as itf
+    s, pub = server
+    monkeypatch.setattr(itf, "edit_note", lambda *a: (_ for _ in ()).throw(PermissionError("fichier ouvert dans un autre programme")))
+    status, body = _ask(s, "POST", "/api/note", {"label": "1", "texte": "x"})[:2]
+    assert status == 400 and "autre programme" in json.loads(body)["erreur"]
+    assert _ask(s, "POST", "/api/relu", [1, 2])[0] == 400  # un JSON qui n'est pas un objet
+
+
+def test_lualatex_has_a_time_limit(monkeypatch, tmp_path):
+    import subprocess
+    from editorium import build
+    monkeypatch.setattr(build.shutil, "which", lambda n: "lualatex")
+    monkeypatch.setattr(build.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(subprocess.TimeoutExpired("lualatex", k["timeout"])))
+    with pytest.raises(SystemExit, match="30 minutes"):
+        build._compile(tmp_path, tmp_path / "interieur.tex")
+
+
+def test_a_book_cannot_be_closed_while_its_job_runs(server):
+    import time
+    s, pub = server
+    assert _ask(s, "POST", "/api/pages", {})[0] == 200
+    status, body = _ask(s, "POST", "/api/accueil", {})[:2]
+    assert status == 400 and "en cours" in json.loads(body)["erreur"]
+    for _ in range(120):
+        if json.loads(_ask(s, "GET", "/api/reglages")[1])["travail"]["etat"] != "en cours":
+            break
+        time.sleep(1)
+    assert _ask(s, "POST", "/api/accueil", {})[0] == 200
+
+
+def test_levels_of_several_titles_change_together_and_undo_as_one(tmp_path):
+    from editorium.interface import set_levels
+    pub = _pub(tmp_path)
+    f = next((pub / "source").glob("*.md"))
+    f.write_text("# Un\n\ntexte\n\n## Deux\n\ntexte\n\n### Trois\n\ntexte\n", encoding="utf-8")
+    titres = [{"bloc": b["id"], "ancien": b["md"]} for s in book(pub)["sections"] for b in s["blocs"] if b["md"].startswith("#")]
+    assert len(titres) == 3
+    set_levels(pub, 2, titres)
+    assert f.read_text(encoding="utf-8") == "## Un\n\ntexte\n\n## Deux\n\ntexte\n\n## Trois\n\ntexte\n"
+    assert book(pub)["modifications"] == 2  # le titre déjà au bon niveau n'ajoute rien
+    undo_edit(pub)
+    assert f.read_text(encoding="utf-8").startswith("# Un\n") and "### Trois" in f.read_text(encoding="utf-8")
+    with pytest.raises(ValueError):
+        set_levels(pub, 9, titres)
+    with pytest.raises(ValueError, match="titres"):
+        set_levels(pub, 1, [{"bloc": next(b["id"] for s in book(pub)["sections"] for b in s["blocs"] if b["md"] == "texte"), "ancien": "texte"}])
+
+
+def test_books_can_be_put_in_the_bin_and_their_text_replaced_from_the_list(tmp_path):
+    from editorium.interface import list_books, trash_book
+    import base64
+    lib = tmp_path / "lib"
+    for n in ("a", "b"):
+        (lib / n / "config").mkdir(parents=True), (lib / n / "source").mkdir()
+        (lib / n / "config" / "publication.yaml").write_text("title: " + n + "\n", encoding="utf-8")
+    trash_book(lib, "a")
+    assert [b["nom"] for b in list_books(lib)] == ["b"] and (lib / "_corbeille" / "a" / "config").is_dir()
+    (lib / "a" / "config").mkdir(parents=True)  # un livre du même nom, remis puis retiré : le premier n'est pas écrasé
+    (lib / "a" / "config" / "publication.yaml").write_text("title: a2\n", encoding="utf-8")
+    trash_book(lib, "a")
+    assert (lib / "_corbeille" / "a (2)").is_dir()
+    with pytest.raises(ValueError):
+        trash_book(lib, "inconnu")
+    s = serve(None, open_browser=False, library=lib)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        donnees = base64.b64encode("Un texte.\n\nUn autre.\n".encode()).decode()
+        status, body = _ask(s, "POST", "/api/importer-livre", {"nom": "b", "fichier": "t.txt", "donnees": donnees})[:2]
+        assert status == 200 and json.loads(body)["resume"][0].startswith("Texte importé")
+        assert (lib / "b" / "source" / "t.md").is_file()
+        assert _ask(s, "POST", "/api/supprimer-livre", {"nom": "b"})[0] == 200 and list_books(lib) == []
+    finally:
+        s.shutdown()

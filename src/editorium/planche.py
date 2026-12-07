@@ -1,0 +1,169 @@
+"""Planche d'essai : compile une publication avec plusieurs chartes et montre côte à côte des pages-types.
+
+Une ligne par charte, une colonne par type de page (ouverture de chaque niveau de titre, corps de texte).
+Sert à comparer des maquettes (polices, tailles, alignements, alinéa) sans rien décider à la place de l'utilisateur.
+"""
+import shutil
+from pathlib import Path
+
+import pymupdf
+import yaml
+
+from .build import ROOT, build, load_config
+from .validator import _headings, _norm
+
+_NAMES = {"part": ("Partie", "Chapitre", "Section", "Sous-section"),
+          "chapter": ("Chapitre", "Section", "Sous-section", "Niveau 4")}
+_CELL_W, _GAP, _HEAD = 260, 12, 34  # largeur d'une page miniature (pt), espace, hauteur du bandeau de légende
+
+
+def available_styles() -> list[str]:
+    return sorted(p.stem for p in (ROOT / "styles").glob("*.yaml"))
+
+
+def _has_heading(raw: str, title: str) -> bool:
+    """Une suite de 1 à 3 lignes consécutives de la page forme exactement le titre (pas un mot du corps de texte)."""
+    lines = [_norm(line) for line in raw.splitlines()]
+    return any("".join(lines[i:i + k]) == title for i in range(len(lines)) for k in (1, 2, 3))
+
+
+def pick_pages(doc, md: str, cfg: dict) -> list[tuple[str, int]]:
+    """[(légende, index de page)] : première page de chaque niveau de titre (1 à 4), puis une page de corps de texte."""
+    raw = [p.get_text() for p in doc]
+    n, picks, start = len(raw), [], 0
+    if cfg["toc"]["position"] == "end":  # la table des matières répète les titres : on ne cherche pas dedans
+        title = (cfg["toc"]["title"] or "Table des matières").strip()
+        n = next((i for i in range(len(raw) - 1, -1, -1) if raw[i].strip().startswith(title)), n)
+    for level, label in enumerate(_NAMES[cfg["top_level"]], 1):
+        found = next(((i, t) for t in (_norm(x) for x in _headings(md, level)) for i in range(start, n)
+                      if i not in {k for _, k in picks} and _has_heading(raw[i], t)), None)  # pages toutes différentes
+        if found:
+            picks.append((label, found[0]))
+            start = found[0]
+    titles = [_norm(t) for t in _headings(md, 1, 2, 3, 4, 5, 6)]
+    for offset in sorted(range(n), key=lambda i: abs(i - int(n * 0.4))):  # (n s'arrête avant la table des matières)  # page de corps proche de 40 % du livre
+        text = _norm(raw[offset])
+        if len(raw[offset].split()) >= 100 and not any(t and t in text for t in titles):
+            picks.append(("Corps de texte", offset))
+            break
+    return picks
+
+
+def _sheet(results: list[dict], out: Path) -> None:
+    ok = [r for r in results if r["ok"]]
+    cols = max(len(r["picks"]) for r in ok)
+    ratio = ok[0]["height"] / ok[0]["width"]
+    cell_h = _CELL_W * ratio
+    rows = len(results)
+    sheet = pymupdf.open()
+    page = sheet.new_page(width=_GAP + cols * (_CELL_W + _GAP), height=_GAP + rows * (_HEAD + cell_h + _GAP))
+    for r, res in enumerate(results):
+        y = _GAP + r * (_HEAD + cell_h + _GAP)
+        page.insert_text((_GAP, y + 14), f"{res['style']}", fontsize=13, fontname="hebo")
+        sub = f"{res['pages']} pages, contrôle : {res['issues']}" if res["ok"] else "ÉCHEC de compilation (voir le message du terminal)"
+        page.insert_text((_GAP, y + 27), sub, fontsize=8, fontname="helv", color=(0.35, 0.35, 0.35))
+        if not res["ok"]:
+            continue
+        with pymupdf.open(res["pdf"]) as src:
+            for c, (label, index) in enumerate(res["picks"]):
+                x = _GAP + c * (_CELL_W + _GAP)
+                rect = pymupdf.Rect(x, y + _HEAD, x + _CELL_W, y + _HEAD + cell_h)
+                page.show_pdf_page(rect, src, index)
+                page.draw_rect(rect, color=(0.6, 0.6, 0.6), width=0.5)
+                page.insert_text((x + _CELL_W - 4 - 4.2 * len(f"{label}, p. {index + 1}"), y + _HEAD - 3),
+                                 f"{label}, p. {index + 1}", fontsize=8, fontname="helv", color=(0.35, 0.35, 0.35))
+    sheet.save(out)
+
+
+def _spread(index: int) -> tuple[int | None, int]:
+    """(page de gauche, page de droite) de la double page qui porte la page `index` (0-based) : verso à gauche, recto à droite."""
+    return (index - 1 if index else None, index) if index % 2 == 0 else (index, index + 1)
+
+
+def epreuve(results: list[dict], out: Path, only: list[str] | None = None) -> Path:
+    """`epreuve.pdf` : pour chaque type de page, la double page (verso | recto) de chaque charte, À TAILLE RÉELLE, prête à imprimer
+    (A4 paysage pour un livre A5, sans mise à l'échelle) puis à plier au milieu pour simuler le livre. Le corps de texte est
+    pris sur le MÊME passage dans toutes les chartes, pour comparer interligne et marges à texte égal."""
+    ok = [r for r in results if r["ok"]]
+    docs = {r["style"]: pymupdf.open(r["pdf"]) for r in ok}
+    types = []
+    for r in ok:
+        for label, _ in r["picks"]:
+            if label not in types:
+                types.append(label)
+    if only:  # restreindre aux types demandés (sans tenir compte de la casse)
+        wanted = {t.strip().lower() for t in only}
+        unknown = wanted - {t.lower() for t in types}
+        if unknown:
+            raise SystemExit(f"Type de page inconnu : {', '.join(sorted(unknown))}. Types disponibles : {', '.join(types)}")
+        types = [t for t in types if t.lower() in wanted]
+    anchor = None
+    ref = next((r for r in ok if any(l == "Corps de texte" for l, _ in r["picks"])), None)
+    if ref:  # extrait du corps de texte de la première charte : retrouvé dans les autres
+        index = next(i for l, i in ref["picks"] if l == "Corps de texte")
+        lines = [x for x in docs[ref["style"]][index].get_text().split("\n") if x.strip()]
+        anchor = _norm(" ".join(lines[2:4]))[:40]
+    sheet, toc = pymupdf.open(), []
+    for label in types:
+        for r in ok:
+            doc = docs[r["style"]]
+            index = next((i for l, i in r["picks"] if l == label), None)
+            if index is None:
+                continue
+            if label == "Corps de texte" and anchor:
+                index = next((i for i, p in enumerate(doc) if anchor in _norm(p.get_text())), index)
+            left, right = _spread(index)
+            w, h = doc[0].rect.width, doc[0].rect.height
+            page = sheet.new_page(width=2 * w, height=h)
+            if left is not None:
+                page.show_pdf_page(pymupdf.Rect(0, 0, w, h), doc, left)
+            page.show_pdf_page(pymupdf.Rect(w, 0, 2 * w, h), doc, right)
+            for y in ((0, 14), (h - 14, h)):  # repères du milieu (dos) en haut et en bas
+                page.draw_line((w, y[0]), (w, y[1]), color=(0.6, 0.6, 0.6), width=0.4)
+            pages = f"pp. {left + 1}-{right + 1}" if left is not None else f"p. {right + 1}"
+            caption = f"{r['style']} - {label} - {pages}"
+            page.insert_text((w - 3.2 * len(caption) / 2 * 1.0, 11), caption, fontsize=6.5, fontname="helv", color=(0.5, 0.5, 0.5))
+            toc.append([1, caption, len(sheet)])
+    sheet.set_toc(toc)
+    path = out / "epreuve.pdf"
+    sheet.save(path)
+    for d in docs.values():
+        d.close()
+    return path
+
+
+def planche(pub, styles: list[str] | None = None, out_dir=None, with_epreuve: bool = False, types: list[str] | None = None) -> tuple[Path, list[dict]]:
+    """Compile `pub` avec chaque charte et écrit `planche.pdf` (+ un PDF par charte) dans `out_dir`
+    (par défaut `<pub>/output/planche`). Une charte qui ne compile pas est signalée, les autres continuent."""
+    pub = Path(pub).resolve()
+    styles = styles or available_styles()
+    inconnus = [s for s in styles if s not in available_styles()]
+    if inconnus:
+        raise SystemExit(f"Style inconnu : {', '.join(inconnus)}. Styles disponibles : {', '.join(available_styles())}")
+    out = Path(out_dir) if out_dir else pub / "output" / "planche"
+    work = out / "_travail"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    md = "\n".join(p.read_text(encoding="utf-8") for p in sorted((pub / "source").glob("*.md")))
+    results = []
+    for style in styles:
+        copy = work / style
+        shutil.copytree(pub, copy, ignore=shutil.ignore_patterns("output", "reference", "*.odt", "*.docx", "*.rtf", "*.pdf"))
+        res = {"style": style, "ok": False, "pages": 0, "issues": "-", "picks": [], "pdf": None, "width": 1, "height": 1}
+        try:
+            pdf = build(copy, style)
+            shutil.copy(pdf, out / f"{style}.pdf")
+            issues = yaml.safe_load((copy / "output" / "controle.yaml").read_text(encoding="utf-8")) or []
+            with pymupdf.open(out / f"{style}.pdf") as doc:
+                res.update(ok=True, pages=len(doc), pdf=out / f"{style}.pdf", width=doc[0].rect.width, height=doc[0].rect.height,
+                           issues="aucun problème" if not issues else f"{len(issues)} problème(s)",
+                           picks=pick_pages(doc, md, load_config(copy, style)))
+        except SystemExit as e:  # police inconnue, erreur LaTeX… : on continue avec les autres chartes
+            print(f"[{style}] échec : {str(e).splitlines()[0]}")
+        results.append(res)
+    shutil.rmtree(work, ignore_errors=True)
+    if any(r["ok"] for r in results):
+        _sheet(results, out / "planche.pdf")
+        if with_epreuve:
+            epreuve(results, out, types)
+    return out / "planche.pdf", results

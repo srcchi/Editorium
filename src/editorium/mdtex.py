@@ -1,0 +1,298 @@
+"""Markdown -> LaTeX (sous-ensemble : titres, paragraphes, emphase, listes, citations, code, filets, notes `[^1]`)."""
+import re
+
+from markdown_it import MarkdownIt
+from mdit_py_plugins.footnote import footnote_plugin
+
+from .rubriques import key
+
+_ESC = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$", "&": r"\&",
+        "#": r"\#", "^": r"\^{}", "_": r"\_", "%": r"\%", "~": r"\textasciitilde{}"}
+_LEVELS = ("chapter", "section", "subsection", "subsubsection")
+_PARTS = ("part",) + _LEVELS  # top_level: part -> # = partie, ## = chapitre…
+
+
+def escape(text: str) -> str:
+    return "".join(_ESC.get(c, c) for c in text)
+
+
+def _inline(tokens, notes: dict) -> str:
+    out = []
+    for t in tokens:
+        if t.type == "text":
+            out.append(escape(t.content))
+        elif t.type == "softbreak":
+            out.append("\n")
+        elif t.type == "hardbreak":
+            out.append("\\\\\n")
+        elif t.type == "em_open":
+            out.append(r"\emph{")
+        elif t.type == "strong_open":
+            out.append(r"\textbf{")
+        elif t.type in ("em_close", "strong_close"):
+            out.append("}")
+        elif t.type == "footnote_ref":  # appel de note -> \\footnote{texte de la définition}
+            out.append("\\footnote{" + notes[t.meta["id"]] + "}")
+        elif t.type == "code_inline":
+            out.append(r"\texttt{" + escape(t.content) + "}")
+        elif t.type == "html_inline" and t.content.startswith("<br"):  # plusieurs alinéas dans une cellule de tableau
+            out.append("\\newline ")
+        # shortcut: liens et images ignorés (texte du lien conservé), à traiter quand on en aura besoin
+    return "".join(out)
+
+
+_SIMPLE = {"paragraph_close": "\n\n", "list_item_open": "\\item ",
+           "list_item_close": "\n", "blockquote_open": "\\begin{quote}\n",
+           "blockquote_close": "\\end{quote}\n\n", "hr": "\\bigskip\\hrule\\bigskip\n\n"}
+
+
+# Étiquettes des listes numérotées : `1.` `1)` `a)` `A.` `i)` `I.`… (le compteur dépend de la profondeur : listeA, listeB, listeC)
+_LABELS = {"1": r"\arabic{%s}", "a": r"\alph{%s}", "A": r"\Alph{%s}", "i": r"\roman{%s}", "I": r"\Roman{%s}"}
+_DIRECTIVE = re.compile(r"<!--\s*liste\s*:\s*([1aAiI])\s*([.)])\s*-->")  # précède une liste : change son type d'étiquette
+
+
+def _quote_inlines(body) -> dict:
+    """{id(token inline) : (premier, dernier)} pour le premier et le dernier paragraphe de chaque citation (`>`)."""
+    marks, i = {}, 0
+    while i < len(body):
+        if body[i].type == "blockquote_open":
+            level = body[i].level
+            j = next(k for k in range(i + 1, len(body)) if body[k].type == "blockquote_close" and body[k].level == level)
+            inl = [t for t in body[i:j] if t.type == "inline"]
+            if inl:
+                marks[id(inl[0])] = (True, len(inl) == 1)
+                if len(inl) > 1:
+                    marks[id(inl[-1])] = (False, True)
+            i = j
+        i += 1
+    return marks
+
+
+# Citations entre guillemets (règle de l'utilisateur, 2026-12-05) : longue -> paragraphe en retrait (`>`), courte -> italique.
+EM_OPEN, EM_CLOSE, NOINDENT = "", "", ""  # repères internes, remplacés en LaTeX (\emph{ } \noindent) ou en HTML
+LINE_CHARS = 70  # shortcut: signes par ligne estimés (11 pt, A5) pour « plus de N lignes » ; à mesurer si une charte s'en écarte beaucoup
+_STRAIGHT_OPEN = re.compile(r"(^|[\s(\[—–'’])\"")
+_AFTER = re.compile(r"(?:[.,;:!?…]|\s*\[\^[^\]]+\])*")  # ponctuation et appels de note qui suivent la citation la suivent en bloc
+
+
+def french_quotes(line: str) -> str:
+    """“ ” et " deviennent « » (LuaLaTeX règle l'espace intérieure) ; dans une citation déjà ouverte, “ ” restent des guillemets intérieurs."""
+    line = _STRAIGHT_OPEN.sub(r"\1“", line).replace('"', "”")
+    out, stack = [], []  # pour chaque guillemet ouvert : True s'il est devenu «
+    for ch in line:
+        if ch == "«":
+            stack.append(True)
+        elif ch == "“":
+            stack.append(not stack)
+            ch = "«" if stack[-1] else ch
+        elif ch == "”":
+            ch = "»" if not stack or stack.pop() else ch
+        elif ch == "»" and stack:
+            stack.pop()
+        out.append(ch)
+    return "".join(out)
+
+
+def _spans(line: str) -> list[tuple[int, int]]:
+    """Citations de premier niveau (« … ») ; une citation ouverte en début de ligne et jamais fermée (sur plusieurs alinéas) va jusqu'au bout."""
+    spans, depth, start = [], 0, 0
+    for i, ch in enumerate(line):
+        if ch == "«":
+            start = i if depth == 0 else start
+            depth += 1
+        elif ch == "»" and depth:
+            depth -= 1
+            if depth == 0:
+                spans.append((start, i + 1))
+    if depth and not line[:start].strip():
+        spans.append((start, len(line)))
+    return spans
+
+
+def _quotes_in(line: str, block_chars: int, italic: bool) -> str:
+    paras, buf, pos = [], "", 0
+    for a, b in _spans(line):
+        if block_chars and b - a >= block_chars:
+            end = _AFTER.match(line, b).end()
+            buf += line[pos:a]
+            if buf.strip(" " + NOINDENT):
+                paras.append(buf.rstrip())
+            paras.append("> " + line[a:end])
+            buf, pos = NOINDENT, end  # la suite du paragraphe, sans alinéa
+        elif italic:
+            i = a + 1 + len(line[a + 1:b]) - len(line[a + 1:b].lstrip())
+            j = b - (line[b - 1] == "»")
+            j -= len(line[i:j]) - len(line[i:j].rstrip())
+            buf += line[pos:i] + EM_OPEN + line[i:j] + EM_CLOSE
+            pos = j
+    buf += line[pos:]
+    if buf.strip(" " + NOINDENT):
+        paras.append(NOINDENT + buf.lstrip(" " + NOINDENT) if buf.startswith(NOINDENT) else buf)
+    return "\n\n".join(paras)
+
+
+_NOT_PROSE = re.compile(r"^(#{1,6} |\s*([-*+]|\d+[.)]) |\||<!--|```|~~~|\[\^|>|    )")
+_CONTINUES = re.compile(r"^[a-zà-ÿœ,;.:)…]")  # début de paragraphe qui poursuit la phrase de la citation
+
+
+def inline_short_quotes(md: str, block_chars: int) -> str:
+    """Une citation `>` de moins de `block_chars` signes (3 lignes) n'a pas à faire un paragraphe à part : elle rejoint le paragraphe qui la précède
+    (entre « », sauf si elle en a déjà), et le paragraphe suivant s'y ajoute s'il poursuit la phrase (il commence par une minuscule)."""
+    if not block_chars:
+        return md
+    blocks, cur, fence = [], [], False
+    for line in md.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            fence = not fence
+        if line.strip() or fence:
+            cur.append(line)
+        elif cur:
+            blocks.append("\n".join(cur))
+            cur = []
+    if cur:
+        blocks.append("\n".join(cur))
+    out, i = [], 0
+    while i < len(blocks):
+        b = blocks[i]
+        quote = " ".join(l[1:].strip() for l in b.split("\n")) if all(l.startswith(">") for l in b.split("\n")) else None
+        if quote and len(quote) + 2 < block_chars and out and not _NOT_PROSE.match(out[-1]) and "\n" not in out[-1]:
+            out[-1] += " " + (quote if quote[0] in "«“\"" else f"« {quote} »")
+            if i + 1 < len(blocks) and _CONTINUES.match(blocks[i + 1]) and not _NOT_PROSE.match(blocks[i + 1]) and "\n" not in blocks[i + 1]:
+                out[-1] += " " + blocks[i + 1]
+                i += 1
+        else:
+            out.append(b)
+        i += 1
+    return "\n\n".join(out) + ("\n" if md.endswith("\n") else "")
+
+
+def citations(md: str, block_chars: int, italic: bool) -> str:
+    """Guillemets français partout ; dans un paragraphe, une citation de `block_chars` signes ou plus devient un paragraphe `>`,
+    une plus courte passe en italique si `italic`. 0 : jamais en bloc. Notes, listes, titres, tableaux et blocs `>` ne sont pas coupés."""
+    out, fence = [], False
+    for line in inline_short_quotes(md, block_chars).split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            fence = not fence
+        if fence or line.lstrip().startswith("<!--"):
+            out.append(line)
+            continue
+        line = french_quotes(line)
+        if not line.strip() or line.startswith(("#", ">", "|", "    ")):
+            out.append(line)
+            continue
+        para = not (line.startswith("[^") or re.match(r"\s*([-*+]|\d+[.)]) ", line))
+        out.append(_quotes_in(line, block_chars if para else 0, italic))
+    return "\n".join(out)
+
+
+_THOUSANDS = re.compile(r"(?<=\d) (?=\d{3}\b)")
+
+
+def _table_open(cells: list) -> str:
+    """Début d'un tableau : colonnes sur toute la largeur du texte, proportionnées à leur contenu. `cells` : lignes de textes."""
+    n = len(cells[0])
+    cells = [[_THOUSANDS.sub("_", re.sub(r"\*|\[\^[^\]]+\]", "", c)) for c in r] for r in cells]
+    # chaque colonne reçoit la place de son mot le plus long ; le reste de la ligne (~75 signes) va aux colonnes au texte long.
+    # Une cellule suivie d'un vide est souvent fusionnée dans l'original : sa longueur ne compte pas.
+    word = [max(len(w) for r in cells for w in re.split(r" |<br>|-", r[i])) + 2 for i in range(n)]
+    more = [max(0, *(min(len(r[i]), 40) - word[i] for r in cells if i + 1 == n or r[i + 1]), 0) for i in range(n)]
+    room = max(75 - sum(word), 0) / (sum(more) or 1)
+    weights = [w + m * room for w, m in zip(word, more)]
+    cols = "".join(r">{\raggedright\arraybackslash}p{\dimexpr%.4f\linewidth-%.4f\tabcolsep\relax}" % (w / sum(weights), 2 * (n - 1) / n) for w in weights)
+    return "{\\tablestyle\\begin{longtable}{@{}" + cols + "@{}}\n\\hline\n"
+
+
+def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False, rubrics: dict | None = None) -> str:
+    """`guillemets` : entoure les citations (blocs `>`) de « » quand elles n'en ont pas déjà.
+    `rubrics` : {titre normalisé : mode} ; un titre en mode `page` ou `inline` devient une rubrique (voir rubriques.py)."""
+    rubrics = rubrics or {}
+    levels = _PARTS if top_level == "part" else _LEVELS
+    tokens = MarkdownIt("commonmark").enable("table").use(footnote_plugin).parse(source)
+    notes, body, cur = {}, [], None  # les définitions de notes (en fin de texte) sont rendues avant les appels
+    for t in tokens:
+        if t.type == "footnote_open":
+            cur, notes[t.meta["id"]] = t.meta["id"], []
+        elif t.type == "footnote_close":
+            cur = None
+        elif cur is not None:
+            if t.type == "inline":
+                notes[cur].append(_inline(t.children, {}))
+        elif t.type not in ("footnote_block_open", "footnote_block_close"):
+            body.append(t)
+    notes = {k: " \\endgraf ".join(v) for k, v in notes.items()}
+    quote_ends = _quote_inlines(body) if guillemets else {}
+    out, depth, style, stack = [], 0, None, []
+    flush = 0  # niveau (1 à 6) d'une rubrique « page » ouverte : saut de page avant le prochain titre de niveau <= flush
+    for idx, t in enumerate(body):
+        if t.type == "html_block":
+            m = _DIRECTIVE.fullmatch(t.content.strip())
+            if m:
+                style = (m.group(1), m.group(2))
+        elif t.type in ("bullet_list_open", "ordered_list_open"):
+            depth += 1
+            name = "ABC"[min(depth, 3) - 1]
+            if t.type == "bullet_list_open":
+                label, start = r"\listbullet", 0
+            else:
+                kind, sep = style or ("1", t.markup if t.markup in ".)" else ".")
+                label = _LABELS[kind] % ("liste" + name) + sep
+                start = int(dict(t.attrs).get("start", 1)) - 1 if t.attrs else 0
+            style = None
+            stack.append(1)
+            out.append(f"\\begin{{liste}}{{{name}}}{{{start}}}{{{label}}}\n")
+        elif t.type in ("bullet_list_close", "ordered_list_close"):
+            depth -= 1
+            out.append("\\end{liste}\n\n" if depth == 0 else "\\end{liste}\n")
+        elif t.type == "heading_open":
+            n = int(t.tag[1:]) - 1
+            mode = rubrics.get(key(body[idx + 1].content))
+            if flush and n + 1 <= flush:  # la rubrique « page » occupe sa page ; ses propres sous-titres (niveau plus profond) en font partie
+                out.append("\\clearpage\n")
+                flush = 0
+            if mode == "page":
+                flush = n + 1
+            if mode in ("page", "inline"):
+                out.append("\\rubrique" + mode + "{")
+            else:
+                kids = body[idx + 1].children
+                plain = [k for k in kids if k.type != "footnote_ref"]
+                short = "" if len(plain) == len(kids) else "[{" + _inline(plain, {}).strip() + "}]"  # titre sans note pour la table des matières
+                out.append("\\" + (levels[n] if n < len(levels) else "paragraph") + short + "{")
+        elif t.type == "heading_close":
+            out.append("}\n\n")
+        elif t.type == "inline":
+            text = _inline(t.children, notes)
+            if body[idx - 1].type in ("th_open", "td_open"):  # « 1 247 » ne se coupe pas dans une colonne étroite
+                text = _THOUSANDS.sub(" ", text)
+            if id(t) in quote_ends:  # première / dernière ligne d'une citation : « » si absents
+                first, last = quote_ends[id(t)]
+                raw = t.content.strip()
+                if first and not raw.startswith("«"):
+                    text = "«\u00a0" + text
+                if last and not raw.rstrip(".,;:!?…").endswith("»"):  # « … ». est déjà fermée
+                    text += "\u00a0»"
+            out.append(text)
+        elif t.type == "table_open":
+            rows, repeat = [], True
+            for u in body[idx:next(k for k in range(idx, len(body)) if body[k].type == "table_close")]:
+                if u.type == "tr_open":
+                    rows.append([])
+                elif u.type == "inline":
+                    rows[-1].append(u.content)
+                    repeat &= len(rows) > 1 or not any(k.type == "footnote_ref" for k in u.children)  # sinon la note serait répétée
+            out.append(_table_open(rows))
+        elif t.type in ("th_open", "td_open"):
+            out.append(("" if body[idx - 1].type == "tr_open" else " & ") + ("\\textbf{" if t.type == "th_open" else ""))
+        elif t.type == "th_close":
+            out.append("}")
+        elif t.type == "tr_close":
+            out.append("\\tabularnewline\n")
+        elif t.type == "thead_close":  # l'en-tête est répété en haut de chaque page
+            out.append("\\hline" + ("\\endhead" if repeat else "") + "\n")
+        elif t.type == "table_close":
+            out.append("\\hline\n\\end{longtable}}\n\n")
+        elif t.type == "fence":
+            out.append("\\begin{verbatim}\n" + t.content + "\\end{verbatim}\n\n")
+        elif t.type in _SIMPLE:
+            out.append(_SIMPLE[t.type])
+    return "".join(out).replace(EM_OPEN, r"\emph{").replace(EM_CLOSE, "}").replace(NOINDENT, r"\noindent ")

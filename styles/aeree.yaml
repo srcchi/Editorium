@@ -1,0 +1,9 @@
+# Aérée (ex-maquette) : au plus près de la maquette Politzer validée : corps 11 pt très aéré (interligne 1,55), alinéa 5 mm, titres serif centrés.
+# Marges : extérieure 13 mm (livre épais : évite une marge intérieure > 20 mm), intérieure calculée selon l'épaisseur du livre (voir docs/UTILISATION.md).
+font: {size_pt: 11, leading: 1.55}
+margins_mm: {inner: auto, outer: 13, top: 18, bottom: 20}
+paragraph: {indent_mm: 5}
+headings:
+  levels:
+    chapter: {align: center, scale: 1.4}
+    section: {family: serif, scale: 1.1}

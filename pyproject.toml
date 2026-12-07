@@ -1,0 +1,13 @@
+[project]
+name = "editorium"
+version = "0.0.0"
+description = "Assistant à l'auto-édition : Markdown + YAML -> PDF A5 (LuaLaTeX)"
+requires-python = ">=3.10"
+classifiers = ["License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)"]
+dependencies = ["PyYAML", "markdown-it-py", "mdit-py-plugins", "pymupdf"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

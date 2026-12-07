@@ -1,0 +1,8 @@
+# Compromis (ex-confort) : corps 11 pt, interligne 1,35, alinéa 6 mm, chapitres centrés, sections en sans empattement.
+font: {size_pt: 11, leading: 1.35}
+margins_mm: {inner: auto, outer: 14, top: 18, bottom: 20}
+paragraph: {indent_mm: 6}
+headings:
+  levels:
+    chapter: {align: center, scale: 1.5}
+    section: {family: sans, scale: 1.05}

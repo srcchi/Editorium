@@ -1,0 +1,9 @@
+# Compact : corps 11 pt, interligne 1,2 (moins de pages), alinéa 4 mm, titres en sans empattement alignés à gauche.
+font: {size_pt: 11, leading: 1.2}
+margins_mm: {inner: auto, outer: 14, top: 18, bottom: 20}
+paragraph: {indent_mm: 4}
+headings:
+  family: sans
+  levels:
+    chapter: {align: left, scale: 1.5}
+    section: {scale: 1.05}

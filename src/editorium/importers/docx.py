@@ -1,0 +1,202 @@
+""".docx -> Markdown, sans LLM.
+
+Titres = styles « Heading n » (# x n) ; italique/gras conservés ; notes de bas de page -> `[^n]` ; listes (puces,
+1. 1) a) A. i) I.) -> listes Markdown (directive `<!-- liste: a) -->` pour les types sans équivalent Markdown) ;
+paragraphes en retrait et en italique -> citations `>`. tableaux -> tableaux Markdown. Ignorés : cadres d'une cellule (couverture), table des matières intégrée (bloc <w:sdt>) et
+le paragraphe de titre qui la précède. Les paragraphes SANS style de titre mais centrés en forme directe, courts et en
+gras (« Préface », « Biographie… ») sont promus titres et SIGNALÉS (heuristique, à relire) : niveau 2, ou un niveau sous
+le dernier titre s'il est de niveau >= 3. `--set-level "Texte=N"` (répétable) force le niveau d'un titre deviné.
+Usage : importers/docx.py in.docx texte.md [--heading-offset N] [--set-level "Index=2"]
+"""
+import re
+import sys
+import xml.etree.ElementTree as ET
+import zipfile
+
+from .odt import MISSING, table_md
+
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+
+
+def _on(el) -> bool:
+    """Propriété booléenne Word (<w:i/>, <w:i w:val="0"/>)."""
+    return el is not None and el.get(W + "val", "1") not in ("0", "false", "off")
+
+
+def _numbering(z) -> dict:
+    """{numId: {ilvl: (numFmt, lvlText)}} lu dans numbering.xml."""
+    if "word/numbering.xml" not in z.namelist():
+        return {}
+    root = ET.fromstring(z.read("word/numbering.xml"))
+    def fmt(l):
+        f, t = l.find(W + "numFmt"), l.find(W + "lvlText")
+        return (f.get(W + "val") if f is not None else "", t.get(W + "val") if t is not None else "")
+
+    abstract = {a.get(W + "abstractNumId"): {l.get(W + "ilvl"): fmt(l) for l in a.iter(W + "lvl")}
+                for a in root.iter(W + "abstractNum")}
+    return {n.get(W + "numId"): abstract.get(n.find(W + "abstractNumId").get(W + "val"), {}) for n in root.iter(W + "num")}
+
+
+def _esc(text: str) -> str:
+    return re.sub(r"([\\*_`])", r"\\\1", text)
+
+
+def _segments(p, notes, footnotes):
+    """[(texte, italique, gras)] d'un paragraphe ; les appels de note deviennent `[^n]` (texte brut, non échappé)."""
+    segs = []
+    for r in p.iter(W + "r"):
+        rpr = r.find(W + "rPr")
+        it = _on(rpr.find(W + "i")) if rpr is not None else False
+        bd = _on(rpr.find(W + "b")) if rpr is not None else False
+        out = []
+        for c in r:
+            if c.tag == W + "t":
+                out.append(_esc(c.text or ""))
+            elif c.tag in (W + "tab", W + "br"):
+                out.append(" ")
+            elif c.tag == W + "noBreakHyphen":
+                out.append("‑")
+            elif c.tag == W + "footnoteReference":
+                fid = c.get(W + "id")
+                if fid in footnotes:
+                    notes.append(footnotes[fid])
+                    out.append(f"[^{len(notes)}]")
+        if out:
+            segs.append(("".join(out), it, bd))
+        if any(next(r.iter(W + t), None) is not None for t in ("drawing", "pict", "object")) and next(r.iter(W + "txbxContent"), None) is None:
+            segs.append((MISSING, False, False))
+    if next(p.iter(M + "oMath"), None) is not None:
+        segs.append((" " + MISSING, False, False))
+    return segs
+
+
+def _inline(segs, emphasis=True) -> str:
+    merged = []
+    for t, i, b in segs:
+        if merged and merged[-1][1:] == (i, b):
+            merged[-1][0] += t
+        else:
+            merged.append([t, i, b])
+    out = []
+    for t, i, b in merged:
+        core = t.strip()
+        if not emphasis or not core or not (i or b) or re.fullmatch(r"(\[\^\d+\])+", core):
+            out.append(t)
+            continue
+        mark = "***" if i and b else "*" if i else "**"
+        out.append(t[:len(t) - len(t.lstrip())] + mark + core + mark + t[len(t.rstrip()):])
+    return re.sub(r"[ \t\n]+", " ", "".join(out).replace("\xa0", "\x00")).replace("\x00", "\xa0").strip()
+
+
+_KINDS = {"decimal": "1", "lowerLetter": "a", "upperLetter": "A", "lowerRoman": "i", "upperRoman": "I"}
+
+
+def _list_kind(fmt, text):
+    """(type d'étiquette, délimiteur) d'une liste Word : ('-', '') puces ; ('1', ')') pour « 1) » ; ('a', '.') pour « a. »…"""
+    if fmt == "bullet":
+        return "-", ""
+    return _KINDS.get(fmt), (")" if ")" in text else ".")
+
+
+def _lead_escape(s: str) -> str:
+    return re.sub(r"^(\d+)([.)])", r"\1\\\2", re.sub(r"^([#>+-])", r"\\\1", s))
+
+
+def convert(path, offset=0, forced=None):
+    forced = forced or {}
+    z = zipfile.ZipFile(path)
+    nums = _numbering(z)
+    footnotes = {}
+    if "word/footnotes.xml" in z.namelist():
+        for f in ET.fromstring(z.read("word/footnotes.xml")):
+            if f.get(W + "type") is None:  # ni séparateur ni continuation
+                footnotes[f.get(W + "id")] = _inline(_segments(f, [], {}))
+    body = ET.fromstring(z.read("word/document.xml")).find(W + "body")
+    notes, blocks, stats, guesses = [], [], {}, []
+    last = 0  # niveau du dernier titre
+    counts, cur_list = {}, None  # numérotation des listes (continue comme dans Word) et liste en cours
+    for k in body:
+        if k.tag == W + "sdt":  # table des matières intégrée : retirée, ainsi que son titre
+            if blocks and blocks[-1][0] in ("p", "g") and len(blocks[-1][1]) < 45:
+                blocks.pop()
+            continue
+        if k.tag == W + "tbl":
+            rows = [r.findall(W + "tc") for r in k.findall(W + "tr")]
+            if len(rows) > 1 and max(map(len, rows)) > 1:  # un cadre d'une seule cellule (couverture) reste ignoré
+                stats["tableaux"] = stats.get("tableaux", 0) + 1
+                cells = [[[_lead_escape(_inline(_segments(p, notes, footnotes))) for p in c.findall(W + "p")] for c in r] for r in rows]
+                blocks.append(("p", table_md([["<br>".join(filter(None, c)) for c in r] for r in cells])))
+                cur_list = None
+            continue
+        if k.tag != W + "p":
+            continue
+        ppr = k.find(W + "pPr")
+        style = ppr.find(W + "pStyle").get(W + "val") if ppr is not None and ppr.find(W + "pStyle") is not None else ""
+        segs = _segments(k, notes, footnotes)
+        plain = _inline(segs, emphasis=False)
+        m = re.fullmatch(r"Heading(\d)", style)
+        if m:
+            plain = plain.replace(MISSING, "").strip()
+            if not plain:  # titre vide = espaceur : ignoré
+                stats["titres_vides_ignores"] = stats.get("titres_vides_ignores", 0) + 1
+                continue
+            level = min(int(m.group(1)) + offset, 6)
+            stats[f"h{level}"] = stats.get(f"h{level}", 0) + 1
+            last = level
+            blocks.append(("h", "#" * level + " " + _lead_escape(plain)))
+            continue
+        if not plain:
+            continue
+        jc = ppr.find(W + "jc") if ppr is not None else None
+        if (not style and jc is not None and jc.get(W + "val") == "center" and len(plain) <= 80
+                and all(b for t, _, b in segs if t.strip())):
+            level = forced.get(plain) or (last + 1 if last >= 3 + offset else 2 + offset)
+            guesses.append(f"{plain} (niveau {level})")
+            blocks.append(("g", "#" * level + " " + _lead_escape(plain)))  # `last` inchangé : les voisins restent frères
+            continue
+        numpr = ppr.find(f"{W}numPr") if ppr is not None else None
+        kind = None
+        if numpr is not None and numpr.find(W + "numId") is not None:
+            nid = numpr.find(W + "numId").get(W + "val")
+            lv = numpr.find(W + "ilvl").get(W + "val") if numpr.find(W + "ilvl") is not None else "0"
+            kind = _list_kind(*nums.get(nid, {}).get(lv, ("", "")))
+        if kind and kind[0]:
+            ltype, delim = kind
+            counts[(nid, lv)] = counts.get((nid, lv), 0) + 1
+            if lv == "0" and (nid, ltype) != cur_list:  # début d'une liste : directive si l'étiquette n'est pas 1. / 1) / puce
+                cur_list = (nid, ltype)
+                if ltype not in ("-", "1"):
+                    blocks.append(("dir", f"<!-- liste: {ltype}{delim} -->", nid))
+            marker = "- " if ltype == "-" else f"{counts[(nid, lv)]}{delim if ltype == '1' else '.'} "
+            blocks.append(("li", "    " * int(lv) + marker + _inline(segs), nid))
+            continue
+        cur_list = None
+        left = ind.get(W + "left") if (ind := ppr.find(W + "ind") if ppr is not None else None) is not None else None
+        real = [x for x in segs if x[0].strip()]
+        if left and int(left) >= 500 and real and sum(len(t) for t, i, _ in real if i) >= 0.7 * sum(len(t) for t, _, _ in real):
+            # citation : paragraphe en retrait, presque tout en italique -> bloc `>` ; l'italique devient celui de la citation
+            # (inversé ici : un mot hors italique est une emphase, rendue droite dans une citation italique)
+            blocks.append(("q", "> " + _inline([(t, not i, b) for t, i, b in segs])))
+            continue
+        blocks.append(("p", _lead_escape(_inline(segs))))
+    out = []
+    for i, (t, s, *lid) in enumerate(blocks):
+        before, same = (blocks[i - 1][0], blocks[i - 1][2:] == tuple(lid)) if i else ("", False)
+        sep = "\n" if t == "li" and before in ("li", "dir") and same else "\n>\n" if t == "q" and before == "q" else "\n\n"
+        out.append(sep + s if out else s)
+    md = "".join(out) + "\n"
+    if notes:
+        md += "\n" + "\n".join(f"[^{i}]: {t}" for i, t in enumerate(notes, 1)) + "\n"
+        stats["notes"] = len(notes)
+    return md, stats, guesses
+
+
+if __name__ == "__main__":
+    off = int(sys.argv[sys.argv.index("--heading-offset") + 1]) if "--heading-offset" in sys.argv else 0
+    forced = {a.rsplit("=", 1)[0]: int(a.rsplit("=", 1)[1]) for i, a in enumerate(sys.argv) if i and sys.argv[i - 1] == "--set-level"}
+    md, stats, guesses = convert(sys.argv[1], off, forced)
+    open(sys.argv[2], "w", encoding="utf8").write(md)
+    print(stats)
+    if guesses:
+        print("Titres devinés (centré + gras, sans style) — à relire :", guesses)

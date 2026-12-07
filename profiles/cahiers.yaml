@@ -1,0 +1,3 @@
+# Exemple de profil : imprimeur qui exige un nombre de pages multiple de 4 (cahiers).
+printing:
+  page_multiple: 4

@@ -1,0 +1,389 @@
+"""Relecture avant génération : l'entonnoir de validation de V2.0 (voir docs/V2_CAHIER_DES_CHARGES.md).
+
+Les détecteurs (œuvre, table des matières, structure, numérotations) produisent des ÉLÉMENTS de relecture : des ERREURS
+(contradictions prouvées, présentées d'abord) et des DOUTES. L'utilisateur les corrige dans le texte ou la configuration
+(l'élément disparaît alors), ou les ACCEPTE explicitement (`config/revision.yaml`, avec un motif). `main.py build` refuse
+de générer tant qu'un élément reste ouvert (`--force` pour passer outre). Rien n'est jamais corrigé en silence.
+"""
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from .numerotations import detect as numbering_runs, markers
+from .rubriques import key as title_key, pending as pending_rubrics
+
+STAGES = {"oeuvre": "Œuvre", "table_des_matieres": "Table des matières",
+          "structure": "Structure (parties, chapitres, sections, rubriques)", "phrases": "Phrases isolées (titres possibles)",
+          "listes": "Puces et numérotations",
+          "tableaux": "Tableaux, images et équations", "impression": "Impression (papier)"}
+LONG_TITLE = 100  # au-delà : « titre » probablement un paragraphe
+_OPENERS = {"c'est", "mais", "on", "voilà", "donc", "car", "or", "ainsi", "alors", "il", "elle", "nous", "je", "enfin"}  # débuts de phrase de corps
+_CUT = {"nous", "les", "la", "le", "l'", "de", "des", "du", "que", "qui", "où", "et", "ou", "un", "une", "à", "en", "d'", "pour", "par", "avec"}
+
+
+def _sentence_title(text: str) -> str | None:
+    """Raison pour laquelle un titre ressemble à une phrase du corps (None si rien de net). Prudent : un titre peut être une question."""
+    t = text.replace("\\", "").replace("’", "'")
+    w = t.split()
+    if w[0].lower() in _OPENERS:
+        return "commence comme une phrase du texte"
+    if len(w) >= 3 and t[-1] not in ".?!»:)\"" and w[-1].lower() in _CUT:
+        return "semble coupé (finit par un mot-outil)"
+    return None
+
+
+@dataclass
+class Item:
+    stage: str
+    level: str      # "erreur" | "doute" | "piste" (proposition peu probable : montrée sur demande, ne bloque rien)
+    code: str
+    key: str        # identifiant stable (indépendant des numéros de ligne)
+    message: str
+    where: str = ""
+    data: dict = field(default_factory=dict)  # précisions pour l'interface (ex. rang d'un repère dans sa ligne)
+
+    @property
+    def id(self) -> str:
+        return f"{self.stage}:{self.code}:{self.key}"
+
+
+def _slug(text: str, n: int = 40) -> str:
+    plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))  # sans accents
+    return re.sub(r"[^a-z0-9]+", "-", plain.replace("\\", "").lower()).strip("-")[:n]
+
+
+def _once(seen: dict, slug: str) -> str:
+    """Suffixe d'occurrence pour que deux titres identiques aient des identifiants distincts."""
+    seen[slug] = seen.get(slug, 0) + 1
+    return slug if seen[slug] == 1 else f"{slug}-{seen[slug]}"
+
+
+_LEAD = re.compile(r"^([A-ZÀ-Ý][^.!?:;\n]{2,28})\.\s+(?P<dash>[—–-]\s+)?\S")  # « Remarque. — Nous devons… »
+
+
+def _run_in_titles(name: str, md: str) -> list[Item]:
+    """Paragraphe qui s'ouvre comme un intertitre (« Remarque. — … ») : introduit par un tiret, ou même mot qu'un vrai titre du texte."""
+    lines = md.split("\n")
+    heads = {title_key(m.group(2)) for l in lines if (m := re.match(r"^(#{1,6}) (.+)$", l))}
+    items, seen, fence = [], {}, False
+    for ln, line in enumerate(lines, 1):
+        if line.lstrip().startswith(("```", "~~~")):
+            fence = not fence
+        m = _LEAD.match(line) if not fence and (ln == 1 or not lines[ln - 2].strip()) else None
+        if not m or len(m.group(1).split()) > 3 or markers(line) or re.match(r"^(#|>|[-*+] |\d|<!--|\[\^)", line):
+            continue
+        if m.group("dash") or title_key(m.group(1)) in heads:
+            lead = m.group(1)
+            items.append(Item("structure", "doute", "intertitre_incorpore", _once(seen, _slug(lead)),
+                              f"« {lead}. » ouvre ce paragraphe comme un intertitre : en faire un sous-titre ?", f"{name}:{ln}"))
+    return items
+
+
+_NOT_PROSE = re.compile(r"^(#|>|[-*+] |\d+[.)] |\||<!--|\[\^|```|~~~|    )")
+
+
+def isolated_lines(md: str) -> list[tuple[int, str, bool]]:
+    """Lignes seules entre deux lignes vides, courtes, suivies d'un long paragraphe : des titres non marqués possibles.
+    [(ligne, texte, probable)] ; probable = sans ponctuation finale de phrase (une question reste probable)."""
+    blocks, cur, start = [], [], 0
+    for n, line in enumerate(md.split("\n") + [""], 1):
+        if line.strip():
+            start, cur = (n if not cur else start), cur + [line]
+        elif cur:
+            blocks.append((start, cur))
+            cur = []
+    out = []
+    for k, (ln, lines) in enumerate(blocks):
+        t = lines[0].strip()
+        if len(lines) > 1 or _NOT_PROSE.match(t) or not 2 <= len(t) <= 90 or not (t[0].isupper() or t[0].isdigit() or t[0] in "«“\""):
+            continue
+        nxt = k + 1  # un titre peut être suivi d'un autre (chapitre puis intertitre) avant le texte
+        while nxt < len(blocks) and nxt <= k + 2 and len(blocks[nxt][1]) == 1 and len(blocks[nxt][1][0]) <= 90:
+            nxt += 1
+        after = " ".join(blocks[nxt][1]) if nxt < len(blocks) else ""
+        before = " ".join(blocks[k - 1][1]) if k else ""
+        end = t.rstrip("*_ ")[-1]
+        # une ligne qui annonce la suite (« … : ») n'est pas un titre, ni celle qui suit une annonce
+        # ni celle qui précède une citation (« Engels écrit » puis « … ») : elle l'introduit
+        if after.startswith("#") or len(after) < 120 or before.rstrip().endswith(":") or end == ":" or after[:1] in "«“\"":
+            continue
+        out.append((ln, t, end not in ".,;…" and not _sentence_title(t)))
+    return out
+
+
+def _phrases(name: str, md: str) -> list[Item]:
+    seen = {}
+    return [Item("phrases", "doute" if probable else "piste", "phrase_titre", _once(seen, _slug(text)),
+                 f"« {text[:60]} » est seule sur sa ligne, avant un long paragraphe : un titre non marqué ?", f"{name}:{ln}")
+            for ln, text, probable in isolated_lines(md)]
+
+
+def _signaled(name: str, md: str, signals: list) -> list[Item]:
+    """Titres que l'utilisateur a signalés comme différents de la table des matières (config/revision.yaml, `signales:`)."""
+    seen, items = {}, []
+    for ln, line in enumerate(md.split("\n"), 1):
+        if (m := re.match(r"^#{1,6} (.+)$", line)) and (key := _once(seen, _slug(m.group(1).strip()))) in signals:
+            items.append(Item("table_des_matieres", "erreur", "titre_signale", key,
+                              f"« {m.group(1).strip()[:60]} » : signalé comme différent de la table des matières ; corriger le titre", f"{name}:{ln}"))
+    return items
+
+
+def _structure(name: str, md: str, rubrics: dict | None) -> list[Item]:
+    items, prev, seen = _run_in_titles(name, md), None, {}
+    for ln, line in enumerate(md.split("\n"), 1):
+        m = re.match(r"^(#{1,6}) (.+)$", line)
+        if not m:
+            continue
+        level, text = len(m.group(1)), m.group(2).strip()
+        key = _once(seen, _slug(text))
+        if prev is not None and level > prev + 1:
+            items.append(Item("structure", "erreur", "saut_niveau", key,
+                              f"saut de niveau : titre de niveau {prev} puis de niveau {level} (« {text[:50]} »)", f"{name}:{ln}"))
+        if len(text) > LONG_TITLE:
+            items.append(Item("structure", "doute", "titre_long", key,
+                              f"titre de {len(text)} caractères (« {text[:40]}… ») : un titre ou un paragraphe ?", f"{name}:{ln}"))
+        if reason := _sentence_title(text):
+            items.append(Item("structure", "doute", "titre_phrase", key,
+                              f"« {text[:50]} » {reason} : un titre ou un paragraphe ?", f"{name}:{ln}"))
+        prev = level
+    for c in pending_rubrics(md, rubrics):
+        lv = ", ".join(f"niveau {l} x{n}" for l, n in c["levels"].items())
+        items.append(Item("structure", "erreur" if c["irregular"] else "doute", "rubrique", _slug(c["key"]),
+                          f"« {c['title']} » : {c['count']} fois ({lv}"
+                          + (", niveaux différents" if c["irregular"] else "") + ") : choisir sa mise en page (python main.py rubriques)", name))
+    return items
+
+
+_DECIMAL = re.compile(r"^(\d+(?:\.\d+)+)\.?\s")
+_NUMBERED = re.compile(r"^(\d+)\\?[.)]\s")
+
+
+def _levels_guess(name: str, md: str) -> list[Item]:
+    """Niveaux de titres que la numérotation ou l'ordre Partie > Chapitre contredit (sans style, l'import ne sait pas les donner) :
+    « 1.2 » sous « 1 », un « Chapitre » sous sa « Partie ». Proposition seulement."""
+    from .importers.odt import CHAPTER, PART
+    items, seen, last_num, part = [], {}, {}, None  # last_num : numéro -> niveau
+    for ln, line in enumerate(md.split("\n"), 1):
+        m = re.match(r"^(#{1,6}) (.+)$", line)
+        if not m:
+            continue
+        level, text = len(m.group(1)), m.group(2).strip()
+        plain, want, why = text.replace("\\", ""), None, ""
+        if (d := _DECIMAL.match(plain)):
+            up = d.group(1).rsplit(".", 1)[0]
+            if up in last_num:
+                want, why = last_num[up] + 1, f"« {up} » est au niveau {last_num[up]}"
+            last_num[d.group(1)] = want or level
+        elif (n := _NUMBERED.match(plain)):
+            last_num[n.group(1)] = level
+        if PART.match(plain):
+            part = level
+        elif part is not None and CHAPTER.match(plain) and level <= part and want is None:
+            want, why = part + 1, f"elle suit une partie de niveau {part}"
+        if want and want != level and want <= 6:
+            items.append(Item("structure", "doute", "niveau_suppose", _once(seen, _slug(text)),
+                              f"« {text[:50]} » est au niveau {level}, mais {why} : niveau {want} ?", f"{name}:{ln}", {"propose": want}))
+    return items
+
+
+def _top_level(name: str, md: str, declared: bool) -> list[Item]:
+    """Que représente le niveau supérieur (`#`) : une partie ou un chapitre ? Question posée tant que `top_level:` n'est pas écrit dans
+    config/publication.yaml (hiérarchie relative : le moteur ne présuppose pas le nom des niveaux)."""
+    tops = [m.group(1).strip() for l in md.splitlines() if (m := re.match(r"^# (.+)$", l))]
+    if declared or not tops:
+        return []
+    from .importers.odt import CHAPTER, PART
+    hint = ("les titres de niveau 1 ressemblent à des parties (« %s »)" % tops[0][:40] if any(PART.match(t.replace("\\", "")) for t in tops)
+            else "les titres de niveau 1 ressemblent à des chapitres (« %s »)" % tops[0][:40] if any(CHAPTER.match(t.replace("\\", "")) for t in tops)
+            else "exemple : « %s »" % tops[0][:40])
+    return [Item("structure", "doute", "niveau_superieur", "top",
+                 f"{len(tops)} titre(s) de niveau 1 ({hint}) : représentent-ils des parties ou des chapitres ? "
+                 "Répondre par `top_level: part` ou `top_level: chapter` dans config/publication.yaml.", name)]
+
+
+def _toc(name: str, md: str) -> list[Item]:
+    return [Item("table_des_matieres", "doute", "table_presente", "toc",
+                 "une « Table des matières » figure dans le texte : la garder, la retirer ou la régénérer ?", f"{name}:{ln}")
+            for ln, line in enumerate(md.split("\n"), 1)
+            if re.fullmatch(r"(#+ )?table des mati[èe]res\.?", line.strip().lower())][:1]
+
+
+def _toc_file(source: Path, mds: list[tuple[str, str]]) -> list[Item]:
+    """Recoupe la table des matières fournie avec les titres de TOUT le livre : une ligne sans titre correspondant est un titre non marqué
+    (le paragraphe de même texte est proposé s'il existe) ; un titre absent de la table est un doute."""
+    from .importers import TOC_FILE, odt
+    if not (source / TOC_FILE).is_file():
+        return []
+    # même retrait du nombre final que read_toc_file : « Chapitre 3 » y devient « Chapitre »
+    norm = lambda s: _slug(re.sub(r"\s*(\[\^[^\]]+\]|\d{1,4})$", "", s.strip()), 200)
+    toc = odt.read_toc_file(source / TOC_FILE)
+    wanted = {_slug(x, 200) for x in toc}
+    heads, paras, items, seen = set(), {}, [], {}
+    for name, md in mds:
+        for ln, line in enumerate(md.split("\n"), 1):
+            if m := re.match(r"^#{1,6} (.+)$", line):
+                heads.add(norm(m.group(1)))
+                if norm(m.group(1)) not in wanted:
+                    items.append(Item("table_des_matieres", "doute", "hors_table", _once(seen, _slug(m.group(1))),
+                                      f"« {m.group(1).strip()[:60]} » est un titre du texte, mais pas une ligne de la table des matières", f"{name}:{ln}"))
+            elif line.strip():
+                paras.setdefault(norm(line), f"{name}:{ln}")
+    for x in toc:
+        if _slug(x, 200) not in heads:
+            where = paras.get(_slug(x, 200), "")
+            items.append(Item("table_des_matieres", "erreur", "titre_introuvable", _once(seen, _slug(x)),
+                              f"« {x[:60]} » est dans la table des matières, mais n'est pas un titre du texte"
+                              + (" : le paragraphe de même texte est-il ce titre ?" if where else " (aucun paragraphe de même texte)"),
+                              where or TOC_FILE))
+    return items
+
+
+def _lists(name: str, md: str) -> list[Item]:
+    items = []
+    for r in numbering_runs(md):
+        if r.kind != "liste" or r.nested and not r.parent.errors:  # une liste intérieure se règle avec celle qui la contient
+            continue
+        first = md.split("\n")[r.items[0].line - 1]
+        key = f"{r.label()}-{_slug(first, 30)}"
+        span = f"lignes {r.items[0].line}-{r.items[-1].line}"
+        where = f"{name}:{r.items[0].line}"
+        if r.errors:
+            items.append(Item("listes", "erreur", "numerotation_incoherente", key,
+                              f"suite « {r.label()} » ({span}) : " + " ; ".join(r.errors), where))
+        else:
+            items.append(Item("listes", "doute", "suite_tapee", key,
+                              f"suite « {r.label()} » de {len(r.items)} éléments tapée à la main ({span}) : la convertir en liste "
+                              "(python main.py numerotations --propose)", where))
+    return items
+
+
+def _tables(name: str, md: str) -> list[Item]:
+    """Chaque tableau (ou texte en colonnes) est à vérifier ; chaque image ou équation perdue à l'import est signalée à sa place."""
+    from .importers.odt import MISSING
+    items, seen, lines = [], {}, md.splitlines()
+    for ln, line in enumerate(lines, 1):
+        if ln > 1 and "|" in lines[ln - 2] and re.fullmatch(r"\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?", line):
+            head = lines[ln - 2].strip("| ")
+            items.append(Item("tableaux", "doute", "tableau", _once(seen, _slug(head)),
+                              f"tableau de {line.count('---')} colonnes (« {head[:60]} ») : vérifier les lignes, les colonnes et l'en-tête", f"{name}:{ln - 1}"))
+        parts = line.split(MISSING)
+        for k, before in enumerate(parts[:-1]):
+            near = (MISSING.join(parts[:k + 1]).replace(MISSING, " ").strip() or next((l for l in reversed(lines[:ln - 1]) if l.strip()), ""))[-60:]
+            items.append(Item("tableaux", "erreur", "image_absente", _once(seen, _slug(near)),
+                              f"image ou équation de l'original absente après « …{near} » : la réécrire en texte, ou supprimer le repère si elle est inutile",
+                              f"{name}:{ln}", {"rang": k}))
+    return items
+
+
+def _work(cfg: dict) -> list[Item]:
+    items = []
+    if not str(cfg.get("title", "")).strip():
+        items.append(Item("oeuvre", "erreur", "titre_absent", "title", "aucun titre : renseigner `title:` dans config/publication.yaml"))
+    if not str(cfg.get("author", "")).strip():
+        items.append(Item("oeuvre", "doute", "auteur_absent", "author", "aucun auteur : renseigner `author:` (ou accepter si anonyme)"))
+    inner = cfg.get("printing", {}).get("interior", {})
+    if inner.get("caliper_mm") is None:  # donnée à demander à l'utilisateur : tranche et marge intérieure en dépendent
+        from .build import ROOT, _yaml
+        paper = _yaml(ROOT / "profiles" / "papiers.yaml").get(inner.get("paper"), {})
+        items.append(Item("impression", "doute", "epaisseur_papier", "caliper",
+                          f"épaisseur du papier non renseignée : estimée à {paper.get('estimated_caliper_mm', '?')} mm par feuille "
+                          f"({inner.get('paper')}, valeur générique non garantie) ; la tranche et la marge intérieure en dépendent. "
+                          "Renseigner `printing: {interior: {caliper_mm: …}}` (valeur de l'imprimeur) ou accepter l'estimation."))
+    return items
+
+
+def collect(pub) -> list[Item]:
+    """Tous les éléments de relecture (acceptés ou non), erreurs d'abord puis dans l'ordre de l'entonnoir."""
+    from .build import load_config
+    pub = Path(pub)
+    cfg = load_config(pub)
+    sources = sorted((pub / "source").glob("*.md"))
+    items = _work(cfg) + _toc_file(pub / "source", [(f.name, f.read_text(encoding="utf-8")) for f in sources])
+    signals = (yaml.safe_load(_file(pub).read_text(encoding="utf-8")) or {}).get("signales", []) if _file(pub).is_file() else []
+    declared = "top_level" in (yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8")) or {})
+    for src in sources:
+        md = src.read_text(encoding="utf-8")
+        items += _top_level(src.name, md, declared) + _toc(src.name, md) + _structure(src.name, md, cfg.get("rubrics")) + _levels_guess(src.name, md) + _phrases(src.name, md) + _signaled(src.name, md, signals)
+        items += _lists(src.name, md) + _tables(src.name, md)
+    order = list(STAGES)
+    return sorted(items, key=lambda i: (i.level != "erreur", i.level == "piste", order.index(i.stage)))
+
+
+def _file(pub) -> Path:
+    return Path(pub) / "config" / "revision.yaml"
+
+
+def accepted(pub) -> dict:
+    f = _file(pub)
+    return (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("acceptes", {}) if f.is_file() else {}
+
+
+def open_items(pub) -> list[Item]:
+    done = accepted(pub)
+    return [i for i in collect(pub) if i.id not in done and i.level != "piste"]
+
+
+def accept(pub, ids: list[str] | None = None, stage: str | None = None, motif: str = "accepté") -> list[str]:
+    """Accepte des éléments (identifiants) ou tous ceux d'une étape ; écrit config/revision.yaml. Renvoie les identifiants acceptés."""
+    items = {i.id: i for i in collect(pub)}
+    if stage is not None and stage not in STAGES:
+        raise SystemExit(f"Étape inconnue : {stage!r}. Étapes : {', '.join(STAGES)}")
+    targets = [i.id for i in items.values() if i.stage == stage] if stage else list(ids or [])
+    unknown = [t for t in targets if t not in items]
+    if unknown:
+        raise SystemExit("Élément inconnu (déjà corrigé, ou faute de frappe) : " + ", ".join(unknown))
+    done = accepted(pub)
+    done.update({t: motif for t in targets})
+    save(pub, {"acceptes": done})
+    return targets
+
+
+def unaccept(pub, item_id: str) -> None:
+    """Retire une acceptation (l'élément redevient ouvert) ; sans effet s'il n'était pas accepté."""
+    done = accepted(pub)
+    done.pop(item_id, None)
+    save(pub, {"acceptes": done})
+
+
+def save(pub, data: dict) -> None:
+    """Écrit config/revision.yaml en gardant les clés que `data` ne remplace pas (ex. `relu:` de l'interface)."""
+    f = _file(pub)
+    f.parent.mkdir(exist_ok=True)
+    old = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}) if f.is_file() else {}
+    f.write_text(yaml.safe_dump({**old, **data}, allow_unicode=True, sort_keys=True), encoding="utf-8", newline="\n")
+
+
+def report(pub) -> str:
+    """Texte de la relecture : œuvre, erreurs ouvertes, doutes ouverts par étape, bilan et commandes pour accepter."""
+    from .build import load_config
+    cfg = load_config(Path(pub))
+    done = accepted(pub)
+    items = collect(pub)
+    hints = [i for i in items if i.level == "piste" and i.id not in done]
+    opened = [i for i in items if i.id not in done and i.level != "piste"]
+    lines = [f"Relecture de « {cfg.get('title') or '(sans titre)'} » — {cfg.get('author') or '(sans auteur)'}"]
+    errors = [i for i in opened if i.level == "erreur"]
+    if errors:
+        lines += ["", "ERREURS (à corriger dans le texte, ou à accepter explicitement) :"]
+        lines += [f"  [{i.id}]\n      {i.where + ' — ' if i.where else ''}{i.message}" for i in errors]
+    doubts = [i for i in opened if i.level == "doute"]
+    for stage, name in STAGES.items():
+        mine = [i for i in doubts if i.stage == stage]
+        if mine:
+            lines += ["", f"À VÉRIFIER — {name} :"]
+            lines += [f"  [{i.id}]\n      {i.where + ' — ' if i.where else ''}{i.message}" for i in mine]
+    if hints:
+        lines += ["", f"{len(hints)} autre(s) phrase(s) isolée(s), peu probables comme titres : voir l'interface (python main.py interface)."]
+    accepted_now = [i for i in items if i.id in done]
+    obsolete = [k for k in done if k not in {i.id for i in items}]
+    lines += ["", f"Bilan : {len(opened)} élément(s) ouvert(s) ({len(errors)} erreur(s), {len(doubts)} doute(s)) ; {len(accepted_now)} accepté(s)"
+              + (f" ; {len(obsolete)} acceptation(s) obsolète(s) à retirer de config/revision.yaml" if obsolete else "")]
+    lines.append("build : bloqué tant qu'il reste des éléments ouverts (--force pour passer outre)." if opened
+                 else "build : relecture terminée, rien ne bloque.")
+    if opened:
+        lines.append('Accepter : python main.py revision <dossier> --accepter ID [ID…] [--motif "…"]  ou  --accepter-etape ETAPE '
+                     f"({', '.join(STAGES)})")
+    return "\n".join(lines)
