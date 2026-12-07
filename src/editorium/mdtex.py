@@ -203,8 +203,13 @@ LINE = 75  # signes d'une ligne de tableau sur toute la largeur du texte (corps 
 
 
 def _is_number(cell: str) -> bool:
-    """« 1 247 », « 32,5 », « 23% », « 1907-1908 », « - » : sans lettre, avec un chiffre (ou un tiret seul)."""
-    return not re.search(r"[^\W\d_]", cell) and (bool(re.search(r"\d", cell)) or cell.strip() in ("-", "–", "—"))
+    """« 1 247 », « 32,5 », « 23% », « 1907-1908 », « + 47% » : sans lettre, avec un chiffre."""
+    return not re.search(r"[^\W\d_]", cell) and bool(re.search(r"\d", cell))
+
+
+def _no_value(cell: str) -> bool:
+    """Case « sans valeur » d'une colonne de chiffres : tiret (« \\- » échappé à l'import), « ? », « … » ; ne compte ni pour ni contre."""
+    return cell.replace("\\", "").strip() in ("-", "–", "—", "?", "…", "...")
 
 
 def _table_open(cells: list, head: int = 1, natural: bool = False, numbers_right: bool = False, title: int = 0) -> tuple[str, list]:
@@ -228,7 +233,7 @@ def _table_open(cells: list, head: int = 1, natural: bool = False, numbers_right
         room = max(LINE - sum(word), 0) / (sum(more) or 1)
         weights = [w + m * room for w, m in zip(word, more)]
         widths = [w / sum(weights) for w in weights]
-    body = [[c for r in cells[head:] if (c := r[i].strip()) and c != MERGED] for i in range(n)]
+    body = [[c for r in cells[head:] if (c := r[i].strip()) and c != MERGED and not _no_value(c)] for i in range(n)]
     right = [numbers_right and bool(b) and sum(map(_is_number, b)) >= 0.6 * len(b) for b in body]
     return ("{\\tablestyle\\begin{longtable}{@{}" + "".join(_col(i, 1, widths, r"\raggedleft" if right[i] else r"\raggedright") for i in range(n))
             + "@{}}\n\\hline\n"), widths

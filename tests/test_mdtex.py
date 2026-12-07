@@ -130,3 +130,10 @@ def test_short_quote_joins_the_paragraph_before_and_a_continuation_after():
     out = inline_short_quotes(md, 210)
     assert out.startswith("Engels écrit : « Une courte citation. » et la suite.\n\nNouveau. « Autre. »\n\n## Titre\n\n> Après un titre.\n\n> Longue")
     assert inline_short_quotes(md, 0) == md  # block_lines: 0 : jamais en bloc, rien n'est réuni
+
+
+def test_number_column_with_dashes_and_question_marks_is_right_aligned():
+    """« \\- » (tiret échappé à l'import), « ? », « … » : cases sans valeur, ni pour ni contre (Impérialisme : colonnes restées à gauche)."""
+    t = md_to_tex("| Pays | 1876 |\n| --- | --- |\n| Russie | \\- |\n| Japon | ? |\n| France | \\- |\n| Total | 12,5 |\n")
+    spec = re.search(r"longtable\}\{(.*)", t).group(1)
+    assert spec.count("raggedleft") == 1 and spec.index("raggedright") < spec.index("raggedleft")

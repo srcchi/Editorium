@@ -581,3 +581,43 @@ def test_title_case(tmp_path):
     assert _text(pub).startswith("# PREMIER TITRE")
     with pytest.raises(ValueError, match="Seuls des titres"):
         set_case(pub, "majuscules", [{"bloc": "texte.md:3", "ancien": "Texte."}])
+
+
+def test_table_title_from_a_neighbour_paragraph_and_from_the_first_row(tmp_path):
+    """Menu de style « Titre du tableau » : la ligne juste avant (deux-points retirés) ou juste après (remontée au-dessus) ;
+    « Texte » la remet en paragraphe. Question du tableau : sa 1re ligne, une seule case fusionnée, devient son titre."""
+    from editorium.interface import set_style
+    md = ("# T\n\nGroupements dans l'industrie :\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nSource : Riesser.\n\nTexte.\n\n"
+          "<!-- tableau: 2 lignes d'en-tête -->\n| Possessions | < |\n| --- | --- |\n| km | hab. |\n| 1 | 2 |\n| 3 | 4 |\n")
+    pub = _pub(tmp_path, md, "title: T\nauthor: A\n")
+    blocs = {b["md"]: b for s in book(pub)["sections"] for b in s["blocs"]}
+    assert blocs["Source : Riesser."]["tableau_voisin"] and not blocs["# T"].get("tableau_voisin")
+    set_style(pub, blocs["Groupements dans l'industrie :"]["id"], "Groupements dans l'industrie :", "titre-tableau")
+    assert "# T\n\n<!-- titre du tableau -->\nGroupements dans l'industrie\n\n| A |" in _text(pub)
+    b = next(b for s in book(pub)["sections"] for b in s["blocs"] if b["titre_tableau"])
+    set_style(pub, b["id"], b["md"], "texte")
+    assert "# T\n\nGroupements dans l'industrie\n\n| A |" in _text(pub)
+    b = next(b for s in book(pub)["sections"] for b in s["blocs"] if b["md"] == "Source : Riesser.")
+    set_style(pub, b["id"], b["md"], "titre-tableau")   # juste après le tableau : remonte au-dessus de lui
+    assert "<!-- titre du tableau -->\nSource : Riesser.\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nTexte." in _text(pub)
+    with pytest.raises(ValueError, match="ni juste avant ni juste après"):
+        set_style(pub, "texte.md:3", "Groupements dans l'industrie", "titre-tableau")   # le tableau suivant a maintenant son titre
+    p = next(p for p in book(pub)["points"] if p["id"].startswith("tableaux:tableau:possessions"))
+    assert "titre-ligne1" in [c["cle"] for c in p["choix"]]
+    decide(pub, p["id"], "titre-ligne1")
+    assert "<!-- titre du tableau -->\nPossessions\n\n| km | hab. |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n" in _text(pub)
+
+
+def test_insert_a_missing_title(tmp_path):
+    """« ＋ Titre avant » : un titre absent du texte, au niveau du titre qui précède ; un seul Ctrl+Z."""
+    from editorium.interface import insert_title
+    md = "# Préface\n\nTexte.\n\nN. Lénine\n\nDans ces 15 ou 20 dernières années.\n"
+    pub = _pub(tmp_path, md, "title: T\nauthor: A\n")
+    b = next(b for s in book(pub)["sections"] for b in s["blocs"] if b["md"].startswith("Dans ces"))
+    insert_title(pub, b["id"], b["md"], "  Introduction ")
+    assert _text(pub) == "# Préface\n\nTexte.\n\nN. Lénine\n\n# Introduction\n\nDans ces 15 ou 20 dernières années.\n"
+    assert [s["nom"] for s in book(pub)["sections"]] == ["Préface", "Introduction"]
+    undo_edit(pub)
+    assert _text(pub) == md
+    with pytest.raises(ValueError, match="Écrivez"):
+        insert_title(pub, b["id"], b["md"], " ")

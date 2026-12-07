@@ -80,6 +80,11 @@ def _table_at(lines: list[str], ln: int) -> tuple[int, int, int, bool]:
     return (ln - 2 if m else ln - 1, end, *table_head(m))
 
 
+def _cells(row: str) -> list[str]:
+    """Cases d'une ligne de tableau Markdown (« \\| » est un trait dans une case, pas un séparateur)."""
+    return [c.strip() for c in re.split(r"(?<!\\)\|", row.strip().strip("|"))]
+
+
 def _table_text(rows: list[str]) -> list[str]:
     """Un faux tableau en paragraphes : chaque case non vide (et chaque alinéa d'une case), ligne après ligne."""
     cells = (c.strip().replace("\\|", "|") for r in rows for c in re.split(r"(?<!\\)\|", r.strip().strip("|")))
@@ -170,17 +175,22 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                      choix=[{"cle": "convertir", "libelle": "Convertir en liste" + (", avec la liste intérieure en retrait" if inside else "")}]
                      + ([{"cle": "convertir-plat", "libelle": "Convertir, tout au même niveau"}] if inside else []) + [keep])
     elif c == "tableau":
-        rows, head, original = 0, 1, False
+        rows, head, original, first = 0, 1, False, []
         if path and path.is_file() and ln:
-            _, end, head, original = _table_at(read(path).split("\n"), ln)
-            rows = end - ln  # sans la ligne de séparation « --- »
+            lines = read(path).split("\n")
+            _, end, head, original = _table_at(lines, ln)
+            rows, first = end - ln, _cells(lines[ln - 1])  # rows : sans la ligne de séparation « --- »
+        # 1re ligne = une seule case fusionnée sur toute la largeur : c'est souvent le titre du tableau
+        titled = rows >= 3 and len(first) > 1 and first[0] and all(c == MERGED for c in first[1:])
         en_tete = lambda n: "Pas d'en-tête" if n == 0 else f"{n} ligne{'s' * (n > 1)} d'en-tête"
         harmonized = cfg["tables"]["header"] == "harmonized" and head > 0  # sinon l'en-tête est déjà tel que dans le fichier
         d.update(question="Ce tableau est-il correct ?",
                  detail=f"{msg(r'tableau de (\d+) colonnes')} colonnes, {rows} lignes dont {en_tete(head).lower().replace('pas d', 'aucune ligne d')}. "
                         "L'en-tête est en gras et répété en haut de chaque page"
                         + ((", tel que dans le fichier d'origine." if original else ", sans italique et avec une majuscule initiale.") if harmonized else "."),
-                 choix=[{"cle": "accepter", "libelle": "Oui"}] + [{"cle": f"entete:{n}", "libelle": en_tete(n)} for n in range(min(4, rows)) if n != head]
+                 choix=[{"cle": "accepter", "libelle": "Oui"}]
+                 + ([{"cle": "titre-ligne1", "libelle": "La 1re ligne est son titre"}] if titled else [])
+                 + [{"cle": f"entete:{n}", "libelle": en_tete(n)} for n in range(min(4, rows)) if n != head]
                  + ([{"cle": "entete-harmonise", "libelle": "Harmoniser l'en-tête"} if original else
                      {"cle": "entete-origine", "libelle": "En-tête tel que dans le fichier"}] if harmonized else [])
                  + [{"cle": "pas-tableau", "libelle": "Ce n'est pas un tableau : en faire du texte"}])
@@ -261,10 +271,13 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
             for r in inside:
                 r.nested = False
         return path, propose(md, [run] + inside)[0]
-    elif choice.startswith("entete") or choice == "pas-tableau":
+    elif choice.startswith("entete") or choice in ("pas-tableau", "titre-ligne1"):
         start, end, head, original = _table_at(lines, ln)
         if choice == "pas-tableau":
             lines[start:end] = "\n\n".join(map(_escape_text, _table_text([lines[ln - 1]] + lines[ln + 1:end]))).split("\n")
+        elif choice == "titre-ligne1":  # la case qui couvre la 1re ligne devient le titre, au-dessus ; une ligne d'en-tête de moins
+            title = " ".join(_cells(lines[ln - 1])[0].replace("<br>", " ").split())
+            lines[start:ln + 2] = [TABLE_TITLE, title, ""] + table_directive(max(head - 1, 0), original) + [lines[ln + 1], lines[ln]]
         elif choice.startswith("entete:"):
             lines[start:ln - 1] = table_directive(int(choice[7:]), original)
         else:
@@ -486,6 +499,53 @@ def set_levels(pub, niveau: int, titres: list) -> None:
              f"{len(titres)} titres mis au niveau {niveau}" if len(titres) > 1 else f"Titre mis au niveau {niveau}")
 
 
+def _is_table(block: str) -> bool:
+    return block.startswith("|") or bool(TABLE_HEAD.match(block))
+
+
+def set_style(pub, bloc: str, ancien: str, style: str) -> None:
+    """Menu « style » d'un paragraphe : texte, citation, titre (niveau:N), ou « titre-tableau » (titre du tableau voisin)."""
+    f, md, start = _locate(pub, bloc, ancien)
+    tag = TABLE_TITLE + "\n"
+    if md[max(0, start - len(tag)):start] == tag:  # déjà titre de tableau : un autre style le remet d'abord en paragraphe
+        if style == "titre-tableau":
+            return
+        md = md[:start - len(tag)] + md[start:]
+        start -= len(tag)
+        if style == "texte":
+            return _commit(Path(pub), f, f.read_text(encoding="utf-8"), md, quoi="Titre de tableau remis en texte")
+    if style != "titre-tableau":
+        new = md[:start] + restyle(ancien, style) + md[start + len(ancien):]
+        return _commit(Path(pub), f, f.read_text(encoding="utf-8"), new,
+                       quoi={"texte": "Mis en texte courant", "citation": "Mis en citation"}.get(style, "Changé en titre"))
+    if "\n" in ancien or _PLAIN.match(ancien):
+        raise ValueError("Seul un paragraphe de texte d'une ligne peut devenir le titre d'un tableau.")
+    title, end = re.sub(r"\s*:\s*$", "", ancien.strip()), start + len(ancien)  # « Groupements dans l'industrie : » -> sans deux-points
+    if _is_table(md[end:].lstrip("\n")):  # le tableau suit
+        new = md[:start] + tag + title + md[end:]
+    else:  # le tableau précède : le titre passe au-dessus de lui
+        before = md[:start].rstrip("\n")
+        k = before.rfind("\n\n") + 2 if "\n\n" in before else 0
+        if not _is_table(before[k:]):
+            raise ValueError("Ce paragraphe n'est ni juste avant ni juste après un tableau.")
+        new = before[:k] + tag + title + "\n\n" + before[k:] + "\n\n" + md[end:].lstrip("\n")
+    _commit(Path(pub), f, md, new, quoi="Changé en titre de tableau")
+
+
+def insert_title(pub, bloc: str, ancien: str, texte: str) -> None:
+    """Ajoute un titre avant un paragraphe (« Introduction » absent du texte), au niveau du titre qui précède (1 au début) ;
+    le menu de style change ensuite son niveau."""
+    texte = " ".join(texte.split())
+    if not texte:
+        raise ValueError("Écrivez d'abord le titre.")
+    f, md, _ = _locate(pub, bloc, ancien)
+    lines = md.split("\n")
+    ln = int(bloc.rsplit(":", 1)[1])  # 1re ligne du bloc, indications comprises
+    level = next((len(h[1]) for l in reversed(lines[:ln - 1]) if (h := re.match(r"(#{1,6}) ", l))), 1)
+    lines[ln - 1:ln - 1] = ["#" * level + " " + texte, ""]
+    _commit(Path(pub), f, md, "\n".join(lines), quoi="Titre ajouté")
+
+
 _KEEP = re.compile(r"\[\^[^\]]*\]|<!--.*?-->|\\.")  # appels de note, repères et caractères échappés : jamais changés de casse
 _NUMBER = re.compile(r"#{1,6} \s*((?:[IVXLCDM]+|\d+|[A-Z])\s*[.)—–-]\s+)?", re.I)  # dièses, puis « IV. », « 2) », « a — » : gardés tels quels
 
@@ -659,7 +719,12 @@ def book(pub) -> dict:
             if caption:
                 html = html.replace("<p>", '<p class="titre-tableau">', 1)
             sections[-1]["blocs"].append({"id": f"{src.name}:{line}", "niveau": len(h.group(1)) if h else 0, "md": text, "brut": text[h.end():] if h else "",
-                                          "texte": _NOTE_REF.sub("", text[h.end():]).replace("\\", "").strip() if h else "", "html": html})
+                                          "texte": _NOTE_REF.sub("", text[h.end():]).replace("\\", "").strip() if h else "", "html": html,
+                                          "titre_tableau": caption})
+    flat = [b for s in sections for b in s["blocs"]]
+    for a, b in zip(flat, flat[1:]):  # paragraphe juste avant ou après un tableau : peut devenir son titre (menu de style)
+        a["tableau_voisin"] = a.get("tableau_voisin") or b["md"].startswith("|")
+        b["tableau_voisin"] = a["md"].startswith("|")
     starts = {}
     for s in sections:
         for b in s["blocs"]:
@@ -902,8 +967,8 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                "/api/modifier": lambda q: edit_block(pub, str(q["bloc"]), str(q["ancien"]), str(q["nouveau"]), q.get("notes")),
                "/api/note": lambda q: edit_note(pub, str(q["label"]), str(q["texte"])),
                "/api/supprimer-note": lambda q: delete_note(pub, str(q["label"])),
-               "/api/style": lambda q: edit_block(pub, str(q["bloc"]), str(q["ancien"]), restyle(str(q["ancien"]), str(q["style"])),
-                                                   quoi={"texte": "Mis en texte courant", "citation": "Mis en citation"}.get(str(q["style"]), "Changé en titre")),
+               "/api/style": lambda q: set_style(pub, str(q["bloc"]), str(q["ancien"]), str(q["style"])),
+               "/api/inserer-titre": lambda q: insert_title(pub, str(q["bloc"]), str(q["ancien"]), str(q["texte"])),
                "/api/annuler-modification": lambda q: undo_edit(pub, q.get("rang")),
                "/api/retablir-modification": lambda q: redo_edit(pub),
                "/api/decider": lambda q: decide(pub, q["id"], q["choix"], str(q.get("valeur", ""))),

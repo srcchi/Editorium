@@ -250,7 +250,7 @@ function bulle(p, classe) {
 function texte() {
   const s = L.sections[sec], l = liste(), vise = actif && L.points.find(p => p.id === actif)?.bloc, gen = l.filter(p => !(p.bloc in L.ou));
   $('#colonne').innerHTML = (sec === 0 && gen.length ? `<div class="general"><strong>Pour tout le livre</strong>${gen.map(p => bulle(p, '')).join('')}</div>` : '')
-    + s.blocs.map(b => `<div class="bloc${b.id === vise ? ' vise' : ''}" id="${ech(b.id)}">${b.id === edition ? editeur(b) : formules(b) + `<span class="modif"><select data-style="${ech(b.id)}" aria-label="Style du paragraphe">${styles(b)}</select> <button data-modif="${ech(b.id)}">✎ Modifier</button><button data-act="fusionner" data-bloc="${ech(b.id)}" title="Pour un paragraphe coupé en deux à l’import">Joindre au paragraphe suivant</button><button data-act="supprimer" data-bloc="${ech(b.id)}">Supprimer</button></span>`}</div>` + l.filter(p => p.bloc === b.id).map(p => bulle(p, 'bulle')).join('')).join('')
+    + s.blocs.map(b => `<div class="bloc${b.id === vise ? ' vise' : ''}" id="${ech(b.id)}">${b.id === edition ? editeur(b) : formules(b) + `<span class="modif"><select data-style="${ech(b.id)}" aria-label="Style du paragraphe">${styles(b)}</select> <button data-modif="${ech(b.id)}">✎ Modifier</button><button data-act="fusionner" data-bloc="${ech(b.id)}" title="Pour un paragraphe coupé en deux à l’import">Joindre au paragraphe suivant</button><button data-act="supprimer" data-bloc="${ech(b.id)}">Supprimer</button><button data-act="titre-avant" data-bloc="${ech(b.id)}" title="Ajouter un titre absent du texte, juste avant ce paragraphe">＋ Titre avant</button></span>`}</div>` + l.filter(p => p.bloc === b.id).map(p => bulle(p, 'bulle')).join('')).join('')
     + finSection(s);
   placer();
 }
@@ -262,8 +262,9 @@ function finSection(s) { // en bas de chaque section : ce qu'il reste à faire, 
     + (derniere ? '<span class="detail">Dernière section du livre.</span>' : `<button data-act="section-suivante" ${relue ? 'class="fort"' : ''}>${relue ? 'Section suivante →' : 'Relue, section suivante →'}</button>`) + '</div>';
 }
 function styles(b) { // style actuel d'abord choisi ; titres : niveaux du livre (partie, chapitre…)
-  const cur = b.niveau ? 'niveau:' + b.niveau : b.md.startsWith('>') ? 'citation' : 'texte';
-  return [['texte', 'Texte'], ['citation', 'Citation'], ...Object.entries(L.niveaux).map(([n, nom]) => ['niveau:' + n, 'Titre : ' + nom.toLowerCase()])]
+  const cur = b.niveau ? 'niveau:' + b.niveau : b.titre_tableau ? 'titre-tableau' : b.md.startsWith('>') ? 'citation' : 'texte';
+  const tableau = (b.titre_tableau || b.tableau_voisin) && !b.niveau ? [['titre-tableau', 'Titre du tableau']] : []; // ligne au-dessus ou au-dessous d'un tableau
+  return [['texte', 'Texte'], ['citation', 'Citation'], ...tableau, ...Object.entries(L.niveaux).map(([n, nom]) => ['niveau:' + n, 'Titre : ' + nom.toLowerCase()])]
     .map(([k, nom]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${ech(nom)}</option>`).join('');
 }
 function editeur(b) { // le texte du paragraphe tel qu'il est écrit (Markdown : *italique*, **gras**, # titre, > citation), corrigé par le navigateur
@@ -457,6 +458,12 @@ document.addEventListener('click', async e => {
     const deja = x.startsWith(m) && x.endsWith(m) && x.length >= 2 * m.length;
     i.setRangeText(deja ? x.slice(m.length, x.length - m.length) : m + x + m, a, z, 'select'); return i.focus();
   }
+  if (d.act === 'titre-avant') { // titre absent du texte (« Introduction ») : même niveau que le titre qui précède, à changer ensuite au menu de style
+    const bl = L.sections.flatMap(x => x.blocs).find(x => x.id === d.bloc), texte = prompt('Titre à ajouter avant ce paragraphe :');
+    if (!texte || !texte.trim()) return;
+    if (await poster('/api/inserer-titre', { bloc:bl.id, ancien:bl.md, texte })) dire('Titre ajouté, au niveau du titre qui précède : changez-le au besoin avec le menu de style. Ctrl+Z pour annuler.');
+    return rendre();
+  }
   if (d.act === 'fusionner' || d.act === 'supprimer') {
     const bl = L.sections.flatMap(x => x.blocs).find(x => x.id === d.bloc);
     if (d.act === 'supprimer' && !confirm(bl.niveau ? 'Supprimer ce titre ? (Ctrl+Z pour annuler)' : 'Supprimer ce paragraphe ? (Ctrl+Z pour annuler)')) return;
@@ -514,7 +521,7 @@ document.addEventListener('click', async e => {
   if (d.act === 'accueil') { await poster('/api/accueil', {}); edition = null; return rendre(); }
   if (d.act === 'aide') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Aide</h2>
     <ol><li><b>Relire</b> : répondez aux questions de chaque étape (onglets en haut), dans les bulles à droite du texte. Rien ne change sans votre réponse.</li>
-    <li><b>Corriger</b> : survolez un paragraphe pour le modifier, changer son style, le joindre au suivant ou le supprimer. Cliquez un appel de note pour l'ouvrir. ↶ ↷ (Ctrl+Z, Ctrl+Y) annulent et rétablissent.</li>
+    <li><b>Corriger</b> : survolez un paragraphe pour le modifier, changer son style (texte, citation, titre, titre du tableau voisin), le joindre au suivant, le supprimer ou ajouter un titre avant lui. Cliquez un appel de note pour l'ouvrir. ↶ ↷ (Ctrl+Z, Ctrl+Y) annulent et rétablissent.</li>
     <li><b>Voir</b> : « Aperçu du chapitre » (rapide) ou « PDF du livre » (complet, même avant la fin de la relecture).</li>
     <li><b>Régler</b> : charte, papier, couverture et changement de texte dans ⚙ Réglages.</li></ol>
     <p class="detail">Tout reste sur votre ordinateur : le texte est le fichier source/*.md du livre.</p><div class="actions"><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
