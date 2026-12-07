@@ -2,7 +2,7 @@
 import pytest
 import yaml
 
-from editorium.reglages import read, set_setting, set_yaml_value
+from editorium.reglages import compare_table, read, set_setting, set_yaml_value
 
 BLOCK = "title: T  # le titre\nprinting:\n  interior:\n    caliper_mm: 0.10    # valeur réelle\n    paper: standard_80\n  bleed_mm: 3\ntop_level: chapter\n"
 
@@ -86,3 +86,9 @@ def test_long_text_is_written_whole_and_flow_style_files_still_work(tmp_path):
     set_champ(tmp_path, "front.publisher", long)
     set_champ(tmp_path, "front.isbn", "")
     assert yaml.safe_load(f.read_text(encoding="utf-8"))["front"] == {"publisher": long}
+
+
+def test_compare_table_reads_each_chart_over_a_fresh_default():
+    t = compare_table()
+    assert t["compact"]["Interligne"] == "1,2" and t["compact"]["Titres de chapitre"] == "à gauche, sans empattement"
+    assert t["compromis"]["Titres de chapitre"] == "centrés, avec empattement"  # rien d'hérité de la charte lue avant

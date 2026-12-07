@@ -88,8 +88,13 @@ dialog h2 { font-size:18px; margin-bottom:10px; }
 .compare .signal { float:right; font-size:13px; margin-left:10px; }
 .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
 .fort { background:var(--vert); border-color:var(--vert); color:#fff; }
-.symboles { margin-top:6px; font-size:.9em; } .symboles div { display:flex; flex-wrap:wrap; gap:3px; align-items:center; margin-top:3px; }
-.symboles span { width:100%; color:var(--gris, #666); } .symboles button { padding:1px 0; min-width:1.9em; }
+.symboles { margin-top:6px; font-size:.9em; } .symboles [role=tablist] { display:flex; flex-wrap:wrap; border-bottom:1px solid var(--trait); }
+.symboles [role=tab] { border:0; border-bottom:2px solid transparent; border-radius:0; padding:2px 7px; background:none; color:var(--doux); }
+.symboles [role=tab][aria-selected=true] { border-bottom-color:var(--vert); color:var(--encre); font-weight:600; }
+.symboles .signes { display:flex; flex-wrap:wrap; gap:3px; margin-top:5px; } .symboles .signes button { padding:1px 0; min-width:1.9em; }
+.outils { margin-left:auto; display:flex; gap:6px; align-items:center; }
+.outils .icone { font-size:18px; line-height:1; padding:3px 9px; } .outils .rond { border-radius:50%; width:30px; height:30px; padding:0; font-weight:700; }
+.eclair { background:var(--surligne); transition:background 1s; }
 .champ { flex:1 1 140px; min-width:0; font:inherit; border:1px solid var(--trait); border-radius:6px; padding:5px 8px; }
 .detail { color:var(--doux); font-size:13px; margin:3px 0 0; }
 #message { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--encre); color:#fff; padding:9px 16px; border-radius:7px; max-width:90vw; z-index:5; display:flex; gap:14px; }
@@ -109,11 +114,17 @@ dialog h2 { font-size:22px; margin-bottom:6px; } dialog h3 { font-size:17.5px; m
 dialog p { margin:8px 0; }
 .carte { border:1px solid var(--trait); border-radius:10px; padding:14px 18px 16px; margin-top:14px; background:#fbfcfc; }
 .carte > h3 { color:var(--vert); }
+.defile { overflow-x:auto; } table.chartes { border-collapse:collapse; width:100%; font-size:14px; }
+.chartes th, .chartes td { border-bottom:1px solid var(--trait); padding:6px 9px; text-align:left; vertical-align:top; }
+.chartes tbody th { font-weight:400; color:var(--doux); white-space:nowrap; } .chartes thead label { display:flex; gap:6px; align-items:center; font-weight:600; cursor:pointer; }
+.chartes .choisie { background:var(--vert-clair); }
+mark.formule { background:var(--ocre-clair); color:var(--ocre); border:1px dashed var(--ocre); border-radius:4px; padding:0 4px; }
 .reg label.ligne2 { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:3px 0; border-bottom:1px dotted var(--trait); }
 .reg label.ligne2 .champ { flex:0 0 auto; width:11em; } .reg label.ligne2 select { max-width:15em; }
 .reg label.ligne2 input[type=checkbox] { width:20px; height:20px; accent-color:var(--vert); }
 details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font-size:17px; }
 .charge { height:12px; border-radius:6px; background:var(--trait); overflow:hidden; margin:14px 0 6px; }
+.charge i.plein { animation:none; transition:width .8s; }
 .charge i { display:block; height:100%; width:35%; border-radius:6px; background:var(--vert); animation:va-et-vient 1.3s ease-in-out infinite alternate; }
 @keyframes va-et-vient { from { margin-left:0; } to { margin-left:65%; } }
 .general > strong { font-size:21px; }
@@ -132,7 +143,10 @@ details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font
 <body>
 <header><button id="accueil-bt" data-act="accueil" hidden>← Mes livres</button><h1 id="titre">Chargement…</h1><span class="auteur" id="auteur"></span>
   <span class="jauge">Points tranchés <progress id="j1" max="100"></progress><b id="j1b"></b></span>
-  <span class="jauge">Texte relu <progress id="j2" max="100"></progress><b id="j2b"></b></span></header>
+  <span class="jauge">Texte relu <progress id="j2" max="100"></progress><b id="j2b"></b></span>
+  <span class="outils" id="outils"><button class="icone" data-act="annmodif" aria-label="Annuler la dernière modification du texte">↶</button><button class="icone" data-act="retablir" aria-label="Rétablir la modification annulée">↷</button>
+    <button data-act="historique" title="Toutes les modifications du texte, pour en annuler une ancienne">Historique</button><button data-act="reglages">⚙ Réglages du livre</button>
+    <button class="rond" data-act="aide" aria-label="Aide" title="Aide">?</button></span></header>
 <nav id="etapes" aria-label="Étapes"></nav>
 <div id="bandeau"></div>
 <div id="corps"><aside id="plan" aria-label="Plan du livre"></aside><div id="feuille"><div id="colonne"></div></div></div>
@@ -149,6 +163,10 @@ let L = null, etape = null, sec = 0, actif = null, pliage = {}, pistes = false;
 const dire = (m, defaire) => { const e = $('#message'); e.innerHTML = `<span>${ech(m)}</span>` + (defaire ? `<button class="lien" data-defaire="${ech(defaire)}">Annuler</button>` : '');
   e.hidden = false; clearTimeout(dire.t); dire.t = setTimeout(() => e.hidden = true, defaire ? 7000 : 4500); };
 const charge = (txt) => `<div class="charge" role="progressbar" aria-label="${ech(txt)}"><i></i></div><p class="detail">${ech(txt)}</p>`; // durée inconnue : la barre va et vient
+const duree = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`;
+// barre d'un travail de composition : remplie d'après les pages déjà sorties par LuaLaTeX ; sans avancement connu, elle va et vient
+const barre = (txt, e) => e.avance == null ? charge(txt + ' démarrage…') : `<div class="charge" role="progressbar" aria-label="${ech(txt)}" aria-valuenow="${Math.round(100 * e.avance)}"><i class="plein" style="width:${100 * e.avance}%"></i></div>`
+  + `<p class="detail">${ech(txt)} ${Math.round(100 * e.avance)} %${e.reste != null ? ', encore environ ' + duree(e.reste) : ''}</p>`;
 const fait = p => !!p.choisi, compte = p => p.niveau !== 'piste'; // une piste (proposition peu probable) ne compte pas
 
 async function charger() {
@@ -183,6 +201,11 @@ function accueil() { // liste des livres (Documents/Editorium) : ouvrir ou en cr
 function rendre() {
   $('#accueil-bt').hidden = !L.bibliotheque;
   $$('.jauge').forEach(e => e.hidden = !!L.accueil);
+  $('#outils').hidden = !!L.accueil;
+  const h = L.historique?.[0], r = L.retablir?.[0], [ann, ret] = $$('#outils .icone');
+  ann.disabled = $('#outils [data-act=historique]').disabled = !h; ret.disabled = !r;
+  ann.title = h ? `Annuler (Ctrl+Z) : ${resume(h)}` : 'Rien à annuler';
+  ret.title = r ? `Rétablir (Ctrl+Y) : ${resume(r)}` : 'Rien à rétablir';
   if (L.accueil) return accueil();
   if (!L.sections.length) { // livre sans texte : seulement l'import
     $('#titre').textContent = L.titre; $('#etapes').innerHTML = $('#bandeau').innerHTML = $('#plan').innerHTML = '';
@@ -197,8 +220,7 @@ function rendre() {
   $('#etapes').innerHTML = Object.entries(L.etapes).map(([k, nom], i) => { const l = tous.filter(p => p.etape === k), x = l.filter(fait).length;
     return `<button data-etape="${k}" ${k === etape ? 'aria-current="step"' : ''}>${i + 1}. ${ech(nom)}<small>${!l.length ? 'rien' : x === l.length ? 'terminé' : x + ' / ' + l.length}</small></button>`; }).join('');
   bandeau(); texte(); plan();
-  $('#bandeau').insertAdjacentHTML('beforeend', `<button data-act="apercu" title="Le chapitre affiché, tel qu'il sera imprimé (numéros de page provisoires)">Aperçu du chapitre</button><button data-act="aide">Aide</button><button data-act="reglages">Réglages du livre</button><button data-act="apercu-livre" title="Compose le livre entier : de quelques dizaines de secondes à quelques minutes">Aperçu du livre</button>`);
-  if (L.modifications) $('#bandeau').insertAdjacentHTML('beforeend', `<button data-act="annmodif">Annuler la dernière modification du texte (${L.modifications})</button><button data-act="historique">Historique</button>`);
+  $('#bandeau').insertAdjacentHTML('beforeend', `<button data-act="apercu" title="Le chapitre affiché, tel qu'il sera imprimé (numéros de page provisoires)">Aperçu du chapitre</button><button data-act="apercu-livre" title="Possible à tout moment, même si la relecture n'est pas finie. Compose le livre entier : de quelques dizaines de secondes à quelques minutes">Générer le PDF du livre</button>`);
   if (edition) $('.edit')?.focus();
 }
 function bandeau() {
@@ -208,7 +230,7 @@ function bandeau() {
     + (etape === 'titres' && lot ? `<button data-act="comparer" ${fait(lot) ? '' : 'class="fort"'}>${fait(lot) ? 'Revoir' : 'Valider'} la table des matières</button>` : '')
     + (caches && !pistes ? `<button data-act="pistes">Voir ${caches} propositions moins probables</button>` : '')
     + (l.length ? `<span class="nav"><button data-act="prec" ${o < 1 ? 'disabled' : ''}>← Précédent</button> <span>${o < 0 ? l.length + (l.length > 1 ? ' points' : ' point') : `Point ${o + 1} sur ${l.length}`}</span> ${o === l.length - 1 || !reste ? '' : '<button data-act="suiv">Suivant →</button>'}</span>` : '')
-    + (!reste && Object.keys(L.etapes).indexOf(etape) < Object.keys(L.etapes).length - 1 ? '<button class="fort" data-act="etape-suiv">Étape suivante →</button>' : '');
+    + (Object.keys(L.etapes).indexOf(etape) < Object.keys(L.etapes).length - 1 ? `<button ${reste ? 'title="Les points restants pourront être tranchés plus tard"' : 'class="fort"'} data-act="etape-suiv">${reste ? 'Passer à l’étape suivante →' : 'Étape suivante →'}</button>` : '');
 }
 function bulle(p, classe) {
   const champ = p.champ ? `<input class="champ" aria-label="${ech(p.champ.libelle)}" placeholder="${ech(p.champ.libelle)}" value="${ech(p.valeur || p.champ.valeur)}">` : '';
@@ -216,12 +238,13 @@ function bulle(p, classe) {
   return `<div class="${classe}${fait(p) ? ' faite' : ''}${p.id === actif ? ' actif' : ''}" data-pt="${ech(p.id)}">${p.question ? `<strong>${ech(p.question)}</strong>` : p.detail ? genre : ''}`
     + (p.detail ? `<p class="detail">${ech(p.detail)}</p>` : '')
     + `<div class="choix">${champ}${p.choix.map(c => `<button data-choix="${ech(c.cle)}" aria-pressed="${c.cle === p.choisi}">${ech(c.libelle)}</button>`).join('')}</div>`
-    + (p.symboles && !fait(p) ? `<div class="symboles">${p.symboles.map(([n, l]) => `<div><span>${ech(n)}</span>${l.map(s => `<button data-sym="${ech(s)}" aria-label="Insérer ${ech(s)}">${ech(s)}</button>`).join('')}</div>`).join('')}</div>` : '') + '</div>';
+    + (p.symboles && !fait(p) ? `<div class="symboles"><div role="tablist">${p.symboles.map(([n], i) => `<button role="tab" data-onglet="${i}" aria-selected="${!i}">${ech(n)}</button>`).join('')}</div>`
+      + p.symboles.map(([n, l], i) => `<div class="signes" role="tabpanel" aria-label="${ech(n)}" ${i ? 'hidden' : ''}>${l.map(s => `<button data-sym="${ech(s)}" aria-label="Insérer ${ech(s)}">${ech(s)}</button>`).join('')}</div>`).join('') + '</div>' : '') + '</div>';
 }
 function texte() {
   const s = L.sections[sec], l = liste(), vise = actif && L.points.find(p => p.id === actif)?.bloc, gen = l.filter(p => !(p.bloc in L.ou));
   $('#colonne').innerHTML = (sec === 0 && gen.length ? `<div class="general"><strong>Pour tout le livre</strong>${gen.map(p => bulle(p, '')).join('')}</div>` : '')
-    + s.blocs.map(b => `<div class="bloc${b.id === vise ? ' vise' : ''}" id="${ech(b.id)}">${b.id === edition ? editeur(b) : b.html + `<span class="modif"><select data-style="${ech(b.id)}" aria-label="Style du paragraphe">${styles(b)}</select> <button data-modif="${ech(b.id)}">✎ Modifier</button><button data-act="fusionner" data-bloc="${ech(b.id)}" title="Réunir avec le paragraphe suivant">Réunir</button><button data-act="supprimer" data-bloc="${ech(b.id)}">Supprimer</button></span>`}</div>` + l.filter(p => p.bloc === b.id).map(p => bulle(p, 'bulle')).join('')).join('')
+    + s.blocs.map(b => `<div class="bloc${b.id === vise ? ' vise' : ''}" id="${ech(b.id)}">${b.id === edition ? editeur(b) : formules(b) + `<span class="modif"><select data-style="${ech(b.id)}" aria-label="Style du paragraphe">${styles(b)}</select> <button data-modif="${ech(b.id)}">✎ Modifier</button><button data-act="fusionner" data-bloc="${ech(b.id)}" title="Colle ce paragraphe au suivant (quand l’import a coupé un paragraphe en deux)">Joindre au paragraphe suivant</button><button data-act="supprimer" data-bloc="${ech(b.id)}">Supprimer</button></span>`}</div>` + l.filter(p => p.bloc === b.id).map(p => bulle(p, 'bulle')).join('')).join('')
     + finSection(s);
   placer();
 }
@@ -288,15 +311,24 @@ async function apercu(livre) { // PDF fabriqué en arrière-plan ; la page deman
   const montre = h => { dlg.innerHTML = h + '<div class="actions"><button data-act="fermer">Fermer</button></div>'; if (!dlg.open) dlg.showModal(); };
   const q = await fetch('/api/apercu', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ livre, section:sec }) });
   if (!q.ok) return montre(`<h2>Aperçu</h2><p>${ech((await q.json().catch(() => ({}))).erreur || 'Refusé.')}</p>`);
-  const nom = livre ? 'du livre' : `de « ${L.sections[sec].nom} »`;
+  const nom = livre ? 'du livre' : `de « ${L.sections[sec].nom} »`, ouverts = L.points.filter(p => compte(p) && !fait(p)).length, lu = $('#j2').value;
+  const provisoire = livre && (ouverts || lu < 100) ? `<p class="detail">⚠ Relecture pas terminée (${ouverts} point${ouverts > 1 ? 's' : ''} à trancher, texte relu à ${lu} %) : ce PDF est provisoire, les passages non tranchés y restent tels qu'importés.</p>` : '';
   for (let n = 0; ; n++) {
     if (n && !dlg.open) return; // fermé par l'utilisateur : on cesse de demander
     const e = await (await fetch('/api/apercu')).json();
-    if (e.etat === 'en cours') montre(`<h2>Aperçu ${ech(nom)}</h2>` + charge(`Composition en cours : ${n} s.${livre ? ' Un livre entier demande souvent 1 à 3 minutes.' : ''}`));
+    if (e.etat === 'en cours') montre(`<h2>${livre ? 'PDF du livre' : 'Aperçu ' + ech(nom)}</h2>` + barre('Composition en cours :', e));
     else if (e.etat === 'erreur') return montre(`<h2>Aperçu impossible</h2><p>${ech(e.message)}</p>`);
-    else return montre(`<h2>Aperçu ${ech(nom)}</h2><p class="detail">${e.pages} pages.${livre ? '' : ' Numéros de page et de note provisoires, marge intérieure estimée.'}</p><iframe class="pdf" title="Aperçu PDF" src="/apercu.pdf?v=${e.numero}${livre && e.page ? `#page=${e.page}` : ''}"></iframe>`);
+    else return montre(`<h2>${livre ? 'PDF du livre' : 'Aperçu ' + ech(nom)}</h2>${provisoire}<p class="detail">${e.pages} pages.${livre ? ` <a href="/apercu.pdf?v=${e.numero}" download="livre.pdf">Télécharger le PDF</a>` : ' Numéros de page et de note provisoires, marge intérieure estimée.'}</p><iframe class="pdf" title="Aperçu PDF" src="/apercu.pdf?v=${e.numero}${livre && e.page ? `#page=${e.page}` : ''}"></iframe>`);
     await new Promise(ok => setTimeout(ok, 1000));
   }
+}
+function tableChartes(R, res) { // une colonne par charte, une ligne par caractéristique ; la colonne choisie est teintée
+  const noms = Object.keys(R.tableau), lignes = Object.keys(R.tableau[noms[0]]), c = k => k === R.charte ? ' class="choisie"' : '';
+  const ligne = (titre, f) => `<tr><th scope="row">${ech(titre)}</th>${noms.map(k => `<td${c(k)}>${f(k)}</td>`).join('')}</tr>`;
+  return `<div class="defile"><table class="chartes"><thead><tr><td></td>${noms.map(k => `<th${c(k)}><label><input type="radio" name="charte" value="${ech(k)}" ${k === R.charte ? 'checked' : ''}> ${ech(k)}</label></th>`).join('')}</tr></thead><tbody>`
+    + lignes.map(l => ligne(l, k => ech(R.tableau[k][l]))).join('')
+    + (Object.keys(res).length ? ligne('Nombre de pages', k => !res[k] ? '—' : res[k].ok ? `<b>${res[k].pages}</b>` : 'ne compile pas')
+      + ligne('Contrôle', k => res[k]?.ok ? ech(res[k].problemes) : '') : '') + '</tbody></table></div>';
 }
 async function reglages() { // charte, papier et couverture ; les travaux longs (comparaison, couverture) se suivent en arrière-plan
   const dlg = $('#dlg'); dlg.className = 'grand';
@@ -304,13 +336,12 @@ async function reglages() { // charte, papier et couverture ; les travaux longs 
   const res = Object.fromEntries((t.resultats || []).map(x => [x.charte, x]));
   const mm = x => String(x).replace('.', ',');
   const papier = R.papiers[R.papier];
-  const travail = enCours ? charge(t.tache === 'chartes' ? 'Comparaison des chartes en cours… (une composition par charte)' : t.tache === 'pages' ? 'Calcul du nombre de pages en cours…' : 'Composition du livre en cours…')
+  const travail = enCours ? barre(t.tache === 'chartes' ? 'Comparaison des chartes (une composition par charte) :' : t.tache === 'pages' ? 'Calcul du nombre de pages :' : 'Composition du livre :', t)
     : t.etat === 'erreur' ? `<p class="detail">⚠ ${ech(t.message)}</p>` : '';
   dlg.innerHTML = `<h2>Réglages du livre</h2>${travail}
     <section class="carte"><h3>1. Mise en page</h3>
     <p class="detail">Une « charte » fixe l'aspect du livre : taille du texte, interligne, marges. Choisissez-en une.</p>
-    <div class="reg">${Object.entries(R.chartes).map(([k, d]) => `<label><span><input type="radio" name="charte" value="${ech(k)}" ${k === R.charte ? 'checked' : ''}> <b>${ech(k)}</b>`
-      + `${res[k] ? (res[k].ok ? ` — <b>${res[k].pages} pages</b>, ${ech(res[k].problemes)}` : ' — ne compile pas') : ''}</span><span class="detail">${ech(d.replace(/^[^:]*: /, ''))}</span></label>`).join('')}</div>
+    ${tableChartes(R, res)}
     <div class="actions"><button data-act="comparer-chartes" ${enCours ? 'disabled' : ''}>Comparer le nombre de pages de chaque charte</button>${t.resultats ? '<a href="/planche.pdf" target="_blank">Voir les mises en page côte à côte (PDF)</a>' : ''}</div>
     <details class="carte" ${R.champs.some(g => g.champs.some(f => f.modifie)) ? 'open' : ''}><summary>Personnaliser la charte, pour ce livre seulement</summary>
     <p class="detail">Chaque changement s'applique à ce livre et peut être annulé avec « rétablir ».</p>
@@ -392,7 +423,7 @@ document.addEventListener('click', async e => {
   if (d.etape) { etape = d.etape; actif = null; pistes = false; rendre(); suivant(); if (etape === 'titres' && !fait(L.points.find(p => p.id === LOT) || { choisi:1 })) comparer(); return; }
   if (d.sym) { // insère le signe là où est le curseur dans le champ de la même bulle
     const i = $('.champ', b.closest('[data-pt]')), a = i.selectionStart ?? i.value.length, z = i.selectionEnd ?? a;
-    i.value = i.value.slice(0, a) + d.sym + i.value.slice(z); i.focus(); i.setSelectionRange(a + d.sym.length, a + d.sym.length); return;
+    i.value = i.value.slice(0, a) + d.sym + i.value.slice(z); i.focus(); i.setSelectionRange(a + d.sym.length, a + d.sym.length); return majFormule(i);
   }
   if (d.choix) {
     const c = b.closest('[data-pt]'), id = c.dataset.pt, valeur = $('.champ', c)?.value ?? '';
@@ -417,8 +448,8 @@ document.addEventListener('click', async e => {
   }
   if (d.act === 'fusionner' || d.act === 'supprimer') {
     const bl = L.sections.flatMap(x => x.blocs).find(x => x.id === d.bloc);
-    if (d.act === 'supprimer' && !confirm(bl.niveau ? 'Supprimer ce titre ?' : 'Supprimer ce paragraphe ? (« Annuler la dernière modification » le remet.)')) return;
-    if (await poster(d.act === 'supprimer' ? '/api/supprimer' : '/api/fusionner', { bloc:bl.id, ancien:bl.md })) dire(d.act === 'supprimer' ? 'Paragraphe supprimé.' : 'Paragraphes réunis.');
+    if (d.act === 'supprimer' && !confirm(bl.niveau ? 'Supprimer ce titre ?' : 'Supprimer ce paragraphe ? (La flèche ↶ (Ctrl+Z) le remet.)')) return;
+    if (await poster(d.act === 'supprimer' ? '/api/supprimer' : '/api/fusionner', { bloc:bl.id, ancien:bl.md })) dire(d.act === 'supprimer' ? 'Paragraphe supprimé.' : 'Paragraphe joint au suivant.');
     return rendre();
   }
   if (d.act === 'note-ajouter') { // appel de note à l'endroit du curseur ; son texte est enregistré avec le paragraphe
@@ -437,7 +468,7 @@ document.addEventListener('click', async e => {
     const blocs = Object.fromEntries(L.sections.flatMap(x => x.blocs).map(x => [x.id, x])), n = choisis.size;
     const titres = [...choisis].map(id => ({ bloc:id, ancien:blocs[id].md }));
     if (!await poster('/api/niveaux', { niveau:Number($('#niv-sel').value), titres })) return rendre();
-    choisis.clear(); rendre(); return dire(n + (n > 1 ? ' titres ont changé de niveau.' : ' titre a changé de niveau.') + ' « Annuler la dernière modification » les rétablit ensemble.');
+    choisis.clear(); rendre(); return dire(n + (n > 1 ? ' titres ont changé de niveau.' : ' titre a changé de niveau.') + ' La flèche ↶ (Ctrl+Z) les rétablit ensemble.');
   }
   if (d.act === 'section-suivante') {
     if (!L.relu.includes(L.sections[sec].nom)) await poster('/api/relu', { section:L.sections[sec].nom, relu:true });
@@ -454,9 +485,13 @@ document.addEventListener('click', async e => {
     edition = null; nouvelles = []; rendre(); return dire('Paragraphe modifié.');
   }
   if (d.act === 'historique') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Modifications du texte</h2><p class="detail">La plus récente d'abord. Annuler une ancienne modification ne touche pas aux autres ; refusé si son passage a été retouché depuis.</p>`
-      + L.historique.map(h => `<p>ligne ${h.ligne} : <i>${ech(h.avant)}</i> → <i>${ech(h.apres)}</i> <button data-annuler="${h.rang}">Annuler celle-ci</button></p>`).join('') + '<div class="actions"><button data-act="fermer">Fermer</button></div>'; return $('#dlg').showModal(); }
-  if (d.annuler) { if (await poster('/api/annuler-modification', { rang: Number(d.annuler) })) { rendre(); dire('Modification annulée.'); $('#dlg').close(); } return; }
-  if (d.act === 'annmodif') { if (await poster('/api/annuler-modification', {})) { rendre(); dire('Modification annulée.'); } return; }
+      + L.historique.map(h => `<p>${ech(h.quoi)}${h.detail ? ' : ' + ech(h.detail) : ''} <span class="detail">${ech(ou(h))}</span> <button data-annuler="${h.rang}">Annuler celle-ci</button></p>`).join('') + '<div class="actions"><button data-act="fermer">Fermer</button></div>'; return $('#dlg').showModal(); }
+  if (d.annuler || d.act === 'annmodif') { const h = d.annuler ? L.historique.find(x => x.rang === Number(d.annuler)) : L.historique[0];
+    if (await poster('/api/annuler-modification', d.annuler ? { rang: Number(d.annuler) } : {})) { $('#dlg').close(); montrer(h, `Annulé : ${resume(h)}.`); } else rendre(); return; }
+  if (d.act === 'retablir') { const r = L.retablir[0];
+    if (await poster('/api/retablir-modification', {})) montrer(r, `Rétabli : ${resume(r)}.`); else rendre(); return; }
+  if (d.onglet) { const c = b.closest('.symboles');
+    $$('[role=tab]', c).forEach((x, i) => x.setAttribute('aria-selected', i === Number(d.onglet))); $$('.signes', c).forEach((x, i) => x.hidden = i !== Number(d.onglet)); return; }
   if (d.act === 'apercu' || d.act === 'apercu-livre') return apercu(d.act === 'apercu-livre');
   if (d.ouvrir) { if (await poster('/api/ouvrir', { nom:d.ouvrir })) { etape = null; sec = 0; actif = null; rendre(); suivant(); } return; }
   if (d.act === 'nouveau') { if (await poster('/api/nouveau', { nom:$('#nouveau').value })) { etape = null; sec = 0; actif = null; rendre(); } return; }
@@ -464,8 +499,8 @@ document.addEventListener('click', async e => {
   if (d.act === 'aide') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Comment ça marche</h2>
     <ol><li><b>Importer</b> le texte (« Réglages du livre » ou l'écran d'un livre vide). Un fichier avec de vrais styles de titre et le style « Citation » est mieux compris.</li>
     <li><b>Relire</b> les cinq étapes en haut : chaque question est une bulle à côté du passage ; un clic sur un autre choix remplace la réponse, « Annuler » la retire. Rien n'est écrit sans que vous l'ayez décidé.</li>
-    <li><b>Corriger</b> le texte : au survol d'un paragraphe, « Modifier », le style, « Réunir », « Supprimer » ; un clic sur l'appel d'une note l'ouvre. « Annuler la dernière modification » défait pas à pas.</li>
-    <li><b>Regarder</b> : « Aperçu du chapitre » (rapide, numéros provisoires) ou « Aperçu du livre » (complet).</li>
+    <li><b>Corriger</b> le texte : au survol d'un paragraphe, « Modifier », le style, « Joindre au paragraphe suivant », « Supprimer » ; un clic sur l'appel d'une note l'ouvre. Les flèches ↶ ↷ en haut à droite (Ctrl+Z, Ctrl+Y) annulent et rétablissent pas à pas ; « Historique » liste tout.</li>
+    <li><b>Regarder</b> : « Aperçu du chapitre » (rapide, numéros provisoires) ou « Générer le PDF du livre » (complet, possible à tout moment : sans relecture finie, il est simplement provisoire).</li>
     <li><b>Régler</b> charte, papier et couverture dans « Réglages du livre ». Le nombre de pages vient toujours du PDF composé.</li></ol>
     <p class="detail">Tout reste sur votre ordinateur. Votre texte est le fichier source/*.md du livre, lisible sans le logiciel.</p><div class="actions"><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
   if (d.act === 'reglages') return reglages();
@@ -476,7 +511,29 @@ document.addEventListener('click', async e => {
   if (d.act === 'pistes') { pistes = true; rendre(); return dire('Les propositions moins probables sont affichées ; elles ne comptent pas dans l’avancement.'); }
   if (d.act === 'fermer') b.closest('dialog').close();
 });
-document.addEventListener('keydown', e => { if (e.target.matches('sup.note') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); } });
+document.addEventListener('keydown', e => { if (e.target.matches('sup.note') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); }
+  // Ctrl+Z / Ctrl+Y (ou Ctrl+Maj+Z) sur le livre ; dans un champ de saisie, le navigateur garde les siens
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.matches('input, textarea, [contenteditable]') || $('#dlg').open) return;
+  const k = e.key.toLowerCase(), act = k === 'z' && !e.shiftKey ? 'annmodif' : k === 'y' || k === 'z' ? 'retablir' : null, bt = act && $(`#outils [data-act=${act}]`);
+  if (bt && !$('#outils').hidden) { e.preventDefault(); if (!bt.disabled) bt.click(); } });
+// le paragraphe (id de bloc) où commence une modification de l'historique, et sa section en clair
+const blocDe = h => Object.keys(L.ou).filter(i => i.startsWith(h.fichier + ':') && Number(i.split(':').pop()) <= h.ligne).sort((a, b) => b.split(':').pop() - a.split(':').pop())[0];
+const ou = h => { const id = blocDe(h); return id ? `dans « ${L.sections[L.ou[id]].nom} »` : ''; };
+const resume = h => (h.quoi[0].toLowerCase() + h.quoi.slice(1)) + (h.detail ? ' : ' + h.detail : '') + (ou(h) ? ', ' + ou(h) : '');
+// formule perdue à l'import : son repère (invisible) devient une marque à sa place dans le texte, qui montre ce qu'on tape dans la bulle
+// shortcut: le rang compte les repères d'une LIGNE ; un paragraphe sur plusieurs lignes avec plusieurs repères peut les mélanger, à revoir si ça arrive
+function formules(b) {
+  const ps = L.points.filter(p => p.bloc === b.id && p.rang !== undefined && !fait(p));
+  return !ps.length ? b.html : b.html.split(L.manque).map((m, k) => !k ? m : ((p => p ? `<mark class="formule" data-f="${ech(p.id)}">${ech(p.valeur || 'formule à écrire ici')}</mark>` : L.manque)(ps.find(p => p.rang === k - 1))) + m).join('');
+}
+const majFormule = i => { const c = i.closest('[data-pt]'), m = c && document.querySelector(`mark[data-f="${CSS.escape(c.dataset.pt)}"]`); if (m) m.textContent = i.value.trim() || 'formule à écrire ici'; };
+document.addEventListener('input', e => e.target.matches('.champ') && majFormule(e.target));
+function montrer(h, m) { // après annuler / rétablir : va au paragraphe touché, le surligne un instant et dit ce qui a changé
+  const id = blocDe(h);
+  if (id) { sec = L.ou[id]; actif = null; } rendre(); dire(m);
+  const el = id && document.getElementById(id); if (!el) return;
+  el.scrollIntoView({ block:'center' }); el.classList.add('eclair'); setTimeout(() => el.classList.remove('eclair'), 2500);
+}
 document.addEventListener('change', async e => {
   if (e.target.id === 'fichier' && e.target.files[0]) return importer(e.target.files[0]);
   if (e.target.id === 'fichier-livre' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; return confirm('Remplacer le texte de ce livre par « ' + f.name + ' » ?\nL’ancien texte est rangé dans le dossier source/_anciens.') ? importerLivre(f, cibleLivre) : undefined; }

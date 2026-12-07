@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from .build import ROOT, _yaml, load_config
+from .build import ROOT, _merge, _yaml, load_config
 
 KEYS = {"style": ["style"], "papier": ["printing", "interior", "paper"], "epaisseur": ["printing", "interior", "caliper_mm"],
         "multiple": ["printing", "page_multiple"]}
@@ -20,6 +20,22 @@ def styles() -> dict:
     for f in sorted((ROOT / "styles").glob("*.yaml"), key=lambda f: (f.stem != "defaut", f.stem)):  # la charte par défaut d'abord
         first = f.read_text(encoding="utf-8").split("\n", 1)[0]
         out[f.stem] = first.lstrip("# ").strip() if first.startswith("#") else ""
+    return out
+
+
+def compare_table() -> dict:
+    """{charte : {ligne du tableau comparatif : valeur en clair}}, telle que fournie (sans les retouches du livre)."""
+    out = {}
+    for name in styles():  # _merge modifie sa base : défaut relu pour chaque charte
+        s = _merge(_yaml(ROOT / "styles" / "defaut.yaml"), {} if name == "defaut" else _yaml(ROOT / "styles" / f"{name}.yaml"))
+        h, m = s["headings"], s["margins_mm"]
+        chap = h.get("levels", {}).get("chapter", {})
+        num = lambda x: str(x).replace(".", ",")
+        out[name] = {"Taille du texte": f"{num(s['font']['size_pt'])} pt", "Interligne": num(s["font"]["leading"]),
+                     "Alinéa": f"{num(s['paragraph']['indent_mm'])} mm",
+                     "Marges extérieure / haut / bas": f"{num(m['outer'])} / {num(m['top'])} / {num(m['bottom'])} mm",
+                     "Titres de chapitre": ("centrés" if chap.get("align", h["align"]) == "center" else "à gauche") + ", "
+                     + ("sans empattement" if chap.get("family", h["family"]) == "sans" else "avec empattement")}
     return out
 
 
@@ -235,7 +251,7 @@ def read(pub) -> dict:
     papers = _yaml(ROOT / "profiles" / "papiers.yaml")
     inner = cfg["printing"]["interior"]
     cover = pub / "output" / "couverture.yaml"
-    return {"chartes": styles(), "charte": cfg["style"], "papiers": papers, "papier": inner["paper"], "epaisseur": inner.get("caliper_mm"),
+    return {"chartes": styles(), "tableau": compare_table(), "charte": cfg["style"],"papiers": papers, "papier": inner["paper"], "epaisseur": inner.get("caliper_mm"),
             "multiple": cfg["printing"]["page_multiple"],
             "couverture": (yaml.safe_load(cover.read_text(encoding="utf-8")) or {}) if cover.is_file() else None,
             "couverture_perimee": cover.is_file() and (pub / "config" / "publication.yaml").is_file() and (pub / "config" / "publication.yaml").stat().st_mtime > cover.stat().st_mtime}

@@ -8,6 +8,7 @@ Le serveur n'écoute que l'ordinateur lui-même (127.0.0.1) et refuse les requê
 import json
 import re
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -137,8 +138,8 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
     elif c == "image_absente":
         near = re.search(r"après « …(.*) » :", item.message)
         d.update(question="Une formule ou une image manque ici",
-                 detail=f"Juste après « …{near.group(1) if near else ''} ». Chercher ces mots dans le document d'origine (Ctrl+F) pour la retrouver.",
-                 champ={"libelle": "Formule ou texte à insérer", "valeur": ""}, symboles=[[n, s.split()] for n, s in SYMBOLES],
+                 detail=f"Juste après « …{near.group(1) if near else ''} ». Sa place est marquée en orange dans le texte. Chercher ces mots dans le document d'origine (Ctrl+F) pour la retrouver.",
+                 champ={"libelle": "Formule ou texte à insérer", "valeur": ""}, rang=item.data.get("rang", 0), symboles=[[n, s.split()] for n, s in SYMBOLES],
                  choix=[{"cle": "inserer", "libelle": "Insérer"}, {"cle": "retirer", "libelle": "Rien ne manque"}])
     elif c == "titre_absent":
         d.update(question="Titre du livre", detail="", champ={"libelle": "Titre", "valeur": ""}, choix=[{"cle": "titre", "libelle": "Enregistrer"}])
@@ -290,14 +291,14 @@ def _locate(pub, bloc: str, ancien: str):
     return f, md, start
 
 
-def _commit(pub, f: Path, md: str, new: str, lot: str | None = None) -> None:
+def _commit(pub, f: Path, md: str, new: str, lot: str | None = None, quoi: str = "Texte modifié") -> None:
     """Écrit le fichier et note la zone changée pour pouvoir annuler (la dernière modification d'abord). Plusieurs zones d'une même
-    action (un appel de note et sa définition) portent le même `lot` et s'annulent ensemble."""
+    action (un appel de note et sa définition) portent le même `lot` et s'annulent ensemble. `quoi` : l'action en clair (flèches, historique)."""
     if new == md:
         return
     f.write_text(new, encoding="utf-8", newline="\n")
-    rec = {"fichier": f"source/{f.name}", **_region(md, new), **({"lot": lot} if lot else {})}
-    revision.save(pub, {"modifications": _state(pub).get("modifications", []) + [rec]})
+    rec = {"fichier": f"source/{f.name}", **_region(md, new), "quoi": quoi, **({"lot": lot} if lot else {})}
+    revision.save(pub, {"modifications": _state(pub).get("modifications", []) + [rec], "annulees": []})  # une nouvelle modification vide « rétablir »
 
 
 def _add_notes(md: str, notes: list) -> str:
@@ -328,7 +329,7 @@ def edit_note(pub, label: str, texte: str) -> None:
     if not texte:
         raise ValueError("Une note ne peut pas être vide : la supprimer plutôt.")
     f, md, m = _note_file(pub, label)
-    _commit(Path(pub), f, md, md[:m.start()] + f"[^{label}]: {texte}" + md[m.end():])
+    _commit(Path(pub), f, md, md[:m.start()] + f"[^{label}]: {texte}" + md[m.end():], quoi=f"Note {label} modifiée")
 
 
 def delete_note(pub, label: str) -> None:
@@ -341,11 +342,11 @@ def delete_note(pub, label: str) -> None:
         raise ValueError("L'appel de cette note n'est plus dans le texte : recharger la page.")
     i = cut.index(ref)
     lot = uuid.uuid4().hex[:8]
-    _commit(Path(pub), f, md, cut, lot)
-    _commit(Path(pub), f, cut, cut[:i] + cut[i + len(ref):], lot)
+    _commit(Path(pub), f, md, cut, lot, f"Note {label} supprimée")
+    _commit(Path(pub), f, cut, cut[:i] + cut[i + len(ref):], lot, f"Note {label} supprimée")
 
 
-def edit_block(pub, bloc: str, ancien: str, nouveau: str, notes: list | None = None) -> None:
+def edit_block(pub, bloc: str, ancien: str, nouveau: str, notes: list | None = None, quoi: str = "Paragraphe modifié") -> None:
     """Remplace le texte (Markdown) d'un paragraphe ; rien d'autre n'est touché dans le fichier. `ancien` doit être le texte que
     l'utilisateur a vu : s'il a changé depuis, on refuse. La modification s'annule (la dernière d'abord) avec `undo_edit`."""
     nouveau = nouveau.replace("\r\n", "\n").strip("\n")
@@ -354,12 +355,12 @@ def edit_block(pub, bloc: str, ancien: str, nouveau: str, notes: list | None = N
     f, md, start = _locate(pub, bloc, ancien)
     new = md[:start] + nouveau + md[start + len(ancien):]
     if not notes:
-        return _commit(Path(pub), f, md, new)
+        return _commit(Path(pub), f, md, new, quoi=quoi)
     import uuid  # appel de note (dans le paragraphe) et définition (en fin de texte) : deux zones, une seule annulation
     lot = uuid.uuid4().hex[:8]
     notes = [(n["label"], n["texte"]) for n in notes if f"[^{n['label']}]" in nouveau and str(n["texte"]).strip()]
-    _commit(Path(pub), f, md, new, lot)
-    _commit(Path(pub), f, new, _add_notes(new, notes), lot)
+    _commit(Path(pub), f, md, new, lot, quoi + ", note ajoutée")
+    _commit(Path(pub), f, new, _add_notes(new, notes), lot, quoi + ", note ajoutée")
 
 
 def delete_block(pub, bloc: str, ancien: str) -> None:
@@ -372,7 +373,7 @@ def delete_block(pub, bloc: str, ancien: str) -> None:
         new = md[:start - 2] + md[end:]
     else:
         new = md[:start] + md[end:].lstrip("\n")
-    _commit(Path(pub), f, md, new)
+    _commit(Path(pub), f, md, new, quoi="Paragraphe supprimé")
 
 
 _PLAIN = re.compile(r"^(#{1,6} |\s*(\d+[.)]|[-*+]) |\||<!--|```|~~~|\[\^|>)")
@@ -384,8 +385,8 @@ def merge_block(pub, bloc: str, ancien: str) -> None:
     end = start + len(ancien)
     nxt = next((t for l, t in _blocks(md) if l == md.count("\n", 0, end + 2) + 1), None) if md[end:end + 2] == "\n\n" else None
     if nxt is None or _PLAIN.match(ancien) or _PLAIN.match(nxt):
-        raise ValueError("Ce paragraphe ne peut être réuni qu'avec un paragraphe de texte qui le suit directement.")
-    _commit(Path(pub), f, md, md[:end] + " " + md[end + 2:])
+        raise ValueError("Ce paragraphe ne peut être joint qu'à un paragraphe de texte qui le suit directement.")
+    _commit(Path(pub), f, md, md[:end] + " " + md[end + 2:], quoi="Paragraphe joint au suivant")
 
 
 def restyle(text: str, style: str) -> str:
@@ -417,7 +418,8 @@ def set_levels(pub, niveau: int, titres: list) -> None:
         f, md, start = _locate(pub, str(t["bloc"]), str(t["ancien"]))
         if not re.match(r"#{1,6} ", t["ancien"]):
             raise ValueError("Seuls des titres peuvent changer de niveau.")
-        _commit(Path(pub), f, md, md[:start] + restyle(t["ancien"], f"niveau:{niveau}") + md[start + len(t["ancien"]):], lot)
+        _commit(Path(pub), f, md, md[:start] + restyle(t["ancien"], f"niveau:{niveau}") + md[start + len(t["ancien"]):], lot,
+                f"{len(titres)} titres mis au niveau {niveau}" if len(titres) > 1 else f"Titre mis au niveau {niveau}")
 
 
 def undo_edit(pub, rang: int | None = None) -> None:
@@ -431,28 +433,58 @@ def undo_edit(pub, rang: int | None = None) -> None:
     if not 0 <= rang < len(mods):
         raise ValueError("Cette modification n'existe plus : recharger la page.")
     lot = mods[rang].get("lot")
-    for i in reversed([j for j, r in enumerate(mods) if lot and r.get("lot") == lot] or [rang]):
-        rec = mods[i]
-        f = pub / rec["fichier"]
-        text = f.read_text(encoding="utf-8")
-        at = _find(text, rec)
-        if at is None:
-            raise ValueError(f"Le passage a changé depuis cette modification : la corriger à la main dans {rec['fichier']}, vers la ligne {rec['ligne']}.")
-        at += len(rec["contexte"])
-        f.write_text(text[:at] + rec["avant"] + text[at + len(rec["apres"]):], encoding="utf-8", newline="\n")
+    group, done = [j for j, r in enumerate(mods) if lot and r.get("lot") == lot] or [rang], []
+    last = group[-1] == len(mods) - 1
+    for i in reversed(group):
+        _revert(pub, mods[i])
+        done.insert(0, mods[i])
         mods = mods[:i] + mods[i + 1:]
         revision.save(pub, {"modifications": mods})
+    if last:  # seule la dernière se rétablit (Ctrl+Y) : une plus ancienne, annulée depuis l'historique, n'a pas de place sûre dans la pile
+        revision.save(pub, {"annulees": _state(pub).get("annulees", []) + [done]})
+
+
+def redo_edit(pub) -> None:
+    """Rétablit la dernière modification annulée (avec son lot), comme Ctrl+Y dans un traitement de texte."""
+    pub = Path(pub)
+    stack = _state(pub).get("annulees", [])
+    if not stack:
+        raise ValueError("Rien à rétablir.")
+    for rec in stack[-1]:
+        _revert(pub, {**rec, "avant": rec["apres"], "apres": rec["avant"]})
+    revision.save(pub, {"modifications": _state(pub).get("modifications", []) + stack[-1], "annulees": stack[:-1]})
+
+
+def _revert(pub: Path, rec: dict) -> None:
+    """Remet la zone `apres` d'une modification dans son état `avant`."""
+    f = pub / rec["fichier"]
+    text = f.read_text(encoding="utf-8")
+    at = _find(text, rec)
+    if at is None:
+        raise ValueError(f"Le passage a changé depuis cette modification : le corriger à la main dans {rec['fichier']}, vers la ligne {rec['ligne']}.")
+    at += len(rec["contexte"])
+    f.write_text(text[:at] + rec["avant"] + text[at + len(rec["apres"]):], encoding="utf-8", newline="\n")
+
+
+def _summary(r: dict) -> dict:
+    """Une modification en clair : fichier, ligne, l'action (`quoi`) et, si elle ne touche que quelques mots, `detail` (« avant » → « après »,
+    en mots entiers et sans marques Markdown)."""
+    plain = lambda t: " ".join(re.sub(r"\[\^\w+\]|<!--.*?-->|[#*_>\\]", "", t).split())
+    lead, trail = re.search(r"\S*$", r["contexte"]).group(), re.match(r"\S*", r["suite"]).group()  # le mot entamé, des deux côtés
+    avant, apres = plain(lead + r["avant"] + trail), plain(lead + r["apres"] + trail)
+    detail = ("" if max(len(avant), len(apres)) > 40 or avant == apres else f"« {apres} » ajouté" if not avant
+              else f"« {avant} » supprimé" if not apres else f"« {avant} » → « {apres} »")
+    return {"fichier": Path(r["fichier"]).name, "ligne": r["ligne"], "quoi": r.get("quoi", "Texte modifié"), "detail": detail}
 
 
 def history(pub) -> list:
-    """Les modifications du texte, la plus récente d'abord, une ligne par lot : rang (de la dernière du lot), ligne, avant, après."""
+    """Les modifications du texte, la plus récente d'abord, une ligne par lot : rang (de la dernière du lot) et le résumé de `_summary`."""
     out, seen = [], set()
     for rang, r in reversed(list(enumerate(_state(pub).get("modifications", [])))):
         if r.get("lot") and r["lot"] in seen:
             continue
         seen.add(r.get("lot"))
-        cut = lambda t: (t if len(t) <= 70 else t[:67] + "…") if t else "(rien)"
-        out.append({"rang": rang, "ligne": r["ligne"], "avant": cut(" ".join((r["contexte"][-25:] + r["avant"]).split())), "apres": cut(" ".join((r["contexte"][-25:] + r["apres"]).split()))})
+        out.append({"rang": rang, **_summary(r)})
     return out
 
 
@@ -550,7 +582,7 @@ def book(pub) -> dict:
                        "choix": [{"cle": "comparer", "libelle": "Comparer et valider"}], "champ": None, "bloc": None,
                        "choisi": "accepter" if state.get("titres_valides") else None, "valeur": ""})
     return {"titre": cfg.get("title") or pub.name, "auteur": cfg.get("author") or "", "etapes": STEPS, "sections": sections,
-            "points": points, "niveaux": _levels(cfg), "prochaine_note": next_note(pub), "modifications": len(state.get("modifications", [])), "historique": history(pub), "notes": notes, "relu": state.get("relu", []), "table": table}
+            "points": points, "niveaux": _levels(cfg), "prochaine_note": next_note(pub), "modifications": len(state.get("modifications", [])), "historique": history(pub), "manque": MISSING, "retablir": [_summary(g[0]) for g in state.get("annulees", [])[-1:]], "notes": notes, "relu": state.get("relu", []), "table": table}
 
 
 def section_md(pub, index: int) -> str:
@@ -571,8 +603,14 @@ class Job:
         with self.lock:
             if self.state["etat"] == "en cours":
                 raise ValueError("Un travail est déjà en cours : attendre sa fin.")
-            self.state = {"etat": "en cours", "numero": self.state["numero"] + 1, **info}
+            self.state, self.t0 = {"etat": "en cours", "numero": self.state["numero"] + 1, **info}, time.monotonic()
         threading.Thread(target=self._run, args=(fn,), daemon=True).start()
+
+    def avance(self, f: float) -> None:
+        """Avancement (0 à 1) et temps restant estimé d'après le temps déjà passé ; la barre ne recule jamais."""
+        f = max(f, self.state.get("avance", 0))
+        spent = time.monotonic() - self.t0
+        self.state = {**self.state, "avance": round(f, 3), "reste": round(spent * (1 - f) / f) if f >= 0.05 else None}
 
     def _run(self, fn) -> None:
         try:
@@ -585,11 +623,11 @@ class Job:
 _BUILD = threading.Lock()  # deux compositions du livre entier n'écrivent jamais en même temps dans output/
 
 
-def _whole_book(pub):
+def _whole_book(pub, progress=None):
     import pymupdf
     from .build import build
     with _BUILD:
-        pdf = build(pub)  # la vraie chaîne : marge intérieure calculée, pages blanches de l'imprimeur
+        pdf = build(pub, progress=progress)  # la vraie chaîne : marge intérieure calculée, pages blanches de l'imprimeur
     ctl = Path(pub) / "output" / "controle.yaml"
     with pymupdf.open(pdf) as doc:
         return pdf, {"pages": len(doc), "problemes": len(yaml.safe_load(ctl.read_text(encoding="utf-8")) or []) if ctl.is_file() else 0}
@@ -607,14 +645,14 @@ def _page_of(pdf, md: str):
     return None
 
 
-def _book_at(pub, index):
-    pdf, more = _whole_book(pub)
+def _book_at(pub, index, progress=None):
+    pdf, more = _whole_book(pub, progress)
     return pdf, {**more, "page": _page_of(pdf, section_md(pub, index))}
 
 
-def _chapter(pub, index):
+def _chapter(pub, index, progress=None):
     from .build import preview
-    pdf, pages = preview(pub, section_md(pub, index))
+    pdf, pages = preview(pub, section_md(pub, index), progress)
     return pdf, {"pages": pages}
 
 
@@ -641,10 +679,10 @@ def import_upload(pub, nom: str, donnees: str, remplacer: bool = False) -> dict:
     return {"rapport": [f"{source.name} -> {out.name} : {stats}", *warn], "resume": summary(stats, warn)}
 
 
-def _compare_styles(pub):
+def _compare_styles(pub, progress=None):
     """Compose le livre avec chaque charte (planche) : nombre de pages et problèmes de chacune ; `output/planche/planche.pdf` les met côte à côte."""
     from .planche import planche
-    out, results = planche(pub)
+    out, results = planche(pub, progress=progress)
     return out, {"resultats": [{"charte": x["style"], "ok": x["ok"], "pages": x["pages"], "problemes": x["issues"]} for x in results]}
 
 
@@ -730,13 +768,13 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
 
     def lance(job, fn, **info):  # le travail garde le livre ouvert AU CLIC (`pub` peut changer ensuite)
         livre = pub
-        job.start(lambda: fn(livre), **info)
+        job.start(lambda: fn(livre, job.avance), **info)
     def regle(fn):  # un réglage change : le nombre de pages calculé avant n'est plus valable
         fn()
         with calcul.lock:
             if calcul.state.get("tache") == "pages" and calcul.state["etat"] != "en cours":
                 calcul.state = {"etat": "aucun", "numero": calcul.state["numero"]}
-    actions = {"/api/ouvrir": open_book, "/api/nouveau": new_book, "/api/accueil": home, **actions_import, "/api/apercu": lambda q: lance(apercu, (lambda p, i=int(q.get("section", 0)): _book_at(p, i)) if q.get("livre") else (lambda p, i=int(q.get("section", 0)): _chapter(p, i)),
+    actions = {"/api/ouvrir": open_book, "/api/nouveau": new_book, "/api/accueil": home, **actions_import, "/api/apercu": lambda q: lance(apercu, (lambda p, g, i=int(q.get("section", 0)): _book_at(p, i, g)) if q.get("livre") else (lambda p, g, i=int(q.get("section", 0)): _chapter(p, i, g)),
                                               livre=bool(q.get("livre"))),
                "/api/reglage": lambda q: regle(lambda: reglages.set_setting(pub, str(q["cle"]), q["valeur"])),
                "/api/charte": lambda q: regle(lambda: reglages.set_champ(pub, str(q["chemin"]), q.get("valeur"))),
@@ -748,8 +786,10 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                "/api/modifier": lambda q: edit_block(pub, str(q["bloc"]), str(q["ancien"]), str(q["nouveau"]), q.get("notes")),
                "/api/note": lambda q: edit_note(pub, str(q["label"]), str(q["texte"])),
                "/api/supprimer-note": lambda q: delete_note(pub, str(q["label"])),
-               "/api/style": lambda q: edit_block(pub, str(q["bloc"]), str(q["ancien"]), restyle(str(q["ancien"]), str(q["style"]))),
+               "/api/style": lambda q: edit_block(pub, str(q["bloc"]), str(q["ancien"]), restyle(str(q["ancien"]), str(q["style"])),
+                                                   quoi={"texte": "Mis en texte courant", "citation": "Mis en citation"}.get(str(q["style"]), "Changé en titre")),
                "/api/annuler-modification": lambda q: undo_edit(pub, q.get("rang")),
+               "/api/retablir-modification": lambda q: redo_edit(pub),
                "/api/decider": lambda q: decide(pub, q["id"], q["choix"], str(q.get("valeur", ""))),
                "/api/defaire": lambda q: revision.save(pub, {"titres_valides": False}) if q["id"] == LOT else undo(pub, q["id"]),
                "/api/titres": lambda q: revision.save(pub, {"titres_valides": True}),

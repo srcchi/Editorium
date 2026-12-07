@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from editorium import revision
-from editorium.interface import LOT, book, decide, delete_block, delete_note, edit_block, edit_note, merge_block, next_note, serve, undo, undo_edit
+from editorium.interface import LOT, book, decide, delete_block, delete_note, edit_block, edit_note, merge_block, next_note, serve, redo_edit, undo, undo_edit
 
 LONG = "Un long paragraphe qui suit et fait bien plus de cent vingt caractères, pour ressembler à du texte courant de livre. " * 2
 MD = ("# Première partie\n\n## Un\n\nTexte avec note[^1].\n\n### C'est pourquoi nous\n\n" + LONG + "\n\n## Deux\n\n"
@@ -156,6 +156,14 @@ def test_edit_block_changes_only_that_paragraph_and_is_undone(tmp_path):
     assert _text(pub) == MD and book(pub)["modifications"] == 0
     with pytest.raises(ValueError, match="Aucune modification"):
         undo_edit(pub)
+    redo_edit(pub)  # Ctrl+Y : dans l'ordre inverse des annulations
+    assert "corrigé" in _text(pub) and "Fin." in _text(pub) and book(pub)["retablir"][0]["detail"] == "« Fin. » → « Fin ! »"
+    redo_edit(pub)
+    assert "Fin !" in _text(pub) and book(pub)["modifications"] == 2 and not book(pub)["retablir"]
+    undo_edit(pub)
+    edit_block(pub, fin, "Fin.", "Fin ?")  # une nouvelle modification vide « rétablir »
+    with pytest.raises(ValueError, match="Rien à rétablir"):
+        redo_edit(pub)
 
 
 def test_edit_block_refuses_a_changed_or_empty_paragraph(tmp_path):
@@ -222,10 +230,10 @@ def test_merge_and_delete_paragraphs_and_undo(tmp_path):
     assert _text(pub) == start
     for bid, old in ((_bloc(pub, "Texte avec note[^1]."), "Texte avec note[^1]."), (_bloc(pub, "## Deux"), "## Deux")):  # le suivant n'est pas du texte courant, ou le paragraphe n'en est pas
         if old.startswith("#"):
-            with pytest.raises(ValueError, match="réuni"):
+            with pytest.raises(ValueError, match="joint"):
                 merge_block(pub, bid, old)
-    with pytest.raises(ValueError, match="réuni"):
-        merge_block(pub, _bloc(pub, "Et la suite."), "Et la suite.")  # dernier paragraphe : rien à réunir (la note suit)
+    with pytest.raises(ValueError, match="joint"):
+        merge_block(pub, _bloc(pub, "Et la suite."), "Et la suite.")  # dernier paragraphe : rien à joindre (la note suit)
     assert _text(pub) == start
 
 
@@ -379,7 +387,7 @@ def test_an_older_modification_can_be_undone_alone(tmp_path):
     ids = lambda: {b["md"]: b["id"] for s in book(pub)["sections"] for b in s["blocs"]}
     edit_block(pub, ids()[old], old, "Texte *corrigé* avec note[^1].")
     edit_block(pub, ids()["Fin."], "Fin.", "Fin !")
-    assert [h["apres"] for h in history(pub)][0].endswith("Fin !") and len(history(pub)) == 2
+    assert [(h["quoi"], h["detail"]) for h in history(pub)][0] == ("Paragraphe modifié", "« Fin. » → « Fin ! »") and len(history(pub)) == 2
     undo_edit(pub, history(pub)[1]["rang"])  # la plus ancienne, sans toucher à la dernière
     assert _text(pub) == MD.replace("Fin.", "Fin !") and book(pub)["modifications"] == 1
     undo_edit(pub)
@@ -405,9 +413,33 @@ def test_lualatex_has_a_time_limit(monkeypatch, tmp_path):
     import subprocess
     from editorium import build
     monkeypatch.setattr(build.shutil, "which", lambda n: "lualatex")
-    monkeypatch.setattr(build.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(subprocess.TimeoutExpired("lualatex", k["timeout"])))
+    class Bloque:  # LuaLaTeX qui ne finit jamais
+        stdout, killed = iter([]), False
+        def __init__(self, *a, **k): pass
+        def wait(self, timeout): raise subprocess.TimeoutExpired("lualatex", timeout)
+        def kill(self): Bloque.killed = True
+    monkeypatch.setattr(build.subprocess, "Popen", Bloque)
     with pytest.raises(SystemExit, match="30 minutes"):
         build._compile(tmp_path, tmp_path / "interieur.tex")
+    assert Bloque.killed
+
+
+def test_lualatex_pages_are_counted_for_the_progress_bar(monkeypatch, tmp_path):
+    from editorium import build
+    class Fini:
+        stdout = iter(["Package: fontspec [2026/01/02 v2.9]\n", "(./interieur.aux) [1{c:/map/pdftex.map}] [2] [3<./img.png>]\n",
+                       "Overfull \\hbox in paragraph []\\TU/Libertinus [4]\n"])
+        def __init__(self, *a, **k): pass
+        def wait(self, timeout): return 0
+    monkeypatch.setattr(build.shutil, "which", lambda n: "lualatex")
+    monkeypatch.setattr(build.subprocess, "Popen", Fini)
+    seen = []
+    build._compile(tmp_path, tmp_path / "interieur.tex", seen.append)
+    assert seen == [3, 4]  # une date de paquet ou « [] » ne comptent pas
+    bar, got = build._Bar(None, 10, 2), []
+    bar.report = got.append
+    bar.page(5), bar.end_pass(10), bar.page(10), bar.end_pass(10), bar.page(5)  # une 3e passe imprévue
+    assert got == [0.25, 0.99, 2.5 / 3]
 
 
 def test_a_book_cannot_be_closed_while_its_job_runs(server):

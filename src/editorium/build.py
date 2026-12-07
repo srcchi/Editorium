@@ -1,6 +1,8 @@
 """Chaîne : dossier de publication -> LaTeX -> PDF -> dimensions de couverture."""
+import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 import yaml
@@ -177,24 +179,69 @@ def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
     return tex
 
 
-def _compile(out: Path, tex: Path) -> None:
+_SHIPOUT = re.compile(r"\[-?\d+(?=[\]{<\s]|$)")  # « [12] » : LuaLaTeX vient de sortir une page (pas « [2026/… » d'une date de paquet)
+
+
+def _compile(out: Path, tex: Path, on_page=None) -> None:
+    """Lance LuaLaTeX ; `on_page(n)` est appelé à chaque page sortie (n pages depuis le début de cette passe)."""
     lualatex = shutil.which("lualatex")
     if not lualatex:
         raise SystemExit("lualatex introuvable dans le PATH (voir docs/SETUP.md).")
+    p = subprocess.Popen([lualatex, "-interaction=nonstopmode", "-halt-on-error", tex.name], cwd=out, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    log = []
+
+    def read():  # lu à part : wait() garde ainsi sa limite de temps
+        n = 0
+        for line in p.stdout:
+            log.append(line)
+            if on_page and (k := len(_SHIPOUT.findall(line))):
+                n += k
+                on_page(n)
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
     try:
-        r = subprocess.run([lualatex, "-interaction=nonstopmode", "-halt-on-error", tex.name], cwd=out, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=1800)  # sans limite, un blocage figerait aussi les travaux de l'interface
+        code = p.wait(timeout=1800)  # sans limite, un blocage figerait aussi les travaux de l'interface
     except subprocess.TimeoutExpired:
+        p.kill()
         raise SystemExit(f"LuaLaTeX n'a pas fini en 30 minutes : arrêté, voir {out / 'interieur.log'}") from None
-    if r.returncode:
-        raise SystemExit(f"Échec LuaLaTeX, voir {out / 'interieur.log'}\n{r.stdout[-800:]}")
+    reader.join()
+    if code:
+        raise SystemExit(f"Échec LuaLaTeX, voir {out / 'interieur.log'}\n{''.join(log)[-800:]}")
 
 
-def _compile_book(out: Path, tex: Path, cfg: dict) -> None:
+class _Bar:
+    """Avancement d'une composition, pour une barre : pages sorties / pages attendues, sur le nombre de passes prévu.
+    `report(fraction)` reçoit une valeur entre 0 et 0,99 (la fin est dite par le retour de build)."""
+
+    def __init__(self, report, pages: int, passes: int):
+        self.report, self.pages, self.passes, self.done = report, max(pages, 1), passes, 0
+
+    def page(self, n: int) -> None:
+        if self.report:  # une passe de plus que prévu : le total grandit (l'interface ne fait jamais reculer la barre)
+            self.report(min(0.99, (self.done + min(n, self.pages) / self.pages) / max(self.passes, self.done + 1)))
+
+    def end_pass(self, pages: int) -> None:
+        self.done, self.pages = self.done + 1, max(pages, 1)
+
+
+def _guess_pages(text: str) -> int:
+    """Pages attendues, SEULEMENT pour la barre d'avancement d'une première composition (le vrai nombre est lu dans le PDF)."""
+    return max(1, len(text) // (LINE_CHARS * 30))  # shortcut: ~30 lignes de 70 signes par page A5 ; la barre se recale dès la 2e passe
+
+
+def _pdf_pages(pdf: Path) -> int:
+    import pymupdf
+    with pymupdf.open(pdf) as doc:
+        return len(doc)
+
+
+def _compile_book(out: Path, tex: Path, cfg: dict, bar: _Bar | None = None) -> None:
     """Compile ; avec une table des matières, une 2e passe lui fait lire les numéros de page de la 1re."""
-    _compile(out, tex)
-    if cfg["toc"]["position"] != "none":
-        _compile(out, tex)
+    for _ in range(2 if cfg["toc"]["position"] != "none" else 1):
+        _compile(out, tex, bar and bar.page)
+        if bar:
+            bar.end_pass(_pdf_pages(out / "interieur.pdf"))
 
 
 def _body(cfg: dict, texts: list[str]) -> str:
@@ -203,7 +250,7 @@ def _body(cfg: dict, texts: list[str]) -> str:
                                q["guillemets"] == "auto", answers(cfg["rubrics"])) for t in texts)
 
 
-def preview(pub, md: str) -> tuple[Path, int]:
+def preview(pub, md: str, progress=None) -> tuple[Path, int]:
     """PDF provisoire d'un extrait (un chapitre) dans output/apercu/ : même charte que le livre, mais marge intérieure estimée sans
     connaître la tranche, pas de pages blanches d'imprimeur, numéros de page et de note comptés depuis l'extrait. Renvoie (pdf, pages)."""
     import pymupdf
@@ -217,12 +264,13 @@ def preview(pub, md: str) -> tuple[Path, int]:
     out.mkdir(parents=True, exist_ok=True)
     tex = out / "interieur.tex"
     tex.write_text(render_tex({**cfg, "toc": {**cfg["toc"], "position": "none"}}, _body(cfg, [md])), encoding="utf-8")
-    _compile(out, tex)
+    _compile(out, tex, _Bar(progress, _guess_pages(md), 1).page)
     with pymupdf.open(out / "interieur.pdf") as doc:
         return out / "interieur.pdf", len(doc)
 
 
-def build(pub, style: str | None = None, profile: str | None = None) -> Path:
+def build(pub, style: str | None = None, profile: str | None = None, progress=None) -> Path:
+    """Compose le livre. `progress(fraction)` (facultatif) suit l'avancement, pour une barre."""
     import pymupdf  # nombre de pages et format lus dans le PDF réellement compilé
 
     pub = Path(pub).resolve()
@@ -237,16 +285,19 @@ def build(pub, style: str | None = None, profile: str | None = None) -> Path:
     auto = m["inner"] == "auto"  # marge intérieure = extérieure + supplément de reliure selon l'épaisseur du livre
     if auto:
         m["inner"] = inner_margin_mm(0, m["outer"], cfg["printing"], papers)
+    # repère : le PDF précédent s'il existe ; passes prévues : table des matières (x2) et marge recalculée une fois (x2)
+    bar = _Bar(progress, _pdf_pages(pdf) if pdf.is_file() else _guess_pages("".join(sources)),
+               (2 if cfg["toc"]["position"] != "none" else 1) * (2 if auto else 1)) if progress else None
     converged = True
     for _ in range(4):  # le nombre de pages dépend des marges : on recompose jusqu'à stabilité
         tex.write_text(render_tex(cfg, body), encoding="utf-8")
-        _compile_book(out, tex, cfg)
+        _compile_book(out, tex, cfg, bar)
         with pymupdf.open(pdf) as doc:
             pages = len(doc)
         missing = -pages % cfg["printing"]["page_multiple"]
         if missing:  # contrainte de l'imprimeur : pages blanches en fin (les pages précédentes ne bougent pas)
             tex.write_text(render_tex(cfg, body, missing), encoding="utf-8")
-            _compile_book(out, tex, cfg)
+            _compile_book(out, tex, cfg, bar)
             with pymupdf.open(pdf) as doc:
                 pages = len(doc)
         if not auto:

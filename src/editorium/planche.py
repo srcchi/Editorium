@@ -132,9 +132,10 @@ def epreuve(results: list[dict], out: Path, only: list[str] | None = None) -> Pa
     return path
 
 
-def planche(pub, styles: list[str] | None = None, out_dir=None, with_epreuve: bool = False, types: list[str] | None = None) -> tuple[Path, list[dict]]:
+def planche(pub, styles: list[str] | None = None, out_dir=None, with_epreuve: bool = False, types: list[str] | None = None,
+            progress=None) -> tuple[Path, list[dict]]:
     """Compile `pub` avec chaque charte et écrit `planche.pdf` (+ un PDF par charte) dans `out_dir`
-    (par défaut `<pub>/output/planche`). Une charte qui ne compile pas est signalée, les autres continuent."""
+    (par défaut `<pub>/output/planche`). Une charte qui ne compile pas est signalée, les autres continuent. `progress` : voir build."""
     pub = Path(pub).resolve()
     styles = styles or available_styles()
     inconnus = [s for s in styles if s not in available_styles()]
@@ -146,12 +147,12 @@ def planche(pub, styles: list[str] | None = None, out_dir=None, with_epreuve: bo
     out.mkdir(parents=True)
     md = "\n".join(p.read_text(encoding="utf-8") for p in sorted((pub / "source").glob("*.md")))
     results = []
-    for style in styles:
+    for i, style in enumerate(styles):
         copy = work / style
         shutil.copytree(pub, copy, ignore=shutil.ignore_patterns("output", "reference", "*.odt", "*.docx", "*.rtf", "*.pdf"))
         res = {"style": style, "ok": False, "pages": 0, "issues": "-", "picks": [], "pdf": None, "width": 1, "height": 1}
         try:
-            pdf = build(copy, style)
+            pdf = build(copy, style, progress=progress and (lambda f, i=i: progress((i + f) / len(styles))))
             shutil.copy(pdf, out / f"{style}.pdf")
             issues = yaml.safe_load((copy / "output" / "controle.yaml").read_text(encoding="utf-8")) or []
             with pymupdf.open(out / f"{style}.pdf") as doc:
