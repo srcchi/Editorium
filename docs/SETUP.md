@@ -3,7 +3,7 @@
 Prérequis : Git, Python >= 3.10 (Windows, Linux ou macOS), TeX Live (LuaLaTeX + Libertinus) installé hors Python.
 
 ```
-git clone <adresse du dépôt Editorium>
+git clone https://github.com/srcchi/Editorium.git
 cd Editorium
 # Option conda (Miniconda / Anaconda) :
 conda create -n editorium python=3.12 -c conda-forge

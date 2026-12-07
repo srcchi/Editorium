@@ -1,7 +1,18 @@
 # Editorium
 Assistant à l'auto-édition : à partir d'un texte Markdown et d'une configuration YAML, produit un PDF intérieur A5 (LuaLaTeX) prêt pour l'imprimeur, calcule les dimensions de la couverture et fournit un gabarit de couverture (SVG/PDF).
 
-**Statut : V1.0 terminée, V2.0 (relecture de la structure) en cours.** Mode d'emploi : `docs/UTILISATION.md`. Reprise de travail : `CLAUDE.md`. Cadrage, feuille de route, décisions : `docs/`.
+**Statut : version 0.1.** Moteur complet (Markdown + YAML → PDF A5), relecture de la structure avant génération, et interface dans le navigateur (elle tourne sur votre ordinateur, rien n'est envoyé sur Internet). Mode d'emploi : `docs/UTILISATION.md`. Cadrage, feuille de route, décisions : `docs/`. Dans `docs/`, « V1 », « V2 », « V3 » désignent les étapes de la feuille de route (moteur, relecture, interface), pas des numéros de version du logiciel.
+
+## Installer
+- **Windows, sans rien connaître à Python** : télécharger l'installateur `Editorium-Setup-<version>.exe` (ou le dossier portable `.zip`) dans les « Releases » du dépôt. Python et LuaLaTeX sont inclus. L'installateur n'est pas signé : Windows peut afficher un avertissement (« Informations complémentaires », puis « Exécuter quand même »).
+- **Sinon** : Python >= 3.10 et TeX Live (LuaLaTeX), voir `docs/SETUP.md`.
+
+## Lancer l'interface
+```
+python main.py interface            # liste de vos livres (dossier Documents/Editorium)
+python main.py interface MonLivre/  # ouvre ce livre (dossier vide ou inexistant : nouveau livre)
+```
+Sous Windows, `Editorium.bat` fait la même chose d'un double-clic.
 
 ## Prérequis
 Python >= 3.10, LuaLaTeX (TeX Live) installé séparément. Voir `docs/SETUP.md`.
