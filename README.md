@@ -1,7 +1,7 @@
 # Editorium
 Assistant à l'auto-édition : à partir d'un texte Markdown et d'une configuration YAML, produit un PDF intérieur A5 (LuaLaTeX) prêt pour l'imprimeur, calcule les dimensions de la couverture et fournit un gabarit de couverture (SVG/PDF).
 
-**Statut : version 0.1.** Moteur complet (Markdown + YAML → PDF A5), relecture de la structure avant génération, et interface dans le navigateur (elle tourne sur votre ordinateur, rien n'est envoyé sur Internet). Mode d'emploi : `docs/UTILISATION.md`. Cadrage, feuille de route, décisions : `docs/`. Dans `docs/`, « V1 », « V2 », « V3 » désignent les étapes de la feuille de route (moteur, relecture, interface), pas des numéros de version du logiciel.
+**Statut : version 0.1.** Moteur complet (Markdown + YAML → PDF A5), relecture de la structure avant génération, et interface dans le navigateur (elle tourne sur votre ordinateur, rien n'est envoyé sur Internet). Mode d'emploi : `docs/UTILISATION.md`. Cadrage, feuille de route, décisions : `docs/`. Dans `docs/`, « V1 », « V2 », « V3 » sont des phases de travail (V1 moteur, V2 relecture, V3 interface), pas des numéros de version : la version du logiciel est 0.1.0.
 
 ## Installer
 - **Windows, sans rien connaître à Python** : télécharger l'installateur `Editorium-Setup-<version>.exe` (ou le dossier portable `.zip`) dans les « Releases » du dépôt. Python et LuaLaTeX sont inclus. L'installateur n'est pas signé : Windows peut afficher un avertissement (« Informations complémentaires », puis « Exécuter quand même »).
