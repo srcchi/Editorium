@@ -1,3 +1,4 @@
+import re
 import shutil
 from pathlib import Path
 
@@ -59,9 +60,35 @@ def test_footnote_in_a_title_stays_out_of_the_table_of_contents():
 
 def test_table():
     t = md_to_tex("| Un | Deux[^1] |\n| --- | --- |\n| a<br>b | 5 % |\n\n[^1]: N.\n")
-    assert t.count("p{\\dimexpr") == 2 and "\\textbf{Un} & \\textbf{Deux\\footnote{N.}}\\tabularnewline" in t
+    assert t.count("}p{\\dimexpr") == 4 and "{\\textbf{Un}} & \\multicolumn{1}{>{\\centering" in t   # en-tête centré
+    assert "{\\textbf{Deux\\footnote{N.}}}\\tabularnewline" in t
     assert "a\\newline b & 5 \\%\\tabularnewline" in t and "\\endhead" not in t  # en-tête avec note : pas répété à chaque page
     assert "\\endhead" in md_to_tex("| Un | Deux |\n| --- | --- |\n| a | b |\n")
+
+
+def test_table_merged_cells_and_header_rows():
+    t = md_to_tex("<!-- tableau: 2 lignes d'en-tête -->\n| Année | Lettres | < |\n| --- | --- | --- |\n| | reçues | expédiées |\n"
+                  "| 1870 | 6 135 | 6 292 |\n")
+    assert "{\\textbf{Année}} & \\multicolumn{2}{>{\\centering\\arraybackslash}p{" in t and "@{}}{\\textbf{Lettres}}\\tabularnewline" in t
+    assert "{\\textbf{Reçues}} & \\multicolumn" in t and "@{}}{\\textbf{Expédiées}}\\tabularnewline\n\\hline\\endhead\n1870 & " in t
+    # sans indication juste avant le tableau : une seule ligne d'en-tête
+    assert "\\endhead\n & reçues" in md_to_tex("<!-- tableau: 2 lignes d'en-tête -->\n\nTexte.\n\n| A | B |\n| --- | --- |\n| | reçues |\n")
+    assert "\\endhead" not in md_to_tex("<!-- tableau: 0 lignes d'en-tête -->\n| a | b |\n| --- | --- |\n| c | d |\n")
+
+
+def test_table_layout_header_and_title():
+    """Réglages `tables:` : largeur naturelle ou pleine, chiffres à droite, en-tête harmonisé (sauf « en-tête d'origine »), titre du tableau."""
+    md = "<!-- titre du tableau -->\nDépôts\n\n| *année* | km | Banque |\n| --- | --- | --- |\n| 1907-1908 | 1 247 | Deutsche Bank |\n"
+    t = md_to_tex(md)
+    widths = [float(w.split("\\linewidth")[0]) for w in re.findall(r"\\begin\{longtable\}.*", t)[0].split("dimexpr")[1:]]
+    assert sum(widths) < 0.6 and t.count("\\raggedleft") == 2   # tableau étroit : centré à sa largeur ; deux colonnes de chiffres
+    assert "{\\textbf{Année}}" in t and "{\\textbf{km}}" in t and "emph" not in t        # unité laissée en minuscule
+    assert "@{}}{\\bfseries Dépôts}\\tabularnewline\n\\hline\n" in t   # titre : 1re ligne du tableau, au-dessus du filet
+    assert "{\\noindent\\centering\\tablestyle\\bfseries Seul\\par}" in md_to_tex("<!-- titre du tableau -->\nSeul\n\nTexte.\n")  # sans tableau
+    full = md_to_tex(md.replace("<!-- titre du tableau -->\n", "<!-- tableau: en-tête d'origine -->\n").replace("Dépôts\n\n", ""),
+                     tables={"width": "full", "numbers_right": False})
+    widths = [float(w.split("\\linewidth")[0]) for w in re.findall(r"\\begin\{longtable\}.*", full)[0].split("dimexpr")[1:]]
+    assert abs(sum(widths) - 1) < 0.01 and "\\raggedleft" not in full and "\\emph{année}" in full
 
 
 def test_lists_types_nesting_and_start():

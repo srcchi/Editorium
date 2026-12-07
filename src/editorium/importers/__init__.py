@@ -32,11 +32,11 @@ def _from_paras(paras, path: Path):
     return md, stats, warn
 
 
-def _odt(path: Path):
+def _odt(path: Path, images=None):
     has_titles = bool(re.search(r"<text:h\b[^>]*outline-level", zipfile.ZipFile(path).read("content.xml").decode("utf8")))
     notes, warn = [], []
     if has_titles:
-        paras = list(odt.paragraphs(path, notes, native=True))
+        paras = list(odt.paragraphs(path, notes, native=True, images=images))
         md, stats = odt.convert_native(paras)
         if lead := list(itertools.takewhile(lambda p: not p.startswith("\x01"), paras)):
             warn = [f"page de titre non importée ({len(lead)} lignes avant le premier titre) : " + " / ".join(p[:60] for p in lead[:8])]
@@ -48,8 +48,8 @@ def _odt(path: Path):
     return md, stats, warn
 
 
-def _rtf(path: Path):
-    paras, notes = rtf.parse(path.read_text(encoding="latin-1"))
+def _rtf(path: Path, images=None):
+    paras, notes = rtf.parse(path.read_text(encoding="latin-1"), images)
     if not any(p.startswith("\x01") for p in paras):
         return "\n\n".join(odt.md_escape(p) for p in paras) + "\n", {}, ["aucun style de titre dans le RTF : aucun titre détecté", TIP]
     md, stats = odt.convert_native(paras)
@@ -74,36 +74,41 @@ def _txt(path: Path):
     return _from_paras(paras, path)
 
 
-def _epub(path: Path):
-    paras, native = epub.parse(path)
+def _epub(path: Path, images=None):
+    paras, native = epub.parse(path, images)
     if native:
         md, stats = odt.convert_native(paras)
-        return md, stats, ["EPUB : italiques, notes de bas de page et images perdus"]
+        return md, stats, ["EPUB : italiques et notes de bas de page perdus"]
     md, stats, warn = _from_paras(paras, path)
-    return md, stats, warn + ["EPUB : italiques, notes de bas de page et images perdus"]
+    return md, stats, warn + ["EPUB : italiques et notes de bas de page perdus"]
 
 
-def _pdf(path: Path):
-    paras, warn = pdf.parse(path)
+def _pdf(path: Path, images=None):
+    paras, notes, warn = pdf.parse(path, images)
     if any(p.startswith("") for p in paras):
         md, stats = odt.convert_native(paras)
-        return md, stats, warn + ["PDF : titres déduits de la taille des caractères, à relire avec `revision`"]
-    md, stats, more = _from_paras(paras, path)
-    return md, stats, warn + more
+    else:
+        md, stats, more = _from_paras(paras, path)
+        warn = warn + more
+    if notes:
+        md += "\n" + "\n".join(f"[^{i}]: {odt.md_escape(t)}" for i, t in enumerate(notes, 1)) + "\n"
+        stats["notes"] = len(notes)
+    return md, stats, warn
 
 
-def _docx(path: Path):
-    md, stats, guesses = docx.convert(path)
+def _docx(path: Path, images=None):
+    md, stats, guesses = docx.convert(path, images=images)
     return md, stats, [f"titres devinés (centré + gras, sans style) : {', '.join(guesses)}"] + [TIP] if guesses else []
 
 
-def convert(path) -> tuple[str, dict, list[str]]:
-    """Markdown, statistiques, avertissements d'un fichier .odt / .docx / .rtf."""
+def convert(path, images=None) -> tuple[str, dict, list[str]]:
+    """Markdown, statistiques, avertissements d'un fichier .odt / .docx / .rtf / .txt / .epub / .pdf. Si `images` (dictionnaire)
+    est fourni, les images d'origine des formules et images perdues y sont ajoutées ({"originaux/<nom>": octets} ; tous les formats sauf .txt)."""
     path = Path(path)
     fn = {".odt": _odt, ".docx": _docx, ".rtf": _rtf, ".txt": _txt, ".epub": _epub, ".pdf": _pdf}.get(path.suffix.lower())
     if fn is None:
         raise SystemExit(f"Format non pris en charge : {path.suffix!r} (pris en charge : {', '.join(FORMATS)})")
-    return fn(path)
+    return fn(path) if fn is _txt else fn(path, images)
 
 
 def import_text(pub, force: bool = False) -> tuple[Path, Path, dict, list[str]]:
@@ -117,9 +122,18 @@ def import_text(pub, force: bool = False) -> tuple[Path, Path, dict, list[str]]:
         raise SystemExit(f"{len(files)} fichiers à importer dans {src} ; en garder un seul par publication.")
     if (existing := sorted(src.glob("*.md"))) and not force:
         raise SystemExit(f"{existing[0].name} existe déjà dans {src} : --force pour le remplacer (il serait écrasé si même nom, sinon le livre serait doublé).")
-    md, stats, warn = convert(files[0])
+    images = {}
+    md, stats, warn = convert(files[0], images)
     for old in existing:
         old.unlink()
+    for old in (src / "originaux").glob("*") if (src / "originaux").is_dir() else []:  # images de l'import précédent
+        old.unlink()
+    cited = set(odt.MISSING_RE.findall(md))  # une image de la page de titre (non importée) n'a plus de repère
+    for name, data in images.items():  # images d'origine des formules perdues, montrées par l'interface
+        if name not in cited:
+            continue
+        (src / name).parent.mkdir(exist_ok=True)
+        (src / name).write_bytes(data)
     out = src / (files[0].stem + ".md")
     out.write_text(md, encoding="utf-8")
     return files[0], out, stats, warn
@@ -134,16 +148,36 @@ def import_source(pub, force: bool = False) -> list[str]:
 def summary(stats: dict, warn: list[str]) -> list[str]:
     """Le résultat d'un import en phrases courtes pour l'interface : ce qui a été trouvé, puis ce qu'il faut savoir."""
     titles = sum(v for k, v in stats.items() if re.fullmatch(r"h\d", k))
-    found = [f"{n} {word}{'s' if n > 1 and not word.endswith('x') else ''}" for n, word in ((titles, "titre"), (stats.get("citations", 0), "citation"),
-             (stats.get("notes", 0), "note"), (stats.get("tableaux", 0), "tableau")) if n]
-    out = ["Texte importé : " + (", ".join(found) if found else "aucun titre ni citation trouvé") + "."]
+    found = [f"{n} {word if n == 1 else plural}" for n, word, plural in ((titles, "titre", "titres"), (stats.get("citations", 0), "citation", "citations"),
+             (stats.get("notes", 0), "note de bas de page", "notes de bas de page"), (stats.get("tableaux", 0), "tableau", "tableaux")) if n]
+    found = ", ".join(found[:-1]) + " et " + found[-1] if len(found) > 1 else "".join(found)
+    out = [f"Votre texte est importé. Trouvé : {found}." if found else "Votre texte est importé, sans titre ni citation reconnus."]
+    num = lambda w, k=0: re.findall(r"\d+", w)[k]
+    titres = "à vérifier à l'étape « Titres »"
+    # chaque avertissement de l'import (écrit pour la ligne de commande) en clair, avec l'étape de relecture où il se règle
     for w in warn:
-        if w.startswith("page de titre non importée"):
-            out.append("Page de titre (« " + w.split(" : ", 1)[-1] + " ») non importée : elle se refait dans ⚙ Réglages > Pages de début.")
+        if w.startswith("page de titre et table des matières"):
+            out.append("La page de titre et la table des matières du PDF n'ont pas été reprises : Editorium refait la table des matières, "
+                       "et la page de titre s'ajoute dans ⚙ Réglages > Pages de début.")
+        elif w.startswith("page de titre"):
+            out.append("La page de titre du fichier n'a pas été reprise : Editorium compose la sienne dans ⚙ Réglages > Pages de début.")
         elif w == TIP:
-            out.append("Conseil : des styles de titre (Titre 1, Titre 2…) et « Citation » dans le fichier améliorent la détection.")
+            out.append("Conseil : dans le fichier d'origine, des styles de titre (« Titre 1 », « Titre 2 »…) et le style « Citation » améliorent la détection.")
         elif w.startswith(("aucun titre natif", "titres devinés")):
-            out.append("Pas de styles de titre dans le fichier : titres devinés, à vérifier à l'étape « Titres ».")
+            out.append(f"Le fichier n'a pas de styles de titre : les titres ont été devinés, {titres}.")
+        elif re.match(r"\d+ titres confirmés", w):
+            out.append(f"{num(w)} titres retrouvés grâce à la table des matières du fichier, {num(w, 2)} autres devinés : {titres}.")
+        elif w.startswith("titres : "):
+            out.append(f"{num(w)} titres sur {num(w, 1)} retrouvés grâce à la table des matières du PDF, {num(w, 2)} autres devinés : {titres}.")
+        elif re.match(r"\d+ (lignes de la table|entrées de la table des matières) introuvables", w):
+            out.append(f"{num(w)} titres de la table des matières ne sont pas dans le texte : {titres}.")
+        elif w.startswith("PDF sans table des matières"):
+            out.append(f"Le PDF n'a pas de table des matières : les titres ont été devinés d'après la taille des caractères, {titres}.")
+        elif re.match(r"\d+ notes de bas de page sans appel", w):
+            out.append(f"{num(w)} notes de bas de page n'ont pas été reprises : leur appel est introuvable dans le texte.")
+        elif re.match(r"\d+ formules", w):
+            out.append(f"{num(w)} formules n'ont pas pu être lues : elles sont à réécrire à l'étape « Tableaux et formules »"
+                       + (", avec leur image d'origine sous les yeux." if "image d'origine" in w else "."))
         else:
             out.append(w[0].upper() + w[1:] + ("" if w.endswith(".") else "."))
     return out

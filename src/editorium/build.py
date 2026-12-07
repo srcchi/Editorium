@@ -13,7 +13,7 @@ from .cover import cover_dimensions, inner_margin_mm
 from .cover_svg import template_svg
 from .mdtex import LINE_CHARS, citations, escape, md_to_tex
 from .rubriques import answers
-from .validator import validate
+from .validator import short_pages, validate
 
 ROOT = Path(__file__).resolve().parents[2]  # shortcut: suppose une install editable (styles/ et templates/ à la racine)
 
@@ -153,11 +153,11 @@ def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
     toc_tex = ("" if toc["position"] == "none" else
                (f"\\renewcommand\\contentsname{{{escape(toc['title'])}}}" if toc["title"] else "") + "\\tableofcontents\n")
     ch = "1em" if part else "0em"  # chapitres en retrait sous les parties
-    vals = {**part_vals, "TOC": toc_tex, "TOC_DEPTH": {"chapter": 0, "section": 1, "subsection": 2}[toc["depth"]],
+    vals = {**part_vals, "TOC": toc_tex if toc["position"] == "end" else "", "TOC_START": toc_tex if toc["position"] == "start" else "", "TOC_DEPTH": {"chapter": 0, "section": 1, "subsection": 2}[toc["depth"]],
             "TOC_CH_INDENT": ch, "TOC_SEC_INDENT": "2.5em" if part else "1.5em", "TOC_SUB_INDENT": "4.5em" if part else "3.5em", "HEADINGS": heads, "PARINDENT": "" if ind is None else f"\\setlength{{\\parindent}}{{{ind}mm}}",
             "SECNUMDEPTH": _NUMBERING[cfg["numbering"]] - (cfg["numbering"] == "none" and part), "CHAPTER_START": _CHAPTER_START[cfg["chapter_start"]],
             "END_PAGES": ("\\cleardoublepage" if cfg["even_pages"] else "\\clearpage") + _BLANK_PAGE * extra_blank,
-            "SANSFONT": f["sans"],
+            "SANSFONT": f["sans"], "PAGE_BOTTOM": r"\raggedbottom" if cfg["ragged_bottom"] else r"\flushbottom",
             "H1": round(s * specs["chapter"]["scale"], 2), "H1L": round(s * specs["chapter"]["scale"] * 1.2, 2),
             "PART": round(s * specs["part"]["scale"], 2), "PARTL": round(s * specs["part"]["scale"] * 1.2, 2),
             "PART_SHIFT": m["bottom"] - m["top"], "CHAPTER_DROP": round(s * h["chapter_drop"], 1), "CHAPTER_AFTER": round(s * h["chapter_after"], 1),"FONT": f["main"], "LANGUAGE": cfg["language"], "WIDTH": p["width_mm"], "HEIGHT": p["height_mm"],
@@ -247,7 +247,7 @@ def _compile_book(out: Path, tex: Path, cfg: dict, bar: _Bar | None = None) -> N
 def _body(cfg: dict, texts: list[str]) -> str:
     q = cfg["quotes"]
     return "\n".join(md_to_tex(citations(t, q["block_lines"] * LINE_CHARS, q["inline_italic"]), cfg["top_level"],
-                               q["guillemets"] == "auto", answers(cfg["rubrics"])) for t in texts)
+                               q["guillemets"] == "auto", answers(cfg["rubrics"]), cfg["tables"]) for t in texts)
 
 
 def preview(pub, md: str, progress=None) -> tuple[Path, int]:
@@ -311,6 +311,8 @@ def build(pub, style: str | None = None, profile: str | None = None, progress=No
         pages, rect = len(doc), doc[0].rect
         issues = validate(doc, (out / "interieur.log").read_text(encoding="utf-8", errors="replace"),
                           "\n".join(sources), cfg)
+        short = short_pages(doc, cfg) if cfg["ragged_bottom"] else []  # questions de la relecture (revision._short_pages)
+    (out / "pages_courtes.yaml").write_text(yaml.safe_dump(short, allow_unicode=True, sort_keys=False), encoding="utf-8")
     page = cfg["page"]
     cover = cover_dimensions(pages, page["width_mm"], page["height_mm"], cfg["printing"], papers)
     if auto:

@@ -18,7 +18,8 @@ from .rubriques import key as title_key, pending as pending_rubrics
 STAGES = {"oeuvre": "Œuvre", "table_des_matieres": "Table des matières",
           "structure": "Structure (parties, chapitres, sections, rubriques)", "phrases": "Phrases isolées (titres possibles)",
           "listes": "Puces et numérotations",
-          "tableaux": "Tableaux, images et équations", "impression": "Impression (papier)"}
+          "tableaux": "Tableaux, images et équations", "impression": "Impression (papier)",
+          "pages": "Pages courtes (dernier PDF généré ; ne bloquent pas la génération)"}
 LONG_TITLE = 100  # au-delà : « titre » probablement un paragraphe
 _OPENERS = {"c'est", "mais", "on", "voilà", "donc", "car", "or", "ainsi", "alors", "il", "elle", "nous", "je", "enfin"}  # débuts de phrase de corps
 _CUT = {"nous", "les", "la", "le", "l'", "de", "des", "du", "que", "qui", "où", "et", "ou", "un", "une", "à", "en", "d'", "pour", "par", "avec"}
@@ -262,19 +263,26 @@ def _lists(name: str, md: str) -> list[Item]:
 
 def _tables(name: str, md: str) -> list[Item]:
     """Chaque tableau (ou texte en colonnes) est à vérifier ; chaque image ou équation perdue à l'import est signalée à sa place."""
-    from .importers.odt import MISSING
+    from .importers.odt import MISSING_RE, TABLE_HEAD
     items, seen, lines = [], {}, md.splitlines()
     for ln, line in enumerate(lines, 1):
         if ln > 1 and "|" in lines[ln - 2] and re.fullmatch(r"\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?", line):
             head = lines[ln - 2].strip("| ")
             items.append(Item("tableaux", "doute", "tableau", _once(seen, _slug(head)),
                               f"tableau de {line.count('---')} colonnes (« {head[:60]} ») : vérifier les lignes, les colonnes et l'en-tête", f"{name}:{ln - 1}"))
-        parts = line.split(MISSING)
-        for k, before in enumerate(parts[:-1]):
-            near = (MISSING.join(parts[:k + 1]).replace(MISSING, " ").strip() or next((l for l in reversed(lines[:ln - 1]) if l.strip()), ""))[-60:]
+            # titre possible : paragraphe d'une seule ligne, court, sans ponctuation finale, juste au-dessus du tableau (ou de son indication).
+            # Déjà marqué (TABLE_TITLE au-dessus) : la ligne d'avant n'est pas vide, plus de question.
+            top = ln - 2 - bool(ln >= 3 and TABLE_HEAD.fullmatch(lines[ln - 3].strip()))  # indice (de 0) de la 1re ligne du tableau
+            cand = lines[top - 2] if top >= 2 and not lines[top - 1].strip() else ""
+            if (cand.strip() and (top == 2 or not lines[top - 3].strip()) and len(cand) <= 120
+                    and not re.match(r"\s*(#|\||<!--|>|\[\^|[-*+] |\d+[.)] )", cand) and not re.sub(r"[\s*]|\[\^[^\]]*\]", "", cand)[-1:] in ".:;,!?…"):
+                items.append(Item("tableaux", "doute", "titre_tableau", _once(seen, _slug(cand)),
+                                  f"« {cand.strip()[:60]} », juste au-dessus d'un tableau : titre du tableau ou texte ?", f"{name}:{top - 1}"))
+        for k, m in enumerate(MISSING_RE.finditer(line)):
+            near = (MISSING_RE.sub(" ", line[:m.start()]).strip() or next((l for l in reversed(lines[:ln - 1]) if l.strip()), ""))[-60:]
             items.append(Item("tableaux", "erreur", "image_absente", _once(seen, _slug(near)),
                               f"image ou équation de l'original absente après « …{near} » : la réécrire en texte, ou supprimer le repère si elle est inutile",
-                              f"{name}:{ln}", {"rang": k}))
+                              f"{name}:{ln}", {"rang": k, **({"image": m[1]} if m[1] else {})}))
     return items
 
 
@@ -295,6 +303,21 @@ def _work(cfg: dict) -> list[Item]:
     return items
 
 
+def _short_pages(pub, texts: list) -> list[Item]:
+    """Pages courtes du dernier PDF (output/pages_courtes.yaml, écrit par build) : placées dans le texte d'après leur dernière ligne."""
+    from .validator import _norm
+    f = Path(pub) / "output" / "pages_courtes.yaml"
+    items, seen = [], {}
+    lines = [(name, k, _norm(l)) for name, md in texts for k, l in enumerate(md.split("\n"), 1)]
+    for p in (yaml.safe_load(f.read_text(encoding="utf-8")) or []) if f.is_file() else []:
+        bit = _norm(p["fin"])[:25]
+        where = next((f"{name}:{k}" for name, k, l in lines if bit and bit in l), "")
+        items.append(Item("pages", "doute", "page_courte", _once(seen, _slug(p["fin"])),
+                          f"page {p['page']} du PDF : plus courte que les autres (une ligne isolée a été évitée) ; dernière ligne : « {p['fin']} »", where,
+                          {"page": p["page"]}))
+    return items
+
+
 def collect(pub) -> list[Item]:
     """Tous les éléments de relecture (acceptés ou non), erreurs d'abord puis dans l'ordre de l'entonnoir."""
     from .build import load_config
@@ -308,6 +331,7 @@ def collect(pub) -> list[Item]:
         md = src.read_text(encoding="utf-8")
         items += _top_level(src.name, md, declared) + _toc(src.name, md) + _structure(src.name, md, cfg.get("rubrics")) + _levels_guess(src.name, md) + _phrases(src.name, md) + _signaled(src.name, md, signals)
         items += _lists(src.name, md) + _tables(src.name, md)
+    items += _short_pages(pub, [(f.name, f.read_text(encoding="utf-8")) for f in sources])
     order = list(STAGES)
     return sorted(items, key=lambda i: (i.level != "erreur", i.level == "piste", order.index(i.stage)))
 
@@ -323,7 +347,7 @@ def accepted(pub) -> dict:
 
 def open_items(pub) -> list[Item]:
     done = accepted(pub)
-    return [i for i in collect(pub) if i.id not in done and i.level != "piste"]
+    return [i for i in collect(pub) if i.id not in done and i.level != "piste" and i.stage != "pages"]  # pages : connues après la génération
 
 
 def accept(pub, ids: list[str] | None = None, stage: str | None = None, motif: str = "accepté") -> list[str]:

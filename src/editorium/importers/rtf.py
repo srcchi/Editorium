@@ -1,19 +1,21 @@
 """.rtf (export Word) -> Markdown, sans LLM ni pandoc.
 
 Titres = styles « Titre n » / « Heading n » du document ; notes de bas de page natives -> `[^n]` + définitions.
-Tout ce qui précède le premier titre est ignoré (page de titre). Usage : python tools/rtf2md.py in.rtf texte.md
+Tout ce qui précède le premier titre est ignoré (page de titre). Une image (\\pict) devient un repère « image ou équation absente »,
+avec son original si elle est en PNG ou JPEG (Word joint aussi une copie .wmf, ignorée). Usage : python tools/rtf2md.py in.rtf texte.md
 """
 import re
 import sys
 
-from .odt import convert_native
+from .odt import convert_native, keep_image
 
 SKIP = {"fonttbl", "colortbl", "stylesheet", "info", "listtable", "listoverridetable", "pgdsctbl", "rsidtbl",
         "header", "footer", "headerl", "headerr", "headerf", "footerl", "footerr", "footerf", "pn", "listtext",
-        "pict", "object", "fldinst", "generator", "revtbl", "latentstyles", "themedata", "colorschememapping",
+        "nonshppict", "fldinst", "generator", "revtbl", "latentstyles", "themedata", "colorschememapping",
         "datastore", "xmlnstbl", "mmathPr"}
 CHARS = {"tab": " ", "line": " ", "emdash": "—", "endash": "–", "lquote": "‘", "rquote": "’", "ldblquote": "“",
          "rdblquote": "”", "bullet": "•", "emspace": " ", "enspace": " "}
+BLIPS = {"pngblip": "png", "jpegblip": "jpg"}  # autres formats (wmetafile, emfblip…) : non affichables par un navigateur
 TOKEN = re.compile(r"\\([a-zA-Z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z])|([{}])|([^\\{}]+)")
 
 
@@ -30,27 +32,42 @@ def heading_levels(rtf: str) -> dict[int, int]:
     return levels
 
 
-def parse(rtf: str):
+def parse(rtf: str, images=None):
+    """(paragraphes, notes) ; `images` (dictionnaire, facultatif) reçoit les originaux des images ({"originaux/<nom>": octets})."""
     levels = heading_levels(rtf)
     paras, notes = [], []
     cur, style = [], None  # paragraphe courant (liste de morceaux) et son style
-    stack = []  # un élément par groupe ouvert : (skip, note|None, uc)
+    stack = []  # un élément par groupe ouvert : (skip, note|None, uc, pict|None)
     skip, note, uc, skip_next = False, None, 1, 0
+    pict = None  # image en cours de lecture : {"depth": profondeur de son groupe, "hex": [...], "ext": format}
+    count = 0
     first_destination = False
     for m in TOKEN.finditer(rtf):
         word, num, hexa, sym, brace, text = m.groups()
         if brace == "{":
-            stack.append((skip, note, uc))
+            stack.append((skip, note, uc, pict))
             first_destination = True
             continue
         if brace == "}":
             if note is not None and stack and stack[-1][1] is None:  # fin d'un groupe de note
                 notes.append(re.sub(r"\s+", " ", "".join(note)).strip())
                 cur.append(f"[^{len(notes)}]")
-            skip, note, uc = stack.pop() if stack else (False, None, 1)
+            if pict is not None and stack and stack[-1][3] is None:  # fin d'une image : repère à sa place
+                count += 1
+                try:
+                    data = bytes.fromhex(re.sub(r"\s+", "", "".join(pict["hex"])))
+                except ValueError:
+                    data = b""
+                name = f"rtf-image-{count}.{pict['ext'] if data else 'x'}"
+                (note if note is not None else cur).append(" " + keep_image(images, name, data) + " ")
+            skip, note, uc, pict = stack.pop() if stack else (False, None, 1, None)
             first_destination = False
             continue
         if text is not None:
+            if pict is not None:  # données hexadécimales de l'image (pas celles de ses sous-groupes)
+                if len(stack) == pict["depth"] and not skip:
+                    pict["hex"].append(text)
+                continue
             if skip:
                 continue
             if skip_next:  # caractère de remplacement après \uN
@@ -74,7 +91,15 @@ def parse(rtf: str):
             first_destination = False
             continue
         # mot de contrôle
-        if first_destination and word in SKIP:
+        if pict is not None:
+            pict["ext"] = BLIPS.get(word, pict["ext"])
+            first_destination = False
+            continue
+        if first_destination and word == "pict" and not skip:
+            pict = {"depth": len(stack), "hex": [], "ext": "wmf"}
+        elif first_destination and word == "shppict":  # {\*\shppict{\pict…}} : l'image elle-même, à lire malgré « \* »
+            skip = stack[-1][0] if stack else False
+        elif first_destination and word in SKIP:
             skip = True
         elif word == "footnote" and not skip:
             note = []

@@ -8,6 +8,12 @@ Commandes : `build` (génère), `revision` (relecture avant génération), `rubr
 
 Avant d'importer : un fichier pré-traité est bien mieux détecté. Dans Word ou LibreOffice, appliquer les styles « Titre 1, 2, 3… » aux titres et le style « Citation » aux citations, plutôt qu'une mise en forme à la main (gras, centré, retrait). Sans styles, le moteur devine les titres (retrouvés, mais leur niveau est souvent faux) et ne retrouve pas les citations sans guillemets.
 
+Un .pdf s'importe aussi : notes de bas de page (sous le filet) et citations en petit corps retrouvées, titres d'après la table des
+matières du PDF quand il en a une (sinon d'après la taille du texte), exposants gardés (mv²). Une formule, une image ou une
+équation qui ne peut pas devenir du texte laisse un repère `<!-- image ou équation absente -->` : la relecture (étape « Tableaux
+et formules ») pose la question en montrant l'image d'origine, rangée dans `source/originaux/` (tous les formats sauf .txt ;
+pas pour les images .wmf/.emf ni les équations natives de Word, signalées sans image).
+
 ## Une publication = un dossier
 ```
 MaPublication/

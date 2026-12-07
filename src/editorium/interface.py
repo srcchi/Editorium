@@ -5,6 +5,7 @@ Une décision qui change le texte garde le passage d'avant et celui d'après (`d
 seule, sans toucher au reste du travail, tant que ce passage n'a pas été modifié entre-temps.
 Le serveur n'écoute que l'ordinateur lui-même (127.0.0.1) et refuse les requêtes venues d'un autre site.
 """
+import itertools
 import json
 import re
 import threading
@@ -18,16 +19,16 @@ from markdown_it import MarkdownIt
 
 from . import reglages, revision
 from .build import ROOT, load_config
-from .importers.odt import MISSING
-from .mdtex import EM_CLOSE, EM_OPEN, LINE_CHARS, NOINDENT, citations
+from .importers.odt import MERGED, MISSING_RE, TABLE_HEAD, TABLE_TITLE, table_directive, table_head
+from .mdtex import EM_CLOSE, EM_OPEN, LINE_CHARS, NOINDENT, citations, head_case
 from .numerotations import detect as numbering_runs, propose
 
 _MD = MarkdownIt("commonmark", {"html": True}).enable("table")
 _DIRECTIVE = re.compile(r"<!--\s*liste\s*:\s*([1aAiI])\s*[.)]\s*-->")
 _NOTE_REF = re.compile(r"\[\^([^\]]+)\]")
-STEPS = {"titres": "Titres", "phrases": "Titres oubliés", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Infos du livre"}
+STEPS = {"titres": "Titres", "phrases": "Titres oubliés", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Infos du livre", "pages": "Pages courtes"}
 _STEP_OF = {"table_des_matieres": "titres", "structure": "titres", "phrases": "phrases", "listes": "listes", "tableaux": "tableaux",
-            "oeuvre": "livre", "impression": "livre"}
+            "oeuvre": "livre", "impression": "livre", "pages": "pages"}
 # Palette pour écrire une formule sans copier-coller : seulement des signes que la police du livre (Libertinus) dessine
 SYMBOLES = [("Opérations", "+ − × ÷ · ± = ≠ ≈ ≡ < > ≤ ≥ ∞ √ ∑ ∏ ∫ ∂ ∆ ∇ ° ′ ″ ‰ ½ ¼ ¾"),
             ("Exposants", "⁰ ¹ ² ³ ⁴ ⁵ ⁶ ⁷ ⁸ ⁹ ⁺ ⁻ ⁼ ⁽ ⁾ ⁿ ⁱ"), ("Indices", "₀ ₁ ₂ ₃ ₄ ₅ ₆ ₇ ₈ ₉ ₊ ₋ ₌ ₍ ₎ ₙ ₓ ₐ ₑ ₒ"),
@@ -52,6 +53,37 @@ def _blocks(md: str) -> list[tuple[int, str]]:
     if cur:
         out.append((start, "\n".join(cur)))
     return out
+
+
+def _table_html(html: str, head: int, harmonize: bool = False) -> str:
+    """Tableau comme dans le livre : cellules fusionnées (MERGED) réunies à leur voisine de gauche, `head` lignes d'en-tête,
+    en-tête sans italique et à majuscule initiale si `harmonize`."""
+    n = itertools.count()  # rang de la ligne
+
+    def row(m):
+        r = re.sub(r"<(t[hd])[^>]*>((?:(?!</t[hd]>).)*)</t[hd]>((?:\s*<t[hd][^>]*>&lt;</t[hd]>)+)",
+                   lambda c: f'<{c[1]} colspan="{c[3].count("&lt;") + 1}">{c[2]}</{c[1]}>', m[0], flags=re.S)
+        is_head = next(n) < head
+        if is_head and harmonize:
+            r = re.sub(r"(<t[hd][^>]*>)(.*?)(</t[hd]>)", lambda c: c[1] + head_case(re.sub(r"</?em>", "", c[2])) + c[3], r, flags=re.S)
+        return re.sub(r"<(/?)t[hd]\b", r"<\1" + ("th" if is_head else "td"), r)
+
+    return re.sub(r"<tr>.*?</tr>", row, html, flags=re.S)
+
+
+def _table_at(lines: list[str], ln: int) -> tuple[int, int, int, bool]:
+    """Tableau dont la 1re ligne est `lines[ln - 1]` : (début, avec son indication éventuelle ; fin exclue ; lignes d'en-tête ; en-tête d'origine)."""
+    m = TABLE_HEAD.fullmatch(lines[ln - 2].strip()) if ln >= 2 else None
+    end = ln - 1
+    while end < len(lines) and lines[end].strip():
+        end += 1
+    return (ln - 2 if m else ln - 1, end, *table_head(m))
+
+
+def _table_text(rows: list[str]) -> list[str]:
+    """Un faux tableau en paragraphes : chaque case non vide (et chaque alinéa d'une case), ligne après ligne."""
+    cells = (c.strip().replace("\\|", "|") for r in rows for c in re.split(r"(?<!\\)\|", r.strip().strip("|")))
+    return [p.strip() for c in cells if c and c != MERGED for p in re.split(r"<br\s*/?>", c) if p.strip()]
 
 
 def _state(pub) -> dict:
@@ -138,14 +170,37 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                      choix=[{"cle": "convertir", "libelle": "Convertir en liste" + (", avec la liste intérieure en retrait" if inside else "")}]
                      + ([{"cle": "convertir-plat", "libelle": "Convertir, tout au même niveau"}] if inside else []) + [keep])
     elif c == "tableau":
-        d.update(question="Ce tableau est-il correct ?", detail=f"{msg(r'tableau de (\d+) colonnes')} colonnes : vérifiez lignes, colonnes et en-tête.",
-                 choix=[{"cle": "accepter", "libelle": "Oui"}])
+        rows, head, original = 0, 1, False
+        if path and path.is_file() and ln:
+            _, end, head, original = _table_at(read(path).split("\n"), ln)
+            rows = end - ln  # sans la ligne de séparation « --- »
+        en_tete = lambda n: "Pas d'en-tête" if n == 0 else f"{n} ligne{'s' * (n > 1)} d'en-tête"
+        harmonized = cfg["tables"]["header"] == "harmonized" and head > 0  # sinon l'en-tête est déjà tel que dans le fichier
+        d.update(question="Ce tableau est-il correct ?",
+                 detail=f"{msg(r'tableau de (\d+) colonnes')} colonnes, {rows} lignes dont {en_tete(head).lower().replace('pas d', 'aucune ligne d')}. "
+                        "L'en-tête est en gras et répété en haut de chaque page"
+                        + ((", tel que dans le fichier d'origine." if original else ", sans italique et avec une majuscule initiale.") if harmonized else "."),
+                 choix=[{"cle": "accepter", "libelle": "Oui"}] + [{"cle": f"entete:{n}", "libelle": en_tete(n)} for n in range(min(4, rows)) if n != head]
+                 + ([{"cle": "entete-harmonise", "libelle": "Harmoniser l'en-tête"} if original else
+                     {"cle": "entete-origine", "libelle": "En-tête tel que dans le fichier"}] if harmonized else [])
+                 + [{"cle": "pas-tableau", "libelle": "Ce n'est pas un tableau : en faire du texte"}])
+    elif c == "titre_tableau":
+        d.update(question="Titre du tableau ?", detail="Cette ligne, juste au-dessus du tableau, en est-elle le titre ? "
+                 "Un titre de tableau est centré, en gras, et ne se sépare jamais de son tableau.",
+                 choix=[{"cle": "titre-tableau", "libelle": "Oui, c'est son titre"}, {"cle": "accepter", "libelle": "Non, c'est du texte"}])
     elif c == "image_absente":
         near = re.search(r"après « …(.*) » :", item.message)
-        d.update(question="Formule ou image manquante",
-                 detail=f"Sa place est en orange dans le texte, après « …{near.group(1) if near else ''} ». Retrouvez-la dans le document d'origine (Ctrl+F sur ces mots).",
+        image = item.data.get("image")
+        d.update(question="Formule ou image manquante", **({"image": "/original/" + image} if image else {}),
+                 detail=f"Sa place est en orange dans le texte, après « …{near.group(1) if near else ''} ». "
+                 + ("Ci-dessous, telle qu'elle est dans le document d'origine." if image else "Retrouvez-la dans le document d'origine (Ctrl+F sur ces mots)."),
                  champ={"libelle": "Formule ou texte", "valeur": ""}, rang=item.data.get("rang", 0), symboles=[[n, s.split()] for n, s in SYMBOLES],
                  choix=[{"cle": "inserer", "libelle": "Insérer"}, {"cle": "retirer", "libelle": "Rien ne manque"}])
+    elif c == "page_courte":
+        d.update(question="Page courte", detail=f"Dans le dernier PDF, la page {item.data.get('page')} finit une ligne plus haut que les autres, "
+                 "pour ne pas laisser une ligne seule en haut ou en bas de page. Pour la remplir, resserrez ou allongez un peu un paragraphe de cette "
+                 "page ou de la précédente (✎ Modifier : un mot de plus ou de moins suffit souvent), puis régénérez le PDF. On peut aussi laisser le blanc.",
+                 choix=[{"cle": "accepter", "libelle": "Laisser le blanc"}])
     elif c == "titre_absent":
         d.update(question="Titre du livre", detail="", champ={"libelle": "Titre", "valeur": ""}, choix=[{"cle": "titre", "libelle": "Enregistrer"}])
     elif c == "auteur_absent":
@@ -185,12 +240,11 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
     elif choice in ("inserer", "retirer"):
         if choice == "inserer" and not value.strip():
             raise ValueError("Écrivez d'abord la formule ou le texte.")
-        parts = line.split(MISSING)
+        marks = list(MISSING_RE.finditer(line))
         k = item.data.get("rang", 0)
-        if k >= len(parts) - 1:
+        if k >= len(marks):
             raise ValueError("La place de cette formule a changé : rechargez la page.")
-        joined = MISSING.join(parts[:k + 1])
-        rest = MISSING.join(parts[k + 1:])
+        joined, rest = line[:marks[k].start()], line[marks[k].end():]
         if choice == "retirer" and (not rest or rest[0] in " ,.;:)"):  # sans laisser deux espaces ni d'espace avant la ponctuation
             joined = joined.rstrip()
         lines[ln - 1] = joined + (value.strip() if choice == "inserer" else "") + rest
@@ -207,6 +261,16 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
             for r in inside:
                 r.nested = False
         return path, propose(md, [run] + inside)[0]
+    elif choice.startswith("entete") or choice == "pas-tableau":
+        start, end, head, original = _table_at(lines, ln)
+        if choice == "pas-tableau":
+            lines[start:end] = "\n\n".join(map(_escape_text, _table_text([lines[ln - 1]] + lines[ln + 1:end]))).split("\n")
+        elif choice.startswith("entete:"):
+            lines[start:ln - 1] = table_directive(int(choice[7:]), original)
+        else:
+            lines[start:ln - 1] = table_directive(head, choice == "entete-origine")
+    elif choice == "titre-tableau":
+        lines[ln - 1:ln] = [TABLE_TITLE, line]
     else:
         raise ValueError(f"Choix inconnu : {choice}")
     return path, "\n".join(lines)
@@ -290,10 +354,11 @@ def _locate(pub, bloc: str, ancien: str):
     name, ln = bloc.rsplit(":", 1)
     f = Path(pub) / "source" / Path(name).name
     md = f.read_text(encoding="utf-8")
-    start = sum(len(l) + 1 for l in md.split("\n")[:int(ln) - 1])
-    if not any(l == int(ln) and t == ancien for l, t in _blocks(md)) or md[start:start + len(ancien)] != ancien:
+    t = next((t for l, t in _blocks(md) if l == int(ln)), "")
+    # le bloc affiché commence après ses indications (`<!-- liste: a) -->`, `<!-- tableau: … -->`), qui ne sont pas touchées
+    if not (t == ancien or t.endswith("\n" + ancien) and re.fullmatch(r"(<!--.*?-->\n)+", t[:-len(ancien)])):
         raise ValueError("Ce paragraphe a changé entre-temps : rechargez la page.")
-    return f, md, start
+    return f, md, sum(len(l) + 1 for l in md.split("\n")[:int(ln) - 1]) + len(t) - len(ancien)
 
 
 def _commit(pub, f: Path, md: str, new: str, lot: str | None = None, quoi: str = "Texte modifié") -> None:
@@ -417,14 +482,48 @@ def set_levels(pub, niveau: int, titres: list) -> None:
         raise ValueError("Cochez au moins un titre.")
     if str(niveau) not in "123456" or len(str(niveau)) != 1:
         raise ValueError("Niveau de titre inconnu.")
+    _retitle(pub, titres, lambda t: restyle(t, f"niveau:{niveau}"),
+             f"{len(titres)} titres mis au niveau {niveau}" if len(titres) > 1 else f"Titre mis au niveau {niveau}")
+
+
+_KEEP = re.compile(r"\[\^[^\]]*\]|<!--.*?-->|\\.")  # appels de note, repères et caractères échappés : jamais changés de casse
+_NUMBER = re.compile(r"#{1,6} \s*((?:[IVXLCDM]+|\d+|[A-Z])\s*[.)—–-]\s+)?", re.I)  # dièses, puis « IV. », « 2) », « a — » : gardés tels quels
+
+
+def recase(text: str, casse: str) -> str:
+    """Titre `# …` en « phrase » (tout en minuscules sauf la première lettre, après une éventuelle numérotation) ou en « majuscules »."""
+    cut = _NUMBER.match(text).end() if casse == "phrase" else text.index(" ") + 1
+    head, body = text[:cut], text[cut:]
+    change = str.upper if casse == "majuscules" else str.lower
+    body = "".join(p + k for p, k in itertools.zip_longest(map(change, _KEEP.split(body)), _KEEP.findall(body), fillvalue=""))
+    m = re.search(r"[^\W\d_]", _KEEP.sub(lambda k: "\0" * len(k[0]), body))  # première lettre hors appel de note
+    if casse == "phrase" and m:
+        body = body[:m.start()] + body[m.start()].upper() + body[m.end():]
+    return head + body
+
+
+def set_case(pub, casse: str, titres: list) -> None:
+    """Met plusieurs titres `[{bloc, ancien}]` en « phrase » ou en « majuscules », en une seule modification annulable."""
+    if casse not in ("phrase", "majuscules"):
+        raise ValueError("Casse inconnue.")
+    _retitle(pub, titres, lambda t: recase(t, casse), ("Titres" if len(titres) > 1 else "Titre")
+             + (" en majuscules" if casse == "majuscules" else " en minuscules (sauf la première lettre)"))
+
+
+def _retitle(pub, titres: list, change, quoi: str) -> None:
+    """Applique `change` au Markdown de chaque titre, du dernier au premier : un titre sur plusieurs lignes ramené sur une ligne ne décale
+    alors pas les identifiants (fichier:ligne) des suivants. Un seul lot : un seul Ctrl+Z."""
+    if not titres:
+        raise ValueError("Cochez au moins un titre.")
     import uuid
     lot = uuid.uuid4().hex[:8]
     for t in sorted(titres, key=lambda t: (t["bloc"].rsplit(":", 1)[0], int(t["bloc"].rsplit(":", 1)[1])), reverse=True):
         f, md, start = _locate(pub, str(t["bloc"]), str(t["ancien"]))
         if not re.match(r"#{1,6} ", t["ancien"]):
-            raise ValueError("Seuls des titres peuvent changer de niveau.")
-        _commit(Path(pub), f, md, md[:start] + restyle(t["ancien"], f"niveau:{niveau}") + md[start + len(t["ancien"]):], lot,
-                f"{len(titres)} titres mis au niveau {niveau}" if len(titres) > 1 else f"Titre mis au niveau {niveau}")
+            raise ValueError("Seuls des titres peuvent être changés ici.")
+        new = change(t["ancien"])
+        if new != t["ancien"]:  # déjà dans la bonne casse : rien à écrire ni à annuler
+            _commit(Path(pub), f, md, md[:start] + new + md[start + len(t["ancien"]):], lot, quoi)
 
 
 def undo_edit(pub, rang: int | None = None) -> None:
@@ -538,6 +637,12 @@ def book(pub) -> dict:
             h = re.match(r"^(#{1,6}) ", text)
             if h and len(h.group(1)) <= cut or not sections:
                 sections.append({"nom": text.lstrip("# ").replace("\\", "") if h else src.stem, "blocs": []})
+            head = TABLE_HEAD.match(text)
+            if head:
+                text = text[head.end():].lstrip("\n")
+            caption = text.startswith(TABLE_TITLE + "\n")
+            if caption:
+                text = text[len(TABLE_TITLE) + 1:]
             d = _DIRECTIVE.match(text)
             if d:
                 kind, text = d.group(1), text[d.end():].lstrip("\n")
@@ -548,6 +653,11 @@ def book(pub) -> dict:
             html = html.replace(EM_OPEN, "<em>").replace(EM_CLOSE, "</em>").replace(NOINDENT, "")
             if kind and kind != "1":
                 html = html.replace("<ol", f'<ol type="{kind}"', 1)
+            if text.startswith("|"):
+                rows, original = table_head(head)
+                html = _table_html(html, rows, cfg["tables"]["header"] == "harmonized" and not original)
+            if caption:
+                html = html.replace("<p>", '<p class="titre-tableau">', 1)
             sections[-1]["blocs"].append({"id": f"{src.name}:{line}", "niveau": len(h.group(1)) if h else 0, "md": text, "brut": text[h.end():] if h else "",
                                           "texte": _NOTE_REF.sub("", text[h.end():]).replace("\\", "").strip() if h else "", "html": html})
     starts = {}
@@ -587,7 +697,7 @@ def book(pub) -> dict:
                        "choix": [{"cle": "comparer", "libelle": "Voir la liste"}], "champ": None, "bloc": None,
                        "choisi": "accepter" if state.get("titres_valides") else None, "valeur": ""})
     return {"titre": cfg.get("title") or pub.name, "auteur": cfg.get("author") or "", "etapes": STEPS, "sections": sections,
-            "points": points, "niveaux": _levels(cfg), "prochaine_note": next_note(pub), "modifications": len(state.get("modifications", [])), "historique": history(pub), "manque": MISSING, "retablir": [_summary(g[0]) for g in state.get("annulees", [])[-1:]], "notes": notes, "relu": state.get("relu", []), "table": table}
+            "points": points, "niveaux": _levels(cfg), "prochaine_note": next_note(pub), "modifications": len(state.get("modifications", [])), "historique": history(pub), "manque": MISSING_RE.pattern.replace("(originaux/", "(?:originaux/"), "retablir": [_summary(g[0]) for g in state.get("annulees", [])[-1:]], "notes": notes, "relu": state.get("relu", []), "table": table}
 
 
 def section_md(pub, index: int) -> str:
@@ -766,6 +876,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
             raise ValueError("Aucune liste de livres ouverte.")
         return import_upload(_library_book(library, str(q["nom"]), create=False), str(q["fichier"]), str(q["donnees"]), True)
     actions_import = {"/api/supprimer-livre": delete_book, "/api/importer-livre": import_into, "/api/niveaux": lambda q: set_levels(pub, int(q["niveau"]), q["titres"]),
+                      "/api/casse": lambda q: set_case(pub, str(q["casse"]), q["titres"]),
                       "/api/importer": lambda q: import_upload(pub, str(q["nom"]), str(q["donnees"]), bool(q.get("remplacer")))}
     apercu, calcul = Job(), Job()  # aperçu PDF ; comparaison des chartes ou calcul de la couverture (jamais en même temps)
 
@@ -838,6 +949,10 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(200, (pub / "output" / name).read_bytes(), kind)
             if self.path == "/api/livre":
                 return self._send(200, json.dumps({**book(pub), "bibliotheque": library is not None}, ensure_ascii=False).encode("utf-8"))
+            original = re.fullmatch(r"/original/originaux/([\w-]+\.(png|jpe?g|gif|svg))", self.path.split("?")[0])  # image d'origine d'une formule perdue
+            if original and (pub / "source" / "originaux" / original[1]).is_file():
+                kind = {"png": "image/png", "gif": "image/gif", "svg": "image/svg+xml"}.get(original[2], "image/jpeg")
+                return self._send(200, (pub / "source" / "originaux" / original[1]).read_bytes(), kind)
             self._send(404, b"{}")
 
         def do_POST(self):

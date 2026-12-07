@@ -120,7 +120,7 @@ def set_setting(pub, key: str, value) -> None:
 
 # Réglages de la charte proposés dans l'interface : (clé de la configuration, libellé, type, limites ou choix).
 # num = nombre entre deux bornes ; int = entier ; bool ; choix = liste ; marge = « auto » ou un nombre. Le reste de la configuration
-# (listes, tableaux, notes, table des matières, qualité) reste à écrire à la main dans config/publication.yaml.
+# (listes, notes, qualité) reste à écrire à la main dans config/publication.yaml.
 CHAMPS = [
     ("Texte", [("font.size_pt", "Taille du texte (pt)", "num", (8, 14)), ("font.leading", "Interligne (× taille du texte)", "num", (1.0, 2.0)),
                ("paragraph.indent_mm", "Alinéa (mm)", "num", (0, 15)), ("justify", "Texte justifié", "bool", None),
@@ -128,7 +128,8 @@ CHAMPS = [
                ("font.sans", "Police sans empattement", "choix", ["Libertinus Sans", "Latin Modern Sans"])]),
     ("Page", [("margins_mm.outer", "Marge extérieure (mm)", "num", (8, 25)), ("margins_mm.top", "Marge du haut (mm)", "num", (10, 30)),
               ("margins_mm.bottom", "Marge du bas (mm)", "num", (10, 30)),
-              ("margins_mm.inner", "Marge intérieure (mm, ou « auto » selon l'épaisseur)", "marge", (10, 35))]),
+              ("margins_mm.inner", "Marge intérieure (mm, ou « auto » selon l'épaisseur)", "marge", (10, 35)),
+              ("ragged_bottom", "Page raccourcie pour éviter une ligne isolée : blanc en bas (sinon espace entre paragraphes)", "bool", None)]),
     ("Titres", [("headings.align", "Alignement des chapitres", "choix", ["left", "center"]), ("headings.family", "Police des titres", "choix", ["serif", "sans"]),
                 ("headings.part_scale", "Taille des titres de partie (× texte)", "num", (1.2, 3.5)), ("headings.h1_scale", "Taille des titres de chapitre (× texte)", "num", (1.0, 2.5)),
                 ("headings.h2_scale", "Taille des intertitres (× texte)", "num", (0.9, 1.6)), ("headings.chapter_drop", "Espace avant un chapitre (× texte)", "num", (0, 10)),
@@ -138,6 +139,12 @@ CHAMPS = [
     ("Citations", [("quotes.indent_mm", "Retrait (mm)", "num", (0, 25)), ("quotes.italic", "En italique", "bool", None),
                    ("quotes.block_lines", "Citation entre guillemets détachée au-delà de (lignes, 0 = jamais)", "int", (0, 10)),
                    ("quotes.inline_italic", "Citation courte en italique", "bool", None), ("quotes.space_pt", "Espace autour (pt)", "num", (0, 20))]),
+    ("Tableaux", [("tables.width", "Largeur des tableaux", "choix", ["natural", "full"]),
+                  ("tables.numbers_right", "Chiffres alignés à droite", "bool", None),
+                  ("tables.header", "En-tête des tableaux", "choix", ["harmonized", "original"]),
+                  ("tables.size_scale", "Taille du texte des tableaux (× texte)", "num", (0.6, 1.0))]),
+    ("Table des matières", [("toc.position", "Table des matières", "choix", ["none", "start", "end"]),
+                            ("toc.depth", "Titres dans la table", "choix", ["chapter", "section", "subsection"])]),
     ("Pages de début", [("front.half_title", "Faux-titre (+ verso blanc)", "bool", None), ("front.title_page", "Page de titre (+ verso)", "bool", None),
                         ("front.legal", "Mentions légales (verso de la page de titre)", "bool", None), ("front.subtitle", "Sous-titre", "texte", None),
                         ("front.translator", "Traducteur", "texte", None), ("front.publisher", "Éditeur", "texte", None),

@@ -9,6 +9,7 @@ _PT_MM = 25.4 / 72
 
 
 def _norm(s: str) -> str:
+    s = re.sub(r"<!--.*?-->", "", s)  # repère jamais imprimé (« image ou équation absente »)
     return re.sub(r"[\W_]+", "", s.replace("\\", "")).lower()  # insensible aux espaces, césures, ponctuation
 
 
@@ -95,7 +96,8 @@ def validate(doc, log: str, md: str, cfg: dict) -> list[dict]:
     exempt, nxt_part = set(range(front)), front
     if cfg["top_level"] == "part":
         for title in _headings(md, 1):
-            found = next((i for i in range(nxt_part, n) if _opens(raw[i], _norm(title))), None)
+            # une page de la table des matières (points de conduite « . . . ») peut s'ouvrir sur le même titre : ce n'est pas la partie
+            found = next((i for i in range(nxt_part, n) if _opens(raw[i], _norm(title)) and not re.search(r"(\. ){5}", raw[i])), None)
             if found is not None:
                 exempt.add(found)
                 nxt_part = found
@@ -134,3 +136,33 @@ def validate(doc, log: str, md: str, cfg: dict) -> list[dict]:
             add("warning", "page_blanche", f"page blanche inattendue : {i + 1}")
 
     return issues
+
+
+def short_pages(doc, cfg: dict) -> list[dict]:
+    """Pages dont le texte s'arrête au moins une ligne au-dessus du bas de la zone de texte (blanc en bas de page, `ragged_bottom`),
+    sauf la dernière page d'un chapitre (page suivante blanche ou ouverte par un titre de chapitre ou de partie) et la dernière du livre.
+    Renvoie [{page (numéro dans le PDF, de 1), fin (début de la dernière ligne de texte courant)}], pour la relecture."""
+    size = cfg["font"]["size_pt"]
+    skip = size * cfg["font"]["leading"]
+    bottom = doc[0].rect.height - cfg["margins_mm"]["bottom"] / _PT_MM  # bas de la zone de texte ; le numéro de page est dessous
+
+    def lines(p):  # [(haut, bas, corps le plus grand, texte)] des lignes de la zone de texte
+        out = []
+        for b in p.get_text("dict")["blocks"]:
+            for ln in b.get("lines", []):
+                text = "".join(s["text"] for s in ln["spans"]).strip()
+                if text and ln["bbox"][3] <= bottom + 2:
+                    out.append((ln["bbox"][1], ln["bbox"][3], max(s["size"] for s in ln["spans"]), text))
+        return sorted(out)
+
+    pages = [lines(p) for p in doc]
+    opener = size * min(cfg["headings"]["h1_scale"], cfg["headings"]["part_scale"]) * 0.95
+    found = []
+    for i, ls in enumerate(pages[:-1]):
+        nxt = pages[i + 1]
+        if not ls or not nxt or nxt[0][2] >= opener or bottom - max(l[1] for l in ls) < skip:  # en deçà : page pleine (les lignes ne sont pas sur une grille : citations, notes)
+            continue
+        body = [l for l in ls if abs(l[2] - size) < 0.3]  # texte courant (ni note, ni tableau, ni titre)
+        if body:
+            found.append({"page": i + 1, "fin": body[-1][3][:60]})
+    return found

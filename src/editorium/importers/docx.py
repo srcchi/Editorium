@@ -8,15 +8,18 @@ gras (« Préface », « Biographie… ») sont promus titres et SIGNALÉS (heur
 le dernier titre s'il est de niveau >= 3. `--set-level "Texte=N"` (répétable) force le niveau d'un titre deviné.
 Usage : importers/docx.py in.docx texte.md [--heading-offset N] [--set-level "Index=2"]
 """
+import posixpath
 import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
-from .odt import MISSING, table_md
+from .odt import MERGED, MISSING, is_table, keep_image, table_md
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+PICS = ("{http://schemas.openxmlformats.org/drawingml/2006/main}blip", "{urn:schemas-microsoft-com:vml}imagedata")
 
 
 def _on(el) -> bool:
@@ -42,8 +45,9 @@ def _esc(text: str) -> str:
     return re.sub(r"([\\*_`])", r"\\\1", text)
 
 
-def _segments(p, notes, footnotes):
-    """[(texte, italique, gras)] d'un paragraphe ; les appels de note deviennent `[^n]` (texte brut, non échappé)."""
+def _segments(p, notes, footnotes, pic=None):
+    """[(texte, italique, gras)] d'un paragraphe ; les appels de note deviennent `[^n]` (texte brut, non échappé).
+    `pic(identifiant)` donne le repère d'une image perdue (avec son original) ; sans `pic`, repère sans image."""
     segs = []
     for r in p.iter(W + "r"):
         rpr = r.find(W + "rPr")
@@ -65,7 +69,8 @@ def _segments(p, notes, footnotes):
         if out:
             segs.append(("".join(out), it, bd))
         if any(next(r.iter(W + t), None) is not None for t in ("drawing", "pict", "object")) and next(r.iter(W + "txbxContent"), None) is None:
-            segs.append((MISSING, False, False))
+            rid = next((e.get(R + "embed") or e.get(R + "id") for e in r.iter() if e.tag in PICS), None)
+            segs.append((pic(rid) if pic else MISSING, False, False))
     if next(p.iter(M + "oMath"), None) is not None:
         segs.append((" " + MISSING, False, False))
     return segs
@@ -103,9 +108,17 @@ def _lead_escape(s: str) -> str:
     return re.sub(r"^(\d+)([.)])", r"\1\\\2", re.sub(r"^([#>+-])", r"\\\1", s))
 
 
-def convert(path, offset=0, forced=None):
+def convert(path, offset=0, forced=None, images=None):
+    """`images` (dictionnaire, facultatif) reçoit les originaux des images perdues ({"originaux/<nom>": octets})."""
     forced = forced or {}
     z = zipfile.ZipFile(path)
+    rels = {e.get("Id"): e.get("Target") for e in ET.fromstring(z.read("word/_rels/document.xml.rels"))} \
+        if "word/_rels/document.xml.rels" in z.namelist() else {}
+
+    def pic(rid):  # image du document (word/media/…) ; une image liée (fichier externe) reste un repère sans image
+        name = posixpath.normpath(posixpath.join("word", rels[rid])) if rels.get(rid) else ""
+        return keep_image(images, name, z.read(name)) if name in z.namelist() else MISSING
+
     nums = _numbering(z)
     footnotes = {}
     if "word/footnotes.xml" in z.namelist():
@@ -123,17 +136,19 @@ def convert(path, offset=0, forced=None):
             continue
         if k.tag == W + "tbl":
             rows = [r.findall(W + "tc") for r in k.findall(W + "tr")]
-            if len(rows) > 1 and max(map(len, rows)) > 1:  # un cadre d'une seule cellule (couverture) reste ignoré
+            if is_table(rows):  # un cadre d'une seule cellule (couverture) reste ignoré
                 stats["tableaux"] = stats.get("tableaux", 0) + 1
-                cells = [[[_lead_escape(_inline(_segments(p, notes, footnotes))) for p in c.findall(W + "p")] for c in r] for r in rows]
-                blocks.append(("p", table_md([["<br>".join(filter(None, c)) for c in r] for r in cells])))
+                span = lambda c: int(c.find(f"{W}tcPr/{W}gridSpan").get(W + "val")) if c.find(f"{W}tcPr/{W}gridSpan") is not None else 1
+                blocks.append(("p", table_md([[x for c in r for x in ["<br>".join(filter(None, (_lead_escape(_inline(_segments(p, notes, footnotes, pic)))
+                                                                                                  for p in c.findall(W + "p"))))] + [MERGED] * (span(c) - 1)]
+                                              for r in rows])))
                 cur_list = None
             continue
         if k.tag != W + "p":
             continue
         ppr = k.find(W + "pPr")
         style = ppr.find(W + "pStyle").get(W + "val") if ppr is not None and ppr.find(W + "pStyle") is not None else ""
-        segs = _segments(k, notes, footnotes)
+        segs = _segments(k, notes, footnotes, pic)
         plain = _inline(segs, emphasis=False)
         m = re.fullmatch(r"Heading(\d)", style)
         if m:

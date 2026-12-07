@@ -1,9 +1,11 @@
 """Markdown -> LaTeX (sous-ensemble : titres, paragraphes, emphase, listes, citations, code, filets, notes `[^1]`)."""
+import math
 import re
 
 from markdown_it import MarkdownIt
 from mdit_py_plugins.footnote import footnote_plugin
 
+from .importers.odt import MERGED, TABLE_HEAD, TABLE_TITLE, table_head
 from .rubriques import key
 
 _ESC = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$", "&": r"\&",
@@ -188,24 +190,66 @@ def citations(md: str, block_chars: int, italic: bool) -> str:
 _THOUSANDS = re.compile(r"(?<=\d) (?=\d{3}\b)")
 
 
-def _table_open(cells: list) -> str:
-    """Début d'un tableau : colonnes sur toute la largeur du texte, proportionnées à leur contenu. `cells` : lignes de textes."""
+def _col(a: int, k: int, widths: list, align: str = r"\raggedright", cell: bool = False) -> str:
+    """Spécification des colonnes a à a+k-1 réunies (k = 1 : une colonne) ; `widths` : parts de la largeur du texte.
+    `cell` : pour un \\multicolumn (qui remplace aussi le @{} du bord du tableau)."""
+    n, edge = len(widths), cell or k > 1
+    sep = 2 * (k - 1) - k * 2 * (n - 1) / n  # espaces intérieurs repris par la fusion, moins la part de chaque colonne
+    return ("@{}" if edge and a == 0 else "") + r">{%s\arraybackslash}p{\dimexpr%.4f\linewidth%+.4f\tabcolsep\relax}" % (
+        align, sum(widths[a:a + k]), sep) + ("@{}" if edge and a + k == n else "")
+
+
+LINE = 75  # signes d'une ligne de tableau sur toute la largeur du texte (corps des tableaux)
+
+
+def _is_number(cell: str) -> bool:
+    """« 1 247 », « 32,5 », « 23% », « 1907-1908 », « - » : sans lettre, avec un chiffre (ou un tiret seul)."""
+    return not re.search(r"[^\W\d_]", cell) and (bool(re.search(r"\d", cell)) or cell.strip() in ("-", "–", "—"))
+
+
+def _table_open(cells: list, head: int = 1, natural: bool = False, numbers_right: bool = False, title: int = 0) -> tuple[str, list]:
+    """Début d'un tableau, colonnes proportionnées à leur contenu. `cells` : lignes de textes. `natural` : un tableau dont le contenu tient
+    sur une ligne de texte garde sa largeur utile (centré) ; sinon, ou sans `natural`, il prend toute la largeur. `numbers_right` : colonnes
+    de chiffres alignées à droite. Renvoie aussi la part de chaque colonne (pour les cellules fusionnées et l'en-tête)."""
     n = len(cells[0])
     cells = [[_THOUSANDS.sub("_", re.sub(r"\*|\[\^[^\]]+\]", "", c)) for c in r] for r in cells]
-    # chaque colonne reçoit la place de son mot le plus long ; le reste de la ligne (~75 signes) va aux colonnes au texte long.
-    # Une cellule suivie d'un vide est souvent fusionnée dans l'original : sa longueur ne compte pas.
-    word = [max(len(w) for r in cells for w in re.split(r" |<br>|-", r[i])) + 2 for i in range(n)]
-    more = [max(0, *(min(len(r[i]), 40) - word[i] for r in cells if i + 1 == n or r[i + 1]), 0) for i in range(n)]
-    room = max(75 - sum(word), 0) / (sum(more) or 1)
-    weights = [w + m * room for w, m in zip(word, more)]
-    cols = "".join(r">{\raggedright\arraybackslash}p{\dimexpr%.4f\linewidth-%.4f\tabcolsep\relax}" % (w / sum(weights), 2 * (n - 1) / n) for w in weights)
-    return "{\\tablestyle\\begin{longtable}{@{}" + cols + "@{}}\n\\hline\n"
+    alone = lambda r, i: i + 1 == n or r[i + 1] != MERGED  # une cellule fusionnée avec la suivante ne donne pas sa largeur à sa colonne
+    # chaque colonne reçoit la place de son mot le plus long (« 1907-1908 » est un mot) ; le reste de la ligne va aux colonnes au texte long.
+    # Une cellule suivie d'un vide (souvent fusionnée dans l'original) ne compte pas pour la suite.
+    split = lambda c: re.split(r" |<br>|(?<=[^\W\d_])-(?=[^\W\d_])", c)
+    size = lambda k, s: math.ceil(len(s) * (1.15 if k < head else 1))  # l'en-tête, en gras, est plus large
+    word = [max([size(k, w) for k, r in enumerate(cells) if alone(r, i) for w in split(r[i])] or [1]) + 2 for i in range(n)]
+    whole = [max([size(k, p) for k, r in enumerate(cells) if alone(r, i) for p in r[i].split("<br>")] or [1]) + 2 for i in range(n)]
+    need = max(sum(whole) + n, title + 4)  # `title` : longueur du titre du tableau, qui tient sur une ligne au-dessus
+    if natural and need <= LINE:  # tout tient sans couper : chaque colonne à sa largeur (+1 signe de marge, gras), tableau centré
+        widths = [(w + 1) / (sum(whole) + n) * need / LINE for w in whole]
+    else:
+        more = [max(0, *(min(len(r[i]), 40) - word[i] for r in cells if i + 1 == n or r[i + 1] not in ("", MERGED)), 0) for i in range(n)]
+        room = max(LINE - sum(word), 0) / (sum(more) or 1)
+        weights = [w + m * room for w, m in zip(word, more)]
+        widths = [w / sum(weights) for w in weights]
+    body = [[c for r in cells[head:] if (c := r[i].strip()) and c != MERGED] for i in range(n)]
+    right = [numbers_right and bool(b) and sum(map(_is_number, b)) >= 0.6 * len(b) for b in body]
+    return ("{\\tablestyle\\begin{longtable}{@{}" + "".join(_col(i, 1, widths, r"\raggedleft" if right[i] else r"\raggedright") for i in range(n))
+            + "@{}}\n\\hline\n"), widths
 
 
-def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False, rubrics: dict | None = None) -> str:
+def head_case(text: str) -> str:
+    """Majuscule initiale d'une case d'en-tête. Un premier mot de 3 lettres au plus (« km », « en », « hab ») est laissé tel quel."""
+    # shortcut: la règle des 3 lettres protège les unités mais laisse « par », « les » en minuscule ; à revoir avec une liste si ça gêne
+    m = re.search(r"[^\W\d_]+", text)
+    return text[:m.start()] + text[m.start()].upper() + text[m.start() + 1:] if m and len(m[0]) > 3 else text
+
+
+def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False, rubrics: dict | None = None, tables: dict | None = None) -> str:
     """`guillemets` : entoure les citations (blocs `>`) de « » quand elles n'en ont pas déjà.
-    `rubrics` : {titre normalisé : mode} ; un titre en mode `page` ou `inline` devient une rubrique (voir rubriques.py)."""
+    `rubrics` : {titre normalisé : mode} ; un titre en mode `page` ou `inline` devient une rubrique (voir rubriques.py).
+    `tables` : réglages `tables:` de la charte (largeur, chiffres à droite, en-tête harmonisé ; ceux de styles/defaut.yaml si absent)."""
     rubrics = rubrics or {}
+    tables = {"width": "natural", "numbers_right": True, "header": "harmonized"} | (tables or {})
+    caption = harmonize = False  # caption : le paragraphe suivant est le titre d'un tableau (TABLE_TITLE)
+    row = head = cap_start = 0
+    pending = ""  # titre du tableau qui suit
     levels = _PARTS if top_level == "part" else _LEVELS
     tokens = MarkdownIt("commonmark").enable("table").use(footnote_plugin).parse(source)
     notes, body, cur = {}, [], None  # les définitions de notes (en fin de texte) sont rendues avant les appels
@@ -222,12 +266,27 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
     notes = {k: " \\endgraf ".join(v) for k, v in notes.items()}
     quote_ends = _quote_inlines(body) if guillemets else {}
     out, depth, style, stack = [], 0, None, []
+    skip = set()  # jetons des cellules fusionnées, déjà rendus par la cellule de gauche
     flush = 0  # niveau (1 à 6) d'une rubrique « page » ouverte : saut de page avant le prochain titre de niveau <= flush
     for idx, t in enumerate(body):
+        if idx in skip:
+            continue
         if t.type == "html_block":
             m = _DIRECTIVE.fullmatch(t.content.strip())
             if m:
                 style = (m.group(1), m.group(2))
+            caption = t.content.strip() == TABLE_TITLE
+        elif t.type == "paragraph_open" and caption:  # titre d'un tableau : centré, en gras
+            cap_start = len(out)
+        elif t.type == "paragraph_close" and caption:
+            caption, text = False, "".join(out[cap_start:])
+            nxt = next((u.type for u in body[idx + 1:] if u.type != "html_block"), None)
+            # suivi d'un tableau : 1re ligne du tableau (au-dessus du filet), jamais séparée de lui ; sinon paragraphe centré
+            del out[cap_start:]
+            if nxt == "table_open":
+                pending = text
+            else:
+                out.append("{\\noindent\\centering\\tablestyle\\bfseries " + text + "\\par}\n\n")
         elif t.type in ("bullet_list_open", "ordered_list_open"):
             depth += 1
             name = "ABC"[min(depth, 3) - 1]
@@ -261,7 +320,13 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
         elif t.type == "heading_close":
             out.append("}\n\n")
         elif t.type == "inline":
-            text = _inline(t.children, notes)
+            kids = t.children
+            if harmonize and body[idx - 1].type in ("th_open", "td_open") and row <= head:  # en-tête : gras droit, majuscule initiale
+                kids = [k for k in kids if k.type not in ("em_open", "em_close")]
+                first = next((k for k in kids if k.type == "text" and k.content.strip()), None)
+                if first:
+                    first.content = head_case(first.content)
+            text = _inline(kids, notes)
             if body[idx - 1].type in ("th_open", "td_open"):  # « 1 247 » ne se coupe pas dans une colonne étroite
                 text = _THOUSANDS.sub(" ", text)
             if id(t) in quote_ends:  # première / dernière ligne d'une citation : « » si absents
@@ -273,22 +338,41 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
                     text += "\u00a0»"
             out.append(text)
         elif t.type == "table_open":
-            rows, repeat = [], True
+            h = idx and body[idx - 1].type == "html_block" and TABLE_HEAD.fullmatch(body[idx - 1].content.strip())
+            (head, original), rows, repeat, row = table_head(h or None), [], True, 0
+            harmonize = tables["header"] == "harmonized" and not original
             for u in body[idx:next(k for k in range(idx, len(body)) if body[k].type == "table_close")]:
                 if u.type == "tr_open":
                     rows.append([])
                 elif u.type == "inline":
-                    rows[-1].append(u.content)
-                    repeat &= len(rows) > 1 or not any(k.type == "footnote_ref" for k in u.children)  # sinon la note serait répétée
-            out.append(_table_open(rows))
+                    rows[-1].append(u.content.strip())
+                    repeat &= len(rows) > head or not any(k.type == "footnote_ref" for k in u.children)  # sinon la note serait répétée
+            opening, widths = _table_open(rows, head, tables["width"] == "natural", tables["numbers_right"],
+                                          len(re.sub(r"\\[a-z]+|[{}]", "", pending)))  # titre sans ses commandes LaTeX
+            if pending:  # répété avec l'en-tête en haut de chaque page du tableau
+                n, spec = len(widths), _col(0, len(widths), widths, r"\centering", cell=True)
+                opening = (opening[:-len("\\hline\n")] + f"\\multicolumn{{{n}}}{{{spec}}}{{\\bfseries {pending}}}"
+                           + "\\tabularnewline\n\\hline\n")
+                pending = ""
+            out.append(opening)
+        elif t.type == "tr_open":
+            row, col = row + 1, 0
         elif t.type in ("th_open", "td_open"):
-            out.append(("" if body[idx - 1].type == "tr_open" else " & ") + ("\\textbf{" if t.type == "th_open" else ""))
-        elif t.type == "th_close":
-            out.append("}")
-        elif t.type == "tr_close":
-            out.append("\\tabularnewline\n")
-        elif t.type == "thead_close":  # l'en-tête est répété en haut de chaque page
-            out.append("\\hline" + ("\\endhead" if repeat else "") + "\n")
+            if body[idx + 1].content.strip() == MERGED:  # déjà couverte par la cellule de gauche
+                skip.update((idx + 1, idx + 2))
+                continue
+            k = 1
+            while idx + 3 * k + 1 < len(body) and body[idx + 3 * k].type == t.type and body[idx + 3 * k + 1].content.strip() == MERGED:
+                k += 1
+            bold, center = row <= head, r"\centering"  # en-tête et cellules fusionnées : centrés
+            multi = k > 1 or bold
+            out.append(("" if col == 0 else " & ") + (f"\\multicolumn{{{k}}}{{{_col(col, k, widths, center, cell=True)}}}{{" if multi else "")
+                       + ("\\textbf{" if bold else ""))
+            cell_end, col = "}" * multi + "}" * bold, col + k
+        elif t.type in ("th_close", "td_close"):
+            out.append(cell_end)
+        elif t.type == "tr_close":  # l'en-tête est répété en haut de chaque page
+            out.append("\\tabularnewline\n" + ("\\hline" + ("\\endhead" if repeat else "") + "\n" if row == head else ""))
         elif t.type == "table_close":
             out.append("\\hline\n\\end{longtable}}\n\n")
         elif t.type == "fence":

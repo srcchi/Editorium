@@ -1,4 +1,4 @@
-"""Table des matières en fin d'ouvrage : présence, numéros de page exacts, profondeur, titre, validation."""
+"""Table des matières en début (par défaut) ou en fin d'ouvrage : présence, numéros de page exacts, profondeur, titre, validation."""
 import re
 import shutil
 from pathlib import Path
@@ -71,14 +71,18 @@ def test_toc_depth_title_and_none(tmp_path):
     assert any(p.get_text().strip().startswith("Sommaire") for p in doc)
     text = "\n".join(p.get_text() for p in doc[len(doc) - 4:])
     assert "Section 1.1.1" in text and "Section 2.2.2" in text
-    doc2 = pymupdf.open(build(_pub(tmp_path / "b", "")))
+    doc2 = pymupdf.open(build(_pub(tmp_path / "b", "toc: {position: none}\n")))
     assert not any("Table des matières" in p.get_text() for p in doc2)
 
 
 def test_toc_adds_pages_and_book_stays_even(tmp_path):
-    n_none = len(pymupdf.open(build(_pub(tmp_path / "a", ""))))
+    n_none = len(pymupdf.open(build(_pub(tmp_path / "a", "toc: {position: none}\n"))))
     n_end = len(pymupdf.open(build(_pub(tmp_path / "b"))))
     assert n_end > n_none and n_end % 2 == 0
+    pub = _pub(tmp_path / "c", "")  # par défaut : au début, juste après la page de titre ; pas d'erreur de folio sur les pages de partie
+    doc = pymupdf.open(build(pub))
+    assert doc[2].get_text().strip().startswith("Table des matières") and len(doc) == n_end  # recto qui suit le titre
+    assert not yaml.safe_load((pub / "output" / "controle.yaml").read_text(encoding="utf-8"))
 
 
 def test_invalid_toc_config(tmp_path):

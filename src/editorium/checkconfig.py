@@ -8,13 +8,15 @@ CHOICES = {
     ("numbering",): ("none", "chapters", "sections"),
     ("top_level",): ("chapter", "part"),
     ("quotes", "guillemets"): ("auto", "never"),
-    ("toc", "position"): ("none", "end"),
+    ("toc", "position"): ("none", "start", "end"),
     ("toc", "depth"): ("chapter", "section", "subsection"),
     ("chapter_start",): ("right", "any"),
     ("headings", "align"): ("left", "center"),
     ("printing", "binding"): ("perfect",),
+    ("tables", "width"): ("natural", "full"),
+    ("tables", "header"): ("harmonized", "original"),
 }
-BOOLS = [("justify",), ("even_pages",), ("front", "half_title"), ("front", "title_page"), ("front", "legal"), ("quotes", "italic"), ("quotes", "inline_italic")]
+BOOLS = [("justify",), ("even_pages",), ("ragged_bottom",), ("front", "half_title"), ("front", "title_page"), ("front", "legal"), ("quotes", "italic"), ("quotes", "inline_italic"), ("tables", "numbers_right")]
 POSITIVE = [("page", "width_mm"), ("page", "height_mm"), ("font", "size_pt"), ("headings", "h1_scale"), ("headings", "part_scale"), ("lists", "indent_mm"),
             ("headings", "h2_scale"), ("footnotes", "size_scale"), ("tables", "size_scale"), ("printing", "page_multiple")]
 NON_NEGATIVE = [("printing", "gutter", "min_inner_mm"), ("quality", "min_outer_mm"), ("quality", "min_inner_mm"),

@@ -1,7 +1,10 @@
 """Importeurs (src/editorium/importers) : titres natifs et notes de bas de page."""
+import re
 import sys
 import zipfile
 from pathlib import Path
+
+import pytest
 
 from editorium.importers import odt as odt2md, rtf as rtf2md, docx as docx2md  # noqa: E402
 
@@ -68,14 +71,107 @@ def test_odt_tables_and_missing_images(tmp_path):
                   "Soit <!-- image ou équation absente --> ici.\n") and stats["tableaux"] == 1
 
 
+def test_odt_lost_image_keeps_its_original(tmp_path):
+    from editorium.importers import import_source
+    (tmp_path / "source").mkdir()
+    cover = '<text:p text:style-name="a"><draw:frame draw:name="c"><draw:image xlink:href="Pictures/couv.png"/></draw:frame></text:p>'
+    xml = (cover + '<text:h text:outline-level="1">T</text:h><text:p text:style-name="a">Soit <draw:frame draw:name="i">'
+           '<draw:image xlink:href="Pictures/abc.png"/></draw:frame> ici.</text:p>')
+    with zipfile.ZipFile(tmp_path / "source" / "a.odt", "w") as z:
+        z.writestr("content.xml", xml)
+        z.writestr("Pictures/abc.png", b"PNG")
+        z.writestr("Pictures/couv.png", b"PNG")
+    import_source(tmp_path)
+    assert "Soit <!-- image ou équation absente : originaux/abc.png --> ici." in (tmp_path / "source" / "a.md").read_text(encoding="utf-8")
+    assert (tmp_path / "source" / "originaux" / "abc.png").read_bytes() == b"PNG"   # montrée par l'interface à côté de la question
+    assert [f.name for f in (tmp_path / "source" / "originaux").iterdir()] == ["abc.png"]  # couverture (page de titre non importée) : pas gardée
+
+
+def test_docx_rtf_epub_lost_images_keep_their_original(tmp_path):
+    from editorium.importers import convert
+    W = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:v="urn:schemas-microsoft-com:vml"')
+    run = lambda inner: f"<w:r><w:drawing>{inner}</w:drawing></w:r>"
+    with zipfile.ZipFile(tmp_path / "a.docx", "w") as z:
+        z.writestr("word/document.xml", f'<w:document {W}><w:body><w:p><w:r><w:t>Soit </w:t></w:r>{run(chr(60) + "a:blip r:embed=\"rId5\"/>")}'
+                   f'<w:r><w:t> ici.</w:t></w:r></w:p><w:p>{run("<v:imagedata r:id=\"rId6\"/>")}</w:p></w:body></w:document>')
+        z.writestr("word/_rels/document.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rId5" Target="media/image_1.png"/><Relationship Id="rId6" Target="media/image2.wmf"/></Relationships>')
+        z.writestr("word/media/image_1.png", b"PNG")
+        z.writestr("word/media/image2.wmf", b"WMF")
+    images = {}
+    md = convert(tmp_path / "a.docx", images)[0]
+    # « _ » remplacé (Markdown l'échapperait) ; le .wmf, illisible par un navigateur, reste un repère sans image
+    assert md == "Soit <!-- image ou équation absente : originaux/image-1.png --> ici.\n\n<!-- image ou équation absente -->\n"
+    assert images == {"originaux/image-1.png": b"PNG"}
+
+    rtf = (r"{\rtf1{\stylesheet{\s0 Normal;}{\s18 Titre 1;}}\pard\plain\s18 T\par\pard\plain\s0 Avant {\*\shppict{\pict{\*\blipuid 0a0b}\pngblip\picw10 "
+           + b"PNG".hex() + r"}}{\nonshppict{\pict\wmetafile8 0102}} apr\'e8s.\par}")
+    (tmp_path / "a.rtf").write_text(rtf, encoding="latin-1")
+    images = {}
+    assert convert(tmp_path / "a.rtf", images)[0] == "# T\n\nAvant <!-- image ou équation absente : originaux/rtf-image-1.png --> après.\n"
+    assert images == {"originaux/rtf-image-1.png": b"PNG"}
+
+    with zipfile.ZipFile(tmp_path / "a.epub", "w") as z:
+        z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="OEBPS/p.opf"/></rootfiles></container>')
+        z.writestr("OEBPS/p.opf", '<package><manifest><item id="a" href="t/a.xhtml" media-type="application/xhtml+xml"/></manifest>'
+                   '<spine><itemref idref="a"/></spine></package>')
+        z.writestr("OEBPS/t/a.xhtml", '<html><body><h1>T</h1><p>Vu <img src="../img/f%201.jpeg"/> là.</p></body></html>')
+        z.writestr("OEBPS/img/f 1.jpeg", b"JPG")
+    images = {}
+    assert convert(tmp_path / "a.epub", images)[0] == "# T\n\nVu <!-- image ou équation absente : originaux/f-1.jpg --> là.\n"
+    assert images == {"originaux/f-1.jpg": b"JPG"}
+
+
+def test_odt_merged_cells_and_header_rows(tmp_path):
+    """Fusion en largeur -> `<` ; fusion en hauteur -> cellule vide ; ligne sous une ligne fusionnée = en-tête, sauf si ce sont des données."""
+    cell = lambda t, a="": f'<table:table-cell{a}><text:p text:style-name="a">{t}</text:p></table:table-cell>'
+    row = lambda *cs: "<table:table-row>" + "".join(cs) + "</table:table-row>"
+    covered = '<table:covered-table-cell/>'
+    xml = ('<text:h text:outline-level="1">T</text:h><table:table table:name="t">'
+           + row(cell("Année", ' table:number-rows-spanned="2"'), cell("Lettres", ' table:number-columns-spanned="2"'), covered)
+           + row(covered, cell("reçues"), cell("expédiées")) + row(cell("1870"), cell("6 135"), cell(" 6 292")) + '</table:table>')
+    path = tmp_path / "a.odt"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("content.xml", xml)
+    md, _ = odt2md.convert_native(list(odt2md.paragraphs(path, [], native=True)))
+    assert md == ("# T\n\n<!-- tableau: 2 lignes d'en-tête -->\n| Année | Lettres | < |\n| --- | --- | --- |\n"
+                  "|  | reçues | expédiées |\n| 1870 | 6 135 | 6 292 |\n")
+    # données sous une ligne fusionnée (« 64 » sur deux colonnes, mais « 47 » seul) : une seule ligne d'en-tête
+    assert odt2md.table_md([["Année", "Total", "<"], ["1870", "47", "<"], ["1890", "64", "<"]]).startswith("| Année")
+    # années fusionnées (« 1876 » sur deux colonnes) : encore de l'en-tête
+    assert odt2md.table_md([["Pays", "Colonies", "<"], ["", "1876", "<"], ["", "km2", "hab."], ["France", "0,9", "6,0"]]
+                           ).startswith("<!-- tableau: 3 lignes d'en-tête -->")
+
+
+IMPERIALISME = Path(__file__).parents[1] / "corpus" / "imperialisme.odt"
+
+
+@pytest.mark.skipif(not IMPERIALISME.is_file(), reason="corpus absent (dépôt public)")
+def test_imperialisme_tables():
+    """Lénine, L'Impérialisme : 23 tableaux, dont 8 à en-tête sur plusieurs lignes (cellules fusionnées dans l'original)."""
+    md, stats = odt2md.convert_native(list(odt2md.paragraphs(IMPERIALISME, [], native=True)))
+    assert stats["tableaux"] == 23
+    assert [int(n) for n in re.findall(r"<!-- tableau: (\d+) lignes d'en-tête -->", md)] == [2, 2, 2, 2, 2, 3, 4, 2]
+    assert ("<!-- tableau: 2 lignes d'en-tête -->\n| *Année* | *Nombre de lettres* | < |\n| --- | --- | --- |\n"
+            "|  | reçues | expédiées |\n| *1870* | 6 135 | 6 292 |") in md
+    assert ("| *Pays* | *Colonies* | < | < | < | *Métropoles* | < | *Total* | < |\n"
+            "|  | *1876* | < | *1914* | < | *1914* | < | *1914* | < |\n|  | km2 | hab. |") in md
+    tables = re.findall(r"(?m)^\|.*\|$\n\| --- (?:\|.*\n?)+", md)
+    assert len(tables) == 23 and all(len({l.count(" | ") for l in t.strip().split("\n")}) == 1 for t in tables)  # colonnes égales
+
+
 def test_docx_table_is_kept(tmp_path):
     p = lambda t: f"<w:p><w:r><w:t>{t}</w:t></w:r></w:p>"
     row = lambda *cs: "<w:tr>" + "".join(f"<w:tc>{p(c)}</w:tc>" for c in cs) + "</w:tr>"
+    span = '<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>' + p("AB") + "</w:tc>"
     path = tmp_path / "a.docx"
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
-                   + p("Avant") + "<w:tbl>" + row("A", "B") + row("1", "2") + "</w:tbl>" + p("Après") + "</w:body></w:document>")
-    assert docx2md.convert(path)[0] == "Avant\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nAprès\n"
+                   + p("Avant") + "<w:tbl>" + row("A", "B") + row("1", "2") + "</w:tbl>"
+                   + "<w:tbl><w:tr>" + span + "</w:tr>" + row("a", "b") + row("1", "2") + "</w:tbl>" + p("Après") + "</w:body></w:document>")
+    assert docx2md.convert(path)[0] == ("Avant\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<!-- tableau: 2 lignes d'en-tête -->\n"
+                                        "| AB | < |\n| --- | --- |\n| a | b |\n| 1 | 2 |\n\nAprès\n")
 
 
 def test_docx_headings_emphasis_lists_and_skips(tmp_path):
@@ -219,6 +315,96 @@ def test_pdf_headings_by_size_paragraphs_hyphenation_and_noise(tmp_path):
     assert "En-tête" not in md and "Note de bas" not in md and any("notes de bas de page" in w for w in warn)
 
 
+def test_pdf_footnotes_under_rule_and_quotes_above(tmp_path):
+    import pymupdf
+    from editorium.importers import convert
+    doc = pymupdf.open()
+    body = "Un texte courant assez long pour remplir plusieurs lignes du corps de la page, " * 3
+    for n in range(3):
+        page = doc.new_page(width=420, height=595)
+        page.insert_text((40, 30), "En-tête du livre", fontsize=9)
+        page.insert_text((40, 60), f"TITRE {n + 1}", fontsize=20)
+        if n == 0:  # appel 1 ; « mv² » : exposant d'un autre style, ne prend pas la note 2
+            page.insert_htmlbox(pymupdf.Rect(40, 80, 380, 200), f'<p style="font-size:11pt">{body}la force vive mv<sup style="font-size:7pt">2</sup> et le corps<sup>1</sup> continue.</p>')
+            page.insert_text((60, 215), "Une citation en petit corps.", fontsize=8)  # petit corps AU-DESSUS du filet : citation
+            page.insert_htmlbox(pymupdf.Rect(40, 230, 380, 330), f'<p style="font-size:11pt">{body}appel deux<sup>2</sup> ici.</p>')
+        else:
+            page.insert_htmlbox(pymupdf.Rect(40, 80, 380, 200), f'<p style="font-size:11pt">{body}autre appel<sup>1</sup> page {n + 1}.</p>')
+        page.draw_line((40, 480), (150, 480))  # filet de notes
+        page.insert_text((200, 580), str(n + 1), fontsize=9)  # numéro de page sous les notes : ni note ni texte
+        y = 495
+        if n == 1:  # suite de la note 2 de la page précédente : pas de numéro
+            page.insert_text((52, y), "page suivante.", fontsize=8); y += 12
+        page.insert_text((40, y), "1", fontsize=8); page.insert_text((52, y), f"Note {('alpha', 'beta', 'gamma')[n]}.", fontsize=8); y += 12
+        if n == 0:
+            page.insert_text((40, y), "2", fontsize=8); page.insert_text((52, y), "Deuxième note coupée par la", fontsize=8)
+    path = tmp_path / "a.pdf"
+    doc.save(path)
+    md, stats, warn = convert(path)
+    assert "mv² et" in md and "corps[^1] continue" in md and "appel deux[^2] ici" in md and "appel[^3] page 2" in md
+    assert "[^2]: Deuxième note coupée par la page suivante." in md and "[^1]: Note alpha." in md and "[^3]: Note beta." in md
+    assert "\n> Une citation en petit corps.\n" in md and stats["notes"] == 4 and stats["citations"] == 1
+    assert not any("sans appel" in w for w in warn)
+
+
+def test_pdf_exponents_formulas_and_separator(tmp_path):
+    import pymupdf
+    from editorium.importers import convert
+    doc = pymupdf.open()
+    body = "Un texte courant assez long pour remplir plusieurs lignes du corps de la page, " * 3
+    for n in range(3):
+        page = doc.new_page(width=420, height=595)
+        page.insert_text((40, 60), f"TITRE {n + 1}", fontsize=20)
+        page.insert_htmlbox(pymupdf.Rect(40, 80, 380, 200), f'<p style="font-size:11pt">{body}la force vive mv<sup style="font-size:7pt">2</sup> et a<sup style="font-size:7pt">x</sup> {"z" * n}.</p>')
+        if n == 0:
+            page.insert_text((40, 230), "Une dérivée :", fontsize=11)
+            page.insert_text((130, 224), "dx", fontsize=11)  # fraction dessinée : dx sur dy, barre entre les deux
+            page.draw_line((128, 228), (146, 228))
+            page.insert_text((130, 240), "dy", fontsize=11)
+            page.insert_text((150, 230), "suite de la phrase.", fontsize=11)
+            page.insert_text((40, 270), "Mot souligné", fontsize=11)  # soulignement : pas une fraction
+            page.draw_line((40, 272), (105, 272))
+            page.insert_text((40, 284), "et la ligne suivante du texte courant.", fontsize=11)
+            page.insert_text((200, 310), "*", fontsize=11)  # séparateur
+            page.insert_text((197, 330), "**", fontsize=11)
+    path = tmp_path / "a.pdf"
+    doc.save(path)
+    images = {}
+    md, stats, warn = convert(path, images)
+    assert "<!-- image ou équation absente : originaux/formule-1.png -->" in md and images["originaux/formule-1.png"].startswith(b"\x89PNG")
+    md, stats, warn = convert(path)  # sans dictionnaire d'images : repère simple
+    assert "mv² et aˣ" in md and "<!-- image ou équation absente -->" in md and "suite de la phrase" in md
+    assert "dx" not in md and "dy" not in md and "Mot souligné" in md and md.count("\n* * *\n") == 1
+    assert any("1 formules" in w for w in warn)
+
+
+def test_pdf_titles_from_its_table_of_contents(tmp_path):
+    import pymupdf
+    from editorium.importers import convert
+    doc = pymupdf.open()
+    prose = '<p style="font-size:11pt; text-align:justify">' + "Un texte courant assez long pour remplir plusieurs lignes pleines de la page. " * 12 + "</p>"
+    page = doc.new_page(width=420, height=595)  # page de titre : pas importée, ses tailles ne comptent pas
+    page.insert_text((60, 200), "GRAND TITRE", fontsize=40)
+    page.insert_text((60, 260), "Auteur", fontsize=16)
+    page = doc.new_page(width=420, height=595)  # table : retrait = niveau ; pas de numéros de page (« 1453 » fait partie du titre)
+    for y, (x, t) in enumerate([(40, "Table des matières"), (40, "Première partie"), (58, "Chapitre un"), (58, "Chapitre deux, 1453"), (40, "Seconde partie")]):
+        page.insert_text((x, 60 + 16 * y), t, fontsize=18 if y == 0 else 11)
+    for title, size in [("PREMIÈRE PARTIE", 24), ("CHAPITRE UN", 18), ("CHAPITRE DEUX, 1453", 14), ("SECONDE PARTIE", 24)]:
+        page = doc.new_page(width=420, height=595)
+        page.insert_text((40, 60), title, fontsize=size)  # « Chapitre deux » plus petit que « Chapitre un » : même niveau d'après la table
+        y = 90
+        if title == "CHAPITRE DEUX, 1453":  # section hors table : numéro seul sur sa ligne, puis le titre
+            page.insert_text((40, 90), "I", fontsize=14); page.insert_text((60, 90), "Une section", fontsize=14); y = 110
+        page.insert_htmlbox(pymupdf.Rect(40, y, 380, 560), prose)
+    path = tmp_path / "a.pdf"
+    doc.save(path)
+    md, stats, warn = convert(path)
+    heads = [l for l in md.splitlines() if l.startswith("#")]
+    assert heads == ["# PREMIÈRE PARTIE", "## CHAPITRE UN", "## CHAPITRE DEUX, 1453", "### I Une section", "# SECONDE PARTIE"], heads
+    assert "GRAND TITRE" not in md and "Table des matières" not in md and any("page de titre" in w for w in warn)
+    assert any("4 sur 4 entrées" in w for w in warn)
+
+
 def test_guessed_titles_skip_sentence_openers():
     body = ("Un long paragraphe de texte courant. " * 5).strip()
     paras = [body, "Allons plus loin.", body, "Une vraie section.", body]
@@ -230,3 +416,16 @@ def test_consecutive_numbered_lines_are_a_list_not_titles():
     body = ("Un long paragraphe de texte courant. " * 5).strip()
     md, _ = odt2md.convert([body, "1. Première question ?", "2. Seconde question ?", body, "3. Un vrai titre", body])
     assert r"## 3\. Un vrai titre" in md and "## 1" not in md and "## 2" not in md
+
+
+def test_import_summary_in_plain_words():
+    """Le résumé d'import de l'interface : pas de texte brut de la page de titre, pluriels justes, l'étape où chaque chose se règle."""
+    from editorium.importers import TIP, summary
+    out = summary({"h1": 3, "h2": 8, "notes": 119, "tableaux": 23},
+                  ["page de titre non importée (7 lignes avant le premier titre) : L’IMPÉRIALISME / <!-- image ou équation absente : originaux/1.png -->",
+                   "aucun titre natif ni table des matières : titres devinés par heuristique (peu fiable), à relire avec `revision`", TIP,
+                   "titres : 40 sur 42 entrées de la table des matières du PDF retrouvées (niveau d'après leur retrait dans la table), 5 autres d'après la taille"])
+    assert out[0] == "Votre texte est importé. Trouvé : 11 titres, 119 notes de bas de page et 23 tableaux."
+    assert "<!--" not in "".join(out) and "IMPÉRIALISME" not in "".join(out) and "revision" not in "".join(out)
+    assert out[1].startswith("La page de titre du fichier n'a pas été reprise") and "« Titres »" in out[2]
+    assert out[4] == "40 titres sur 42 retrouvés grâce à la table des matières du PDF, 5 autres devinés : à vérifier à l'étape « Titres »."

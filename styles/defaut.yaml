@@ -22,6 +22,7 @@ top_level: chapter    # chapter | part : ce que représente le niveau # (part : 
 numbering: none         # none | chapters | sections : numérotation automatique des titres
 chapter_start: right    # right (page impaire, pages blanches si besoin) | any
 even_pages: true        # nombre de pages pair (contrainte courante des imprimeurs)
+ragged_bottom: true     # page raccourcie pour éviter une ligne isolée : blanc en bas de page (false : espace réparti entre les paragraphes)
 quotes:                 # citations (blocs `>` du Markdown)
   indent_mm: 10         # retrait réduit, à gauche ET à droite
   italic: true
@@ -39,8 +40,11 @@ footnotes:
   size_scale: 0.85      # corps des notes de bas de page / corps du texte (numérotation : recommence à chaque chapitre)
 tables:
   size_scale: 0.85      # corps des tableaux / corps du texte
+  width: natural        # natural : largeur du contenu, centré (toute la largeur si besoin) ; full : toujours toute la largeur du texte
+  numbers_right: true   # colonnes de chiffres alignées à droite (en-têtes centrés)
+  header: harmonized    # harmonized : en-tête en gras droit, majuscule initiale ; original : tel que dans le fichier (aussi tableau par tableau)
 toc:                    # table des matières (générée par le moteur)
-  position: none        # none | end (en fin d'ouvrage)
+  position: start       # none | start (en début d'ouvrage) | end (en fin d'ouvrage)
   depth: chapter        # chapter (parties + chapitres) | section | subsection
   title: null           # null = « Table des matières » (langue du livre)
 front:                  # pages de début, facultatives (recto/verso) : faux-titre + verso blanc, page de titre + verso de mentions légales

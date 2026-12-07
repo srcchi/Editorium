@@ -89,6 +89,24 @@ def test_list_with_inner_list_and_missing_formula(tmp_path):
         decide(pub, second, "inserer", " ")
 
 
+def test_missing_formula_shows_its_original_image(tmp_path):
+    md = "# Un\n\nSoit <!-- image ou équation absente : originaux/formule-1.png --> ici.\n"
+    pub = _pub(tmp_path, md, CFG.replace("top_level: part\n", "top_level: chapter\n"))
+    (pub / "source" / "originaux").mkdir()
+    (pub / "source" / "originaux" / "formule-1.png").write_bytes(b"\x89PNG")
+    point = next(p for p in book(pub)["points"] if p["id"].startswith("tableaux:image_absente"))
+    assert point["image"] == "/original/originaux/formule-1.png" and "telle qu'elle est" in point["detail"]
+    s = serve(pub, open_browser=False)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        assert _ask(s, "GET", "/original/originaux/formule-1.png") == (200, b"\x89PNG")
+        assert _ask(s, "GET", "/original/originaux/../../config/publication.yaml")[0] == 404   # rien d'autre que les images d'origine
+    finally:
+        s.shutdown()
+    decide(pub, point["id"], "inserer", "√−1")
+    assert "Soit √−1 ici." in _text(pub)
+
+
 def test_config_decisions(tmp_path):
     pub = _pub(tmp_path, cfg="printing: {interior: {caliper_mm: 0.1}}\n")
     decide(pub, "structure:niveau_superieur:top", "top:chapter")
@@ -493,8 +511,73 @@ def test_books_can_be_put_in_the_bin_and_their_text_replaced_from_the_list(tmp_p
     try:
         donnees = base64.b64encode("Un texte.\n\nUn autre.\n".encode()).decode()
         status, body = _ask(s, "POST", "/api/importer-livre", {"nom": "b", "fichier": "t.txt", "donnees": donnees})[:2]
-        assert status == 200 and json.loads(body)["resume"][0].startswith("Texte importé")
+        assert status == 200 and json.loads(body)["resume"][0].startswith("Votre texte est importé")
         assert (lib / "b" / "source" / "t.md").is_file()
         assert _ask(s, "POST", "/api/supprimer-livre", {"nom": "b"})[0] == 200 and list_books(lib) == []
     finally:
         s.shutdown()
+
+
+def test_table_shows_merged_cells_and_header_rows(tmp_path):
+    """Le tableau s'affiche comme dans le livre ; l'indication d'en-tête reste hors du texte modifiable."""
+    pub = _pub(tmp_path, "# T\n\n<!-- tableau: 2 lignes d'en-tête -->\n| Année | Lettres | < |\n| --- | --- | --- |\n"
+                         "|  | reçues | expédiées |\n| 1870 | 6 135 | 6 292 |\n", "title: T\nauthor: A\n")
+    b = next(b for s in book(pub)["sections"] for b in s["blocs"] if b["md"].startswith("|"))
+    assert '<th colspan="2">Lettres</th>' in b["html"] and "<th>Reçues</th>" in b["html"] and "<td>1870</td>" in b["html"]
+    assert "&lt;" not in b["html"] and "<!--" not in b["md"]
+    edit_block(pub, b["id"], b["md"], b["md"].replace("6 135", "6 136"))
+    assert "<!-- tableau: 2 lignes d'en-tête -->\n| Année" in _text(pub) and "6 136" in _text(pub)
+
+
+def test_table_answers_header_rows_or_text(tmp_path):
+    """« Ce tableau est-il correct ? » : nombre de lignes d'en-tête, ou ce n'est pas un tableau (chaque case devient un paragraphe)."""
+    md = ("# T\n\n<!-- tableau: 2 lignes d'en-tête -->\n| Année | Lettres | < |\n| --- | --- | --- |\n"
+          "|  | reçues | expédiées |\n| 1870 | 6 135<br>env. | a \\| b |\n\nFin.\n")
+    pub = _pub(tmp_path, md, "title: T\nauthor: A\n")
+    p = _point(pub, "tableaux:tableau")
+    assert "3 lignes dont 2 lignes d'en-tête" in p["detail"]
+    assert [c["cle"] for c in p["choix"]] == ["accepter", "entete:0", "entete:1", "entete-origine", "pas-tableau"]   # 3 lignes : au plus 2 d'en-tête
+    decide(pub, p["id"], "entete-origine")   # en-tête gardé tel que dans le fichier, pour ce tableau seulement
+    b = next(b for s in book(pub)["sections"] for b in s["blocs"] if b["md"].startswith("|"))
+    assert "<!-- tableau: 2 lignes d'en-tête, en-tête d'origine -->\n| Année" in _text(pub) and "<th>reçues</th>" in b["html"]
+    decide(pub, p["id"], "entete:1")
+    assert "<!--" not in _text(pub) and _point(pub, "tableaux:tableau")["choisi"] == "entete:1"
+    decide(pub, p["id"], "entete:0")
+    b = next(b for s in book(pub)["sections"] for b in s["blocs"] if b["md"].startswith("|"))
+    assert "<!-- tableau: 0 lignes d'en-tête -->\n| Année" in _text(pub) and "<td>Année</td>" in b["html"]
+    decide(pub, p["id"], "pas-tableau")
+    assert _text(pub) == "# T\n\nAnnée\n\nLettres\n\nreçues\n\nexpédiées\n\n1870\n\n6 135\n\nenv.\n\na | b\n\nFin.\n"
+    undo(pub, p["id"])
+    assert _text(pub) == md
+
+
+def test_table_title_question(tmp_path):
+    """Ligne courte sans ponctuation finale juste au-dessus d'un tableau : « Titre du tableau ? » ; « Oui » la marque, montrée centrée."""
+    md = ("# T\n\nCela donne le tableau suivant :\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
+          "Texte.\n\nDépôts (en millions)\n\n<!-- tableau: 2 lignes d'en-tête -->\n| C | D |\n| --- | --- |\n| E | F |\n| 3 | 4 |\n")
+    pub = _pub(tmp_path, md, "title: T\nauthor: A\n")
+    titres = [p for p in book(pub)["points"] if p["id"].startswith("tableaux:titre_tableau")]
+    assert len(titres) == 1 and titres[0]["bloc"] == "texte.md:11" and titres[0]["question"] == "Titre du tableau ?"
+    decide(pub, titres[0]["id"], "titre-tableau")
+    assert "Texte.\n\n<!-- titre du tableau -->\nDépôts (en millions)\n\n<!--" in _text(pub)
+    b = next(b for s in book(pub)["sections"] for b in s["blocs"] if "Dépôts" in b["md"])
+    assert b["md"] == "Dépôts (en millions)" and 'class="titre-tableau"' in b["html"]
+    assert not [p for p in book(pub)["points"] if p["id"].startswith("tableaux:titre_tableau") and not p["choisi"]]
+    undo(pub, titres[0]["id"])
+    assert _text(pub) == md
+
+
+def test_title_case(tmp_path):
+    """Casse des titres : en phrase (numérotation, appels de note et caractères échappés gardés) ou en majuscules ; un seul Ctrl+Z."""
+    from editorium.interface import recase, set_case
+    assert recase("## IV. — L'IMPÉRIALISME, STADE[^Ab] SUPRÊME", "phrase") == "## IV. — L'impérialisme, stade[^Ab] suprême"
+    assert recase(r"# a) « LA GUERRE » \A", "phrase") == r"# a) « La guerre » \A"   # caractère échappé : gardé
+    assert recase("### L'œuvre de Marx[^n1]", "majuscules") == "### L'ŒUVRE DE MARX[^n1]"
+    pub = _pub(tmp_path, "# PREMIER TITRE\n\nTexte.\n\n# Second titre\n\nFin.\n", "title: T\nauthor: A\n")
+    titres = [{"bloc": b["id"], "ancien": b["md"]} for s in book(pub)["sections"] for b in s["blocs"] if b["niveau"]]
+    set_case(pub, "phrase", titres)
+    assert _text(pub) == "# Premier titre\n\nTexte.\n\n# Second titre\n\nFin.\n"   # le second, déjà en phrase, n'est pas touché
+    undo_edit(pub)
+    assert _text(pub).startswith("# PREMIER TITRE")
+    with pytest.raises(ValueError, match="Seuls des titres"):
+        set_case(pub, "majuscules", [{"bloc": "texte.md:3", "ancien": "Texte."}])

@@ -54,7 +54,9 @@ nav small { color:var(--doux); font-weight:400; margin-left:5px; font-variant-nu
 .bloc > :first-child { margin-top:.4em; } .bloc > :last-child { margin-bottom:.4em; }
 .bloc h1, .bloc h2 { font-size:24px; line-height:1.3; } .bloc h3 { font-size:20px; } .bloc h4, .bloc h5, .bloc h6 { font:600 17px/1.4 system-ui, sans-serif; }
 .bloc blockquote { margin:0 0 0 30px; font-style:italic; }
-.bloc table { border-collapse:collapse; font-size:.86em; } .bloc td, .bloc th { text-align:left; padding:3px 8px 3px 0; vertical-align:top; border-bottom:1px solid var(--trait); }
+.bloc table { border-collapse:collapse; font-size:.86em; margin:0 auto; } .bloc td, .bloc th { text-align:left; padding:3px 8px 3px 0; vertical-align:top; border-bottom:1px solid var(--trait); }
+.bloc th { text-align:center; } .bloc p.titre-tableau { text-align:center; font-weight:600; font-size:.86em; text-indent:0; }
+.bloc th[colspan] { text-align:center; } /* cellule fusionnée : centrée comme dans le livre */
 .bloc { position:relative; }
 .bloc .modif { position:absolute; right:6px; top:4px; font:13px system-ui, sans-serif; opacity:0; display:flex; gap:4px; } .bloc .modif select { font:inherit; }
 .bloc:hover .modif, .bloc .modif:focus-within { opacity:1; }
@@ -88,6 +90,7 @@ dialog h2 { font-size:18px; margin-bottom:10px; }
 .compare .signal { float:right; font-size:13px; margin-left:10px; }
 .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
 .fort { background:var(--vert); border-color:var(--vert); color:#fff; }
+.original { display:block; max-width:100%; max-height:180px; margin:6px 0; background:#fff; border:1px solid var(--trait); border-radius:4px; }
 .symboles { margin-top:6px; font-size:.9em; } .symboles [role=tablist] { display:flex; flex-wrap:wrap; border-bottom:1px solid var(--trait); }
 .symboles [role=tab] { border:0; border-bottom:2px solid transparent; border-radius:0; padding:2px 7px; background:none; color:var(--doux); }
 .symboles [role=tab][aria-selected=true] { border-bottom-color:var(--vert); color:var(--encre); font-weight:600; }
@@ -239,6 +242,7 @@ function bulle(p, classe) {
   const genre = p.question ? '' : `<div class="genre ${p.niveau}">${p.niveau === 'erreur' ? 'Erreur' : p.niveau === 'piste' ? 'Peu probable' : 'À vérifier'}</div>`;
   return `<div class="${classe}${fait(p) ? ' faite' : ''}${p.id === actif ? ' actif' : ''}" data-pt="${ech(p.id)}">${p.question ? `<strong>${sup(p.question)}</strong>` : p.detail ? genre : ''}`
     + (p.detail ? `<p class="detail">${sup(p.detail)}</p>` : '')
+    + (p.image && !fait(p) ? `<img class="original" src="${ech(p.image)}" alt="La formule ou l’image dans le document d’origine">` : '')
     + `<div class="choix">${champ}${p.choix.map(c => `<button data-choix="${ech(c.cle)}" aria-pressed="${c.cle === p.choisi}">${ech(c.libelle)}</button>`).join('')}</div>`
     + (p.symboles && !fait(p) ? `<div class="symboles"><div role="tablist">${p.symboles.map(([n], i) => `<button role="tab" data-onglet="${i}" aria-selected="${!i}">${ech(n)}</button>`).join('')}</div>`
       + p.symboles.map(([n, l], i) => `<div class="signes" role="tabpanel" aria-label="${ech(n)}" ${i ? 'hidden' : ''}>${l.map(s => `<button data-sym="${ech(s)}" aria-label="Insérer ${ech(s)}">${ech(s)}</button>`).join('')}</div>`).join('') + '</div>' : '') + '</div>';
@@ -281,10 +285,11 @@ function plan() { // tous les titres du livre, avec les points à trancher qu'il
   const dans = l.findLastIndex(x => x.rang <= ici);
   L.titresPlan = l.map(x => x.id);
   const niv = Object.entries(L.niveaux);
-  let html = '<h2>Plan du livre</h2>' + `<div class="niveaux"><button class="lien" data-act="niv-mode">${modeNiv ? 'Terminer' : 'Changer le niveau de plusieurs titres'}</button>`
+  let html = '<h2>Plan du livre</h2>' + `<div class="niveaux"><button class="lien" data-act="niv-mode">${modeNiv ? 'Terminer' : 'Changer le niveau ou la casse de titres'}</button>`
     + (modeNiv ? `<span>${choisis.size ? choisis.size + ' titre' + (choisis.size > 1 ? 's' : '') + ' choisi' + (choisis.size > 1 ? 's' : '') : 'Cochez les titres (Maj+clic : une série).'}</span>`
       + `<label>Nouveau niveau <select id="niv-sel">${niv.map(([n, nom]) => `<option value="${ech(n)}">${ech(n)} : ${ech(nom.toLowerCase())}</option>`).join('')}</select></label>`
-      + `<span class="choix"><button class="fort" data-act="niv-appliquer" ${choisis.size ? '' : 'disabled'}>Appliquer</button><button data-act="niv-rien" ${choisis.size ? '' : 'disabled'}>Tout décocher</button></span>` : '') + '</div>';
+      + `<span class="choix"><button class="fort" data-act="niv-appliquer" ${choisis.size ? '' : 'disabled'}>Appliquer</button><button data-act="niv-rien" ${choisis.size ? '' : 'disabled'}>Tout décocher</button></span>`
+      + `<span class="choix">Casse : <button data-act="casse" data-casse="phrase" ${choisis.size ? '' : 'disabled'}>Première lettre seule en majuscule</button><button data-act="casse" data-casse="majuscules" ${choisis.size ? '' : 'disabled'}>TOUT EN MAJUSCULES</button></span>` : '') + '</div>';
   let replie = 99;
   l.forEach((x, k) => {
     if (x.n > replie) return; replie = 99;
@@ -368,7 +373,9 @@ async function reglages() { // charte, papier et couverture ; les travaux longs 
   if (enCours) { await new Promise(ok => setTimeout(ok, 1500)); if (dlg.open && $('#r-papier')) return reglages(); }
 }
 const VALEURS = { left:'à gauche', center:'centrés', serif:'avec empattement', sans:'sans empattement', none:'aucune', chapters:'chapitres',
-  sections:'chapitres et intertitres', right:'page de droite', any:'n’importe quelle page' }; // valeurs de la configuration, en clair
+  sections:'chapitres et intertitres', right:'page de droite', any:'n’importe quelle page',
+  start:'en début d’ouvrage', end:'en fin d’ouvrage', chapter:'parties et chapitres', section:'jusqu’aux intertitres', subsection:'jusqu’aux sous-intertitres',
+  natural:'largeur du contenu, centrés', full:'toute la largeur du texte', harmonized:'gras droit, majuscule initiale', original:'tel que dans le fichier' }; // valeurs de la configuration, en clair
 function champ(f) { // un réglage de la charte : saisie selon le type, repère « modifié » et retour à la valeur de la charte
   const v = f.valeur, id = `data-champ="${ech(f.chemin)}"`, nom = x => x === true ? 'oui' : x === false ? 'non' : VALEURS[x] || String(x).replace('.', ',');
   const ctl = f.type === 'bool' ? `<input type="checkbox" ${id} ${v ? 'checked' : ''}>`
@@ -474,6 +481,11 @@ document.addEventListener('click', async e => {
     if (!await poster('/api/niveaux', { niveau:Number($('#niv-sel').value), titres })) return rendre();
     choisis.clear(); rendre(); return dire(n + (n > 1 ? ' titres changés de niveau' : ' titre changé de niveau') + ' (Ctrl+Z pour annuler).');
   }
+  if (d.act === 'casse') {
+    const blocs = Object.fromEntries(L.sections.flatMap(x => x.blocs).map(x => [x.id, x])), n = choisis.size;
+    if (!await poster('/api/casse', { casse:d.casse, titres:[...choisis].map(id => ({ bloc:id, ancien:blocs[id].md })) })) return rendre();
+    choisis.clear(); rendre(); return dire((n > 1 ? n + ' titres changés' : 'Titre changé') + (d.casse === 'phrase' ? ' : remettez à la main la majuscule des noms propres (✎ Modifier).' : '.') + ' Ctrl+Z pour annuler.');
+  }
   if (d.act === 'section-suivante') {
     if (!L.relu.includes(L.sections[sec].nom)) await poster('/api/relu', { section:L.sections[sec].nom, relu:true });
     if (sec < L.sections.length - 1) { sec++; actif = null; rendre(); $('#feuille').scrollTop = 0; } return;
@@ -527,7 +539,8 @@ const resume = h => (h.quoi[0].toLowerCase() + h.quoi.slice(1)) + (h.detail ? ' 
 // shortcut: le rang compte les repères d'une LIGNE ; un paragraphe sur plusieurs lignes avec plusieurs repères peut les mélanger, à revoir si ça arrive
 function formules(b) {
   const ps = L.points.filter(p => p.bloc === b.id && p.rang !== undefined && !fait(p));
-  return !ps.length ? b.html : b.html.split(L.manque).map((m, k) => !k ? m : ((p => p ? `<mark class="formule" data-f="${ech(p.id)}">${ech(p.valeur || 'formule à écrire')}</mark>` : L.manque)(ps.find(p => p.rang === k - 1))) + m).join('');
+  const reperes = b.html.match(new RegExp(L.manque, 'g')) || [];  // repère simple, ou avec l'image d'origine (« : originaux/3.png »)
+  return !ps.length ? b.html : b.html.split(new RegExp(L.manque)).map((m, k) => !k ? m : ((p => p ? `<mark class="formule" data-f="${ech(p.id)}">${ech(p.valeur || 'formule à écrire')}</mark>` : reperes[k - 1])(ps.find(p => p.rang === k - 1))) + m).join('');
 }
 const majFormule = i => { const c = i.closest('[data-pt]'), m = c && document.querySelector(`mark[data-f="${CSS.escape(c.dataset.pt)}"]`); if (m) m.textContent = i.value.trim() || 'formule à écrire'; };
 document.addEventListener('input', e => e.target.matches('.champ') && majFormule(e.target));

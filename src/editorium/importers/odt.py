@@ -77,37 +77,94 @@ def _number_headings(xml, styles):
 
 
 MISSING = "<!-- image ou équation absente -->"  # repère laissé dans le texte, signalé par la relecture, jamais imprimé
+# forme avec l'image d'origine, rangée dans source/ du livre et montrée par l'interface : <!-- image ou équation absente : originaux/3.png -->
+MISSING_RE = re.compile(r"<!-- image ou équation absente(?: : (originaux/[\w.-]+))? -->")
+
+
+def missing(image=None):
+    """Repère d'une image ou équation perdue, avec le chemin de son image d'origine (relatif à source/) s'il y en a une."""
+    return MISSING.replace(" -->", f" : {image} -->") if image else MISSING
+
+
+def keep_image(images, name, data):
+    """Repère d'une image perdue ; son original est ajouté à `images` (si fourni) quand un navigateur sait l'afficher
+    (png, jpeg, gif, svg : pas les .wmf/.emf de Word, qui restent un repère sans image)."""
+    stem, _, ext = name.rsplit("/", 1)[-1].rpartition(".")
+    ext = ext.lower().replace("jpeg", "jpg")
+    if images is None or not stem or ext not in ("png", "jpg", "gif", "svg"):
+        return MISSING
+    key = "originaux/" + re.sub(r"[^\w-]|_", "-", stem) + "." + ext  # « _ » serait échappé en Markdown (\_), cassant le repère
+    images[key] = data
+    return missing(key)
+
+
+MERGED = "<"  # cellule fusionnée avec celle de gauche (une cellule qui ne contiendrait que « < » serait lue ainsi)
+# précède un tableau : nombre de lignes d'en-tête (1 si absent) et/ou « en-tête d'origine » (en-tête non harmonisé, cf. tables.header)
+TABLE_HEAD = re.compile(r"<!--\s*tableau\s*:\s*(?:(\d+) lignes? d'en-tête)?\s*,?\s*(en-tête d'origine)?\s*-->")
+TABLE_TITLE = "<!-- titre du tableau -->"  # précède le paragraphe qui sert de titre au tableau suivant
+
+
+def table_directive(head: int = 1, original: bool = False) -> list[str]:
+    """L'indication à écrire avant un tableau (aucune quand tout est par défaut)."""
+    parts = ([f"{head} lignes d'en-tête"] if head != 1 else []) + (["en-tête d'origine"] if original else [])
+    return [f"<!-- tableau: {', '.join(parts)} -->"] if parts else []
+
+
+def table_head(m) -> tuple[int, bool]:
+    """(lignes d'en-tête, en-tête d'origine) d'après une indication `TABLE_HEAD` trouvée, ou None."""
+    return (int(m[1]) if m and m[1] else 1), bool(m and m[2])
+
+
+def is_table(rows) -> bool:
+    """Vrai tableau : 2 lignes et 2 colonnes au moins (sinon cadre de mise en page, dont le texte reste du texte)."""
+    return len(rows) > 1 and max(map(len, rows)) > 1
 
 
 def table_md(rows):
-    """Tableau Markdown ; la première ligne sert d'en-tête. Cellules déjà en Markdown."""
+    """Tableau Markdown ; cellules déjà en Markdown, `MERGED` pour une cellule fusionnée à gauche. En-tête : la première ligne, et
+    chaque ligne qui suit une ligne à cellules fusionnées (« Capitaux » au-dessus de « Province | Paris ») si elle
+    n'a aucun nombre seul dans une cellule non fusionnée (sinon ce sont des données ; « 1876 » sur deux colonnes reste un en-tête) ;
+    indiqué avant le tableau quand il y en a plusieurs."""
     n = max(map(len, rows))
-    line = lambda r: "| " + " | ".join(c.replace("|", "\\|") for c in r + [""] * (n - len(r))) + " |"
-    return "\n".join([line(rows[0]), "|" + " --- |" * n, *map(line, rows[1:])])
+    rows = [[c.strip() for c in r] + [""] * (n - len(r)) for r in rows]
+    data = lambda r: any(re.search(r"\d", c) and not re.search(r"[^\W\d_]", c) and r[i + 1:i + 2] != [MERGED] for i, c in enumerate(r))
+    head = 1
+    while head < len(rows) - 1 and MERGED in rows[head - 1] and not data(rows[head]):
+        head += 1
+    line = lambda r: "| " + " | ".join(c.replace("|", "\\|") for c in r) + " |"
+    return "\n".join(table_directive(head) + [line(rows[0]), "|" + " --- |" * n, *map(line, rows[1:])])
 
 
 def _encode_tables(xml):
-    """Vrais tableaux (2 lignes et 2 colonnes au moins) -> un seul paragraphe « \\x04 » : lignes \\x05, cellules \\x06, alinéas \\x07.
-    shortcut: une cellule fusionnée n'est remplie qu'une fois (les autres restent vides) ; à revoir si un livre l'exige."""
+    """Vrais tableaux -> un seul paragraphe « \\x04 » : lignes \\x05, cellules \\x06, alinéas \\x07.
+    shortcut: une cellule fusionnée en hauteur reste vide dessous (pas de \\multirow) ; à revoir si un livre l'exige."""
     def encode(m):
         rows = []
         for r in re.findall(r"<table:table-row\b.*?</table:table-row>", m[0], re.S):
-            cells = []
-            for attrs, c in re.findall(r"<table:(?:covered-)?table-cell\b([^>]*?)(?:/>|>(.*?)</table:(?:covered-)?table-cell>)", r, re.S):
+            cells, left = [], 0  # left : cellules encore couvertes par une fusion en largeur
+            for tag, attrs, c in re.findall(r"<table:((?:covered-)?table-cell)\b([^>]*?)(?:/>|>(.*?)</table:(?:covered-)?table-cell>)", r, re.S):
                 paras = [p for p in re.findall(r"<text:[ph]\b[^>]*?(?<!/)>(.*?)</text:[ph]>", c, re.S) if _clean(p)]
                 repeat = re.search(r'columns-repeated="(\d+)"', attrs)
-                cells += ["\x07".join(paras)] * (int(repeat[1]) if repeat else 1)
+                for _ in range(int(repeat[1]) if repeat else 1):
+                    if tag == "table-cell":
+                        span = re.search(r'columns-spanned="(\d+)"', attrs)
+                        cells.append("\x07".join(paras))
+                        left = int(span[1]) - 1 if span else 0
+                    else:  # couverte : à gauche par une fusion en largeur, sinon par une fusion en hauteur (vide)
+                        cells.append("\x0e" if left else "")
+                        left = max(left - 1, 0)
             rows.append(cells)
-        if len(rows) < 2 or max(map(len, rows)) < 2:  # cadre de mise en page : son texte reste du texte
+        if not is_table(rows):
             return m[0]
         return "<text:p>\x04" + "\x05".join("\x06".join(r) for r in rows) + "</text:p>"
 
     return re.sub(r"<table:table[ >].*?</table:table>", encode, xml, flags=re.S)
 
 
-def paragraphs(path, notes=None, native=False):
+def paragraphs(path, notes=None, native=False, images=None):
     """Paragraphes du texte. Si `notes` (liste) est fournie, les notes de bas de page natives sont remplacées
-    par un appel `[^n]` et leur texte est ajouté à `notes` (dans l'ordre)."""
+    par un appel `[^n]` et leur texte est ajouté à `notes` (dans l'ordre). Si `images` (dictionnaire) est fourni, l'image
+    d'un cadre perdu y est ajoutée ({"originaux/<nom>": octets}) et nommée dans son repère."""
     z = zipfile.ZipFile(path)
     xml = z.read("content.xml").decode("utf8")
     styles = z.read("styles.xml").decode("utf8") if "styles.xml" in z.namelist() else ""
@@ -124,7 +181,12 @@ def paragraphs(path, notes=None, native=False):
     xml = re.sub(r"<text:note [^>]*>.*?</text:note>", take_note, xml, flags=re.S)
     if native:  # titres natifs : « \x01<niveau> » devant le texte ; table des matières intégrée ignorée
         xml = re.sub(r"<text:table-of-content .*?</text:table-of-content>", "", xml, flags=re.S)
-        xml = re.sub(r"<draw:frame\b(?:(?!<draw:text-box).)*?</draw:frame>", html.escape(MISSING), xml, flags=re.S)
+        def frame(m):
+            href = re.search(r'xlink:href="(Pictures/[^"]+\.(?:png|jpe?g|gif|svg))"', m[0])
+            if images is None or not href or href[1] not in z.namelist():
+                return html.escape(MISSING)
+            return html.escape(keep_image(images, href[1], z.read(href[1])))
+        xml = re.sub(r"<draw:frame\b(?:(?!<draw:text-box).)*?</draw:frame>", frame, xml, flags=re.S)
         xml = _encode_tables(xml)
         last = 0  # niveau du dernier vrai titre
         for tag, attrs, p in re.findall(r"<text:(p|h)\b([^>]*?)(?<!/)>(.*?)</text:\1>", xml, re.S):
@@ -223,6 +285,10 @@ def convert(paras, skip=0, toc=None):
     has_part = any(PART.match(p) and len(p) <= 120 for p in paras)  # motifs lexicaux : niveaux relatifs (partie > chapitre)
     last_number = 0  # un nombre seul est un titre seulement dans la suite 1, 2, 3… (sinon : numéro de page)
     for i, p in enumerate(paras):
+        if p.startswith("\x08"):  # citation repérée par l'importeur (PDF : petit corps au-dessus des notes)
+            stats["citations"] = stats.get("citations", 0) + 1
+            out.append("> " + md_escape(p[1:]))
+            continue
         prev = paras[i - 1] if i else "."
         nxt = paras[i + 1] if i + 1 < len(paras) else ""
         m = re.match(r"^([IVXL]+) ?: ?(.*)$", p)  # « IV : TITRE » : numéro d'éditeur, on garde le titre
@@ -284,9 +350,12 @@ def convert_native(paras, skip=0):
         elif p.startswith("\x08"):
             stats["citations"] = stats.get("citations", 0) + 1
             out.append("> " + md_escape(p[1:]))
+        elif p == "*":  # séparateur (importeur PDF)
+            out.append("* * *")
         elif p.startswith("\x04"):
             stats["tableaux"] = stats.get("tableaux", 0) + 1
-            out.append(table_md([["<br>".join(map(md_escape, c.split("\x07"))) for c in r.split("\x06")] for r in p[1:].split("\x05")]))
+            out.append(table_md([[MERGED if c == "\x0e" else "<br>".join(map(md_escape, c.split("\x07"))) for c in r.split("\x06")]
+                                 for r in p[1:].split("\x05")]))
         else:
             out.append(md_escape(p))
     return "\n\n".join(out) + "\n", stats

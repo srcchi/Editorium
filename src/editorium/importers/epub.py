@@ -1,22 +1,26 @@
 """EPUB -> paragraphes (même convention que rtf.parse : « \x01<niveau> texte » pour un titre h1..h6), sans dépendance.
 
 Ordre de lecture = spine du fichier OPF ; le document de navigation est ignoré. Niveaux relatifs (le plus haut titre trouvé = 1).
-Perdus (comme pour .odt) : italique/gras, notes de bas de page (les <aside> sont ignorées), images, tableaux.
+Perdus (comme pour .odt) : italique/gras, notes de bas de page (les <aside> sont ignorées), tableaux ; une image devient un repère
+« image ou équation absente » avec son original (si `images` est fourni).
 """
 import posixpath
 import re
 import zipfile
 from html.parser import HTMLParser
+from urllib.parse import unquote
 from xml.etree import ElementTree as ET
+
+from .odt import MISSING, keep_image
 
 BLOCKS = {"p", "div", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "section", "tr", "dd", "dt", "pre"}
 SKIP = {"head", "script", "style", "aside", "nav"}
 
 
 class _Text(HTMLParser):
-    def __init__(self):
+    def __init__(self, picture=None):
         super().__init__(convert_charrefs=True)
-        self.paras, self.buf, self.level, self.skip = [], [], None, 0
+        self.paras, self.buf, self.level, self.skip, self.picture = [], [], None, 0, picture
 
     def _flush(self):
         text = re.sub(r"[ \t\r\n]+", " ", "".join(self.buf).replace("\xa0", "\x00")).replace("\x00", "\xa0").strip()
@@ -33,6 +37,9 @@ class _Text(HTMLParser):
                 self.level = int(tag[1])
         elif tag == "br":
             self.buf.append(" ")
+        elif tag in ("img", "image") and self.picture and not self.skip:  # <image> : image dans un <svg> (couverture)
+            src = dict(attrs).get("src") or dict(attrs).get("xlink:href") or dict(attrs).get("href")
+            self.buf.append(" " + self.picture(src) + " ")
 
     def handle_endtag(self, tag):
         if tag in SKIP:
@@ -45,8 +52,8 @@ class _Text(HTMLParser):
             self.buf.append(data)
 
 
-def parse(path):
-    """(paragraphes, titres natifs trouvés ?)"""
+def parse(path, images=None):
+    """(paragraphes, titres natifs trouvés ?) ; `images` (dictionnaire, facultatif) reçoit les originaux des images."""
     z = zipfile.ZipFile(path)
     root = ET.fromstring(z.read("META-INF/container.xml"))
     opf_path = next(e.get("full-path") for e in root.iter() if e.tag.endswith("rootfile"))
@@ -58,8 +65,13 @@ def parse(path):
         item = manifest.get(ref.get("idref"))
         if item is None or "nav" in (item.get("properties") or "") or "html" not in (item.get("media-type") or ""):
             continue
-        p = _Text()
-        p.feed(z.read(posixpath.normpath(posixpath.join(base, item.get("href")))).decode("utf-8", "replace"))
+        page = posixpath.normpath(posixpath.join(base, item.get("href")))
+
+        def picture(src, page=page):
+            name = posixpath.normpath(posixpath.join(posixpath.dirname(page), unquote(src.split("#")[0]))) if src else ""
+            return keep_image(images, name, z.read(name)) if name in z.namelist() else MISSING
+        p = _Text(picture)
+        p.feed(z.read(page).decode("utf-8", "replace"))
         p._flush()
         paras += p.paras
     levels = [int(q[1]) for q in paras if q.startswith("\x01") for q in [q.split(" ", 1)[0]]]
