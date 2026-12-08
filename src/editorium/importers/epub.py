@@ -1,7 +1,7 @@
 """EPUB -> paragraphes (même convention que rtf.parse : « \x01<niveau> texte » pour un titre h1..h6), sans dépendance.
 
 Ordre de lecture = spine du fichier OPF ; le document de navigation est ignoré. Niveaux relatifs (le plus haut titre trouvé = 1).
-Perdus (comme pour .odt) : italique/gras, notes de bas de page (les <aside> sont ignorées), tableaux ; une image devient un repère
+Perdus (comme pour .odt) : italique/gras, notes de bas de page (les <aside> sont ignorées) ; tableaux gardés (paragraphe « \x04 », cf. odt.table_para) ; une image devient un repère
 « image ou équation absente » avec son original (si `images` est fourni).
 """
 import posixpath
@@ -11,9 +11,10 @@ from html.parser import HTMLParser
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 
-from .odt import MISSING, keep_image
+from .odt import MISSING, is_table, keep_image
 
-BLOCKS = {"p", "div", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "section", "tr", "dd", "dt", "pre"}
+BLOCKS = {"p", "div", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "section", "dd", "dt", "pre", "caption"}
+TABLE = {"table", "tr", "td", "th"}
 SKIP = {"head", "script", "style", "aside", "nav"}
 
 
@@ -21,6 +22,33 @@ class _Text(HTMLParser):
     def __init__(self, picture=None):
         super().__init__(convert_charrefs=True)
         self.paras, self.buf, self.level, self.skip, self.picture = [], [], None, 0, picture
+        # tableau en cours : lignes, ligne, rang du 1er paragraphe de la case ; tables = profondeur (un tableau dans une case reste du texte)
+        self.rows, self.row, self.start, self.tables = [], [], 0, 0
+
+    def _table_tag(self, tag, attrs, end):
+        """<table>, <tr>, <td>/<th> : les paragraphes d'une case sont repris dans le paragraphe « \\x04 » du tableau (cf. odt.table_para)."""
+        outer = self.tables == 1
+        if not end and tag == "table":
+            self.tables += 1
+            if self.tables == 1:
+                self.rows = []
+        elif end and tag == "table" and self.tables:
+            self.tables -= 1
+            if outer:  # un cadre d'une seule case (mise en page) : ses alinéas restent du texte
+                self.paras += (["\x04" + "\x05".join("\x06".join(r) for r in self.rows)] if is_table(self.rows)
+                               else [q for r in self.rows for c in r if c != "\x0e" for q in c.split("\x07") if q])
+        elif outer and tag == "tr":
+            if end:
+                self.rows.append(self.row)
+            self.row = []
+        elif outer and tag in ("td", "th"):
+            if not end:
+                self.start, span = len(self.paras), dict(attrs).get("colspan") or "1"
+                self.span = int(span) if span.isdigit() else 1
+            else:
+                self.row.append("\x07".join(re.sub(r"^\x01\d ", "", p) for p in self.paras[self.start:]))
+                del self.paras[self.start:]
+                self.row += ["\x0e"] * (self.span - 1)
 
     def _flush(self):
         text = re.sub(r"[ \t\r\n]+", " ", "".join(self.buf).replace("\xa0", "\x00")).replace("\x00", "\xa0").strip()
@@ -31,6 +59,9 @@ class _Text(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in SKIP:
             self.skip += 1
+        elif tag in TABLE and not self.skip:
+            self._flush()
+            self._table_tag(tag, attrs, False)
         elif tag in BLOCKS:
             self._flush()
             if re.fullmatch(r"h[1-6]", tag):
@@ -44,6 +75,9 @@ class _Text(HTMLParser):
     def handle_endtag(self, tag):
         if tag in SKIP:
             self.skip = max(0, self.skip - 1)
+        elif tag in TABLE and not self.skip:
+            self._flush()
+            self._table_tag(tag, [], True)
         elif tag in BLOCKS:
             self._flush()
 

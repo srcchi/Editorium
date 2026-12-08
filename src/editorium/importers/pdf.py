@@ -284,6 +284,24 @@ def _toc_levels(paras, hsize, entries):
     return out, lost, guessed
 
 
+def _table_pages(doc, first: int) -> list[int]:
+    """Numéros (à partir de 1) des pages, depuis l'index `first`, qui ont l'air d'avoir un tableau : des filets horizontaux de même étendue
+    à au moins 3 hauteurs (des mots soulignés sont sur une même ligne). Le PDF ne garde pas la structure d'un tableau (ses cases
+    deviennent des lignes de texte) : l'import le signale seulement.
+    shortcut: un tableau sans filets n'est pas vu (find_tables de PyMuPDF le verrait, mais 1 s par page) ; à revoir si un livre en a."""
+    found = []
+    for page in doc.pages(first):
+        rows = {}  # (début, fin) du filet -> hauteurs où on le trouve
+        for d in page.get_drawings():
+            for it in d["items"]:
+                r = pymupdf.Rect(it[1], it[2]) if it[0] == "l" else it[1] if it[0] == "re" else None
+                if r is not None and r.height < 2 and r.width > 40:
+                    rows.setdefault((round(r.x0), round(r.x1)), set()).add(round(r.y0))
+        if any(len(ys) >= 3 for ys in rows.values()):
+            found.append(page.number + 1)
+    return found
+
+
 def parse(path, images=None):
     """(paragraphes, notes de bas de page, avertissements) ; les paragraphes portent les appels `[^k]`, k = rang dans la liste des notes, à partir de 1."""
     doc = pymupdf.open(path)
@@ -356,6 +374,8 @@ def parse(path, images=None):
         text_pages = {l[0] for l in kept if abs(l[5] - body) <= 0.5}
         first_text = min(text_pages) if text_pages else 0
         sizes = sorted({l[5] for l in kept if l[5] >= body + 0.9 and l[0] >= first_text}, reverse=True)
+    if tables := _table_pages(doc, kept[0][0] if kept else 0):
+        warn.append(f"tableaux non repris (leurs cases sont devenues du texte), pages du PDF : {', '.join(map(str, tables))}")
     hsize = {}  # rang du paragraphe-titre -> taille
     quotes = [l for l in kept if small(l)]
     qright = Counter(round(l[2]) for l in quotes).most_common(1)[0][0] if quotes else right

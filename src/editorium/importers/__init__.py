@@ -50,13 +50,16 @@ def _odt(path: Path, images=None):
 
 def _rtf(path: Path, images=None):
     paras, notes = rtf.parse(path.read_text(encoding="latin-1"), images)
-    if not any(p.startswith("\x01") for p in paras):
-        return "\n\n".join(odt.md_escape(p) for p in paras) + "\n", {}, ["aucun style de titre dans le RTF : aucun titre détecté", TIP]
-    md, stats = odt.convert_native(paras)
+    warn = []
+    if any(p.startswith("\x01") for p in paras):
+        md, stats = odt.convert_native(paras)
+    else:
+        stats, warn = {}, ["aucun style de titre dans le RTF : aucun titre détecté", TIP]
+        md = "\n\n".join(odt.table_para(p, stats) if p.startswith("\x04") else odt.md_escape(p) for p in paras) + "\n"
     if notes:
         md += "\n" + "\n".join(f"[^{i}]: {odt.md_escape(t)}" for i, t in enumerate(notes, 1)) + "\n"
         stats["notes"] = len(notes)
-    return md, stats, []
+    return md, stats, warn
 
 
 def _txt(path: Path):
@@ -176,6 +179,10 @@ def summary(stats: dict, warn: list[str]) -> list[str]:
             out.append(f"Le PDF n'a pas de table des matières : les titres ont été devinés d'après la taille des caractères, {titres}.")
         elif re.match(r"\d+ notes de bas de page sans appel", w):
             out.append(f"{num(w)} notes de bas de page n'ont pas été reprises : leur appel est introuvable dans le texte.")
+        elif w.startswith("tableaux non repris"):
+            pages = w.rsplit(": ", 1)[1]
+            out.append(f"Un PDF ne garde pas la forme des tableaux : ceux {'de la page' if ',' not in pages else 'des pages'} {pages} du PDF sont devenus des lignes de texte. "
+                       "Si vous avez le fichier d'origine (.odt, .docx), importez-le plutôt : ses tableaux seront repris.")
         elif re.match(r"\d+ formules", w):
             out.append(f"{num(w)} formules n'ont pas pu être lues : elles sont à réécrire à l'étape « Tableaux et formules »"
                        + (", avec leur image d'origine sous les yeux." if "image d'origine" in w else "."))

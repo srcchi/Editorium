@@ -292,6 +292,41 @@ def test_epub_spine_order_native_headings_relative_levels_and_skips(tmp_path):
     assert md == "# Partie\n\nUn mot ici.\n\n## Chapitre\n\nTexte.\n" and stats == {"h1": 1, "h2": 1}
 
 
+def test_rtf_and_epub_tables_are_kept_pdf_tables_are_reported(tmp_path):
+    """Tableaux : repris du .rtf (\\cell, \\row ; alinéas d'une case) et de l'.epub (case fusionnée : colspan) ; dans un PDF, les pages
+    à filets (au moins 3 hauteurs) sont signalées, pas des mots soulignés sur une ligne. Accent \\uN suivi de son remplaçant \\'xx."""
+    from editorium.importers import convert, summary
+    rtf = (r"{\rtf1\ansi\uc1 R\u233\'e9partition.\par"
+           r"\trowd\pard\intbl Ann\u233\'e9e\cell Total\cell\row"
+           r"\trowd\pard\intbl 1907\cell 47\par suite\cell\row"
+           r"\pard Apr\u232\'e8s{\footnote Une note.}.\par}")
+    (tmp_path / "a.rtf").write_text(rtf, encoding="latin-1")
+    md, stats, _ = convert(tmp_path / "a.rtf")
+    assert md == "Répartition.\n\n| Année | Total |\n| --- | --- |\n| 1907 | 47<br>suite |\n\nAprès[^1].\n\n[^1]: Une note.\n"
+    assert stats == {"tableaux": 1, "notes": 1}   # sans styles de titre : la note n'est plus perdue
+    path = tmp_path / "a.epub"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="p.opf"/></rootfiles></container>')
+        z.writestr("p.opf", '<package><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>'
+                            '<spine><itemref idref="a"/></spine></package>')
+        z.writestr("a.xhtml", "<html><body><h1>Titre</h1><table><tr><th colspan='2'><p>Capitaux</p></th></tr><tr><td><p>Paris</p></td><td>12</td></tr>"
+                              "</table><table><tr><td><p>Cadre seul.</p></td></tr></table><p>Fin.</p></body></html>")
+    md, stats, _ = convert(path)
+    assert md == "# Titre\n\n| Capitaux | < |\n| --- | --- |\n| Paris | 12 |\n\nCadre seul.\n\nFin.\n" and stats["tableaux"] == 1
+    import pymupdf
+    doc = pymupdf.open()
+    for n in range(2):
+        page = doc.new_page(width=420, height=595)
+        page.insert_text((40, 70), "Un texte de livre assez long pour faire une ligne.", fontsize=11)
+        for y in ((100, 120, 140) if n else (200,)):
+            page.draw_line((40, y), (380, y))         # page 2 : filets de tableau
+        page.draw_line((40, 300), (90, 300)), page.draw_line((100, 300), (150, 300)), page.draw_line((160, 300), (210, 300))  # mots soulignés
+    doc.save(tmp_path / "a.pdf")
+    warn = convert(tmp_path / "a.pdf")[2]
+    assert "tableaux non repris (leurs cases sont devenues du texte), pages du PDF : 2" in warn
+    assert "ceux de la page 2 du PDF sont devenus des lignes de texte" in " ".join(summary({}, warn))
+
+
 def test_pdf_headings_by_size_paragraphs_hyphenation_and_noise(tmp_path):
     import pymupdf
     from editorium.importers import convert

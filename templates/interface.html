@@ -605,7 +605,7 @@ document.addEventListener('click', async e => {
     i.setRangeText(deja ? x.slice(m.length, x.length - m.length) : m + x + m, a, z, 'select'); return i.focus();
   }
   if (d.act === 'titre-avant') { // titre absent du texte (« Introduction ») : même niveau que le titre qui précède, à changer ensuite au menu de style
-    const bl = L.sections.flatMap(x => x.blocs).find(x => x.id === d.bloc), texte = prompt('Titre à ajouter avant ce paragraphe :');
+    const bl = L.sections.flatMap(x => x.blocs).find(x => x.id === d.bloc), texte = await demander('Titre à ajouter avant ce paragraphe', 'Ajouter le titre');
     if (!texte || !texte.trim()) return;
     if (await poster('/api/inserer-titre', { bloc:bl.id, ancien:bl.md, texte })) dire('Titre ajouté, au niveau du titre qui précède : changez-le au besoin avec le menu de style. Ctrl+Z pour annuler.');
     return rendre();
@@ -617,8 +617,9 @@ document.addEventListener('click', async e => {
     if (d.act === 'supprimer') sel = []; return rendre();
   }
   if (d.act === 'note-ajouter') { // appel de note à l'endroit du curseur ; son texte est enregistré avec le paragraphe
-    const texte = prompt('Texte de la note :'); if (!texte?.trim()) return;
-    const i = $('.edit'), label = L.prochaine_note + nouvelles.length, a = i.selectionEnd;
+    const i = $('.edit'), a = i.selectionEnd; // le curseur, avant que la fenêtre ne prenne la main
+    const texte = await demander('Texte de la note', 'Ajouter la note', true); if (!texte?.trim()) return i.focus();
+    const label = L.prochaine_note + nouvelles.length;
     nouvelles.push({ label, texte }); i.setRangeText(`[^${label}]`, a, a, 'end'); return i.focus();
   }
   if (d.act === 'note-enregistrer' || d.act === 'note-supprimer') {
@@ -721,6 +722,21 @@ document.addEventListener('keydown', e => { if (e.target.matches('sup.note') && 
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.matches('input, textarea, [contenteditable]') || $('#dlg').open) return;
   const k = e.key.toLowerCase(), act = k === 'z' && !e.shiftKey ? 'annmodif' : k === 'y' || k === 'z' ? 'retablir' : null, bt = act && $(`#outils [data-act=${act}]`);
   if (bt && !$('#outils').hidden) { e.preventDefault(); if (!bt.disabled) bt.click(); } });
+// un texte court demandé dans la fenêtre de la page (au lieu de prompt()) : Entrée ou le bouton valide ; Échap, Annuler ou un clic
+// hors de la fenêtre renvoie null
+function demander(titre, valider, long) {
+  const dlg = $('#dlg'); dlg.className = '';
+  dlg.innerHTML = `<h2>${ech(titre)}</h2>` + (long ? `<textarea id="dem" class="champ" lang="fr" spellcheck="true" rows="4" style="width:100%" aria-label="${ech(titre)}"></textarea>`
+    : `<input id="dem" class="champ" lang="fr" spellcheck="true" style="width:100%" aria-label="${ech(titre)}">`)
+    + `<div class="actions"><button class="fort" data-dem="ok">${ech(valider)}</button><button data-dem="non">Annuler</button></div>`;
+  dlg.showModal(); $('#dem').focus();
+  return new Promise(ok => {
+    const fin = v => { dlg.onclick = dlg.onclose = null; ok(v); if (dlg.open) dlg.close(); };
+    dlg.onclick = e => { const b = e.target.closest('[data-dem]'); if (b) fin(b.dataset.dem === 'ok' ? $('#dem').value : null); };
+    dlg.onclose = () => fin(null);
+    $('#dem').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); fin($('#dem').value); } };
+  });
+}
 // Rechercher / remplacer : texte exact, dans tout le livre ; on va de paragraphe en paragraphe. Comme sur le serveur (_KEEP), les appels de note,
 // indications <!-- … --> et caractères échappés ne sont ni cherchés ni remplacés. Un mot à cheval sur de l'italique n'est pas trouvé.
 const C = { i:-1, liste:[] }; // paragraphe courant ; paragraphes qui contiennent le texte cherché, dans l'ordre du livre

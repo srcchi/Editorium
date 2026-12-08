@@ -1,13 +1,13 @@
 """.rtf (export Word) -> Markdown, sans LLM ni pandoc.
 
-Titres = styles « Titre n » / « Heading n » du document ; notes de bas de page natives -> `[^n]` + définitions.
+Titres = styles « Titre n » / « Heading n » du document ; notes de bas de page natives -> `[^n]` + définitions ; tableaux (\\cell, \\row) -> tableaux.
 Tout ce qui précède le premier titre est ignoré (page de titre). Une image (\\pict) devient un repère « image ou équation absente »,
 avec son original si elle est en PNG ou JPEG (Word joint aussi une copie .wmf, ignorée). Usage : python tools/rtf2md.py in.rtf texte.md
 """
 import re
 import sys
 
-from .odt import convert_native, keep_image
+from .odt import convert_native, is_table, keep_image
 
 SKIP = {"fonttbl", "colortbl", "stylesheet", "info", "listtable", "listoverridetable", "pgdsctbl", "rsidtbl",
         "header", "footer", "headerl", "headerr", "headerf", "footerl", "footerr", "footerf", "pn", "listtext",
@@ -42,6 +42,21 @@ def parse(rtf: str, images=None):
     pict = None  # image en cours de lecture : {"depth": profondeur de son groupe, "hex": [...], "ext": format}
     count = 0
     first_destination = False
+    # tableaux : alinéas de la case en cours, cases de la ligne en cours, lignes du tableau en cours ; \intbl = alinéa dans une case
+    # shortcut: tableau dans une case (\nestcell) et cases fusionnées (\clmgf) non reconnus : texte gardé dans la case ; à revoir si un livre en a
+    cell, row, table, intbl = [], [], [], False
+    clean = lambda parts: re.sub(r"\s+", " ", "".join(parts).replace("\xa0", "\x00")).replace("\x00", "\xa0").strip()
+
+    def close_table():  # tableau fini : un paragraphe « \x04 » (cf. odt.table_para) ; un cadre d'une case reste du texte
+        nonlocal table
+        if row:
+            table.append(row[:])
+            row.clear()
+        if is_table(table):
+            paras.append("\x04" + "\x05".join("\x06".join(r) for r in table))
+        else:
+            paras.extend(q for r in table for c in r for q in c.split("\x07") if q)
+        table = []
     for m in TOKEN.finditer(rtf):
         word, num, hexa, sym, brace, text = m.groups()
         if brace == "{":
@@ -86,7 +101,9 @@ def parse(rtf: str, images=None):
                 (note if note is not None else cur).append(sym)
             continue
         if hexa is not None:
-            if not skip:
+            if skip_next:  # « \u233\'e9 » : \'e9 est le remplaçant de \u233 pour les vieux lecteurs, déjà écrit
+                skip_next -= 1
+            elif not skip:
                 (note if note is not None else cur).append(bytes([int(hexa, 16)]).decode("cp1252", "replace"))
             first_destination = False
             continue
@@ -114,18 +131,34 @@ def parse(rtf: str, images=None):
         elif word in CHARS:
             (note if note is not None else cur).append(CHARS[word])
         elif word == "pard":
-            style = None
+            style, intbl = None, False
+        elif word == "intbl":
+            intbl = True
         elif word == "s" and num is not None and note is None:
             style = int(num)
+        elif word == "cell" and note is None:
+            cell += [clean(cur)] if clean(cur) else []
+            row.append("\x07".join(cell))
+            cell, cur = [], []
+        elif word == "row" and note is None:
+            table.append(row[:])
+            row.clear()
         elif word in ("par", "sect") and note is None:
-            text_ = re.sub(r"\s+", " ", "".join(cur).replace("\xa0", "\x00")).replace("\x00", "\xa0").strip()
-            if text_:
-                lvl = levels.get(style)
-                paras.append(f"\x01{lvl} {text_}" if lvl else text_)
+            text_ = clean(cur)
+            if intbl and word == "par":  # alinéa dans une case
+                cell += [text_] if text_ else []
+            else:
+                if table or row:
+                    close_table()
+                if text_:
+                    lvl = levels.get(style)
+                    paras.append(f"\x01{lvl} {text_}" if lvl else text_)
             cur = []
         elif word == "par" and note is not None:
             note.append(" ")
         first_destination = False
+    if table or row:
+        close_table()
     return paras, notes
 
 

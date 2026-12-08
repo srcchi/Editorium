@@ -143,6 +143,12 @@ def table_md(rows):
     return "\n".join(table_directive(head) + [line(rows[0]), "|" + " --- |" * n, *map(line, rows[1:])])
 
 
+def table_para(p: str, stats: dict) -> str:
+    """Paragraphe « \\x04 » d'un importeur (lignes \\x05, cellules \\x06, alinéas \\x07, \\x0e = fusionnée à gauche) -> tableau Markdown."""
+    stats["tableaux"] = stats.get("tableaux", 0) + 1
+    return table_md([[MERGED if c == "\x0e" else "<br>".join(map(md_escape, c.split("\x07"))) for c in r.split("\x06")] for r in p[1:].split("\x05")])
+
+
 def _encode_tables(xml):
     """Vrais tableaux -> un seul paragraphe « \\x04 » : lignes \\x05, cellules \\x06, alinéas \\x07.
     shortcut: une cellule fusionnée en hauteur reste vide dessous (pas de \\multirow) ; à revoir si un livre l'exige."""
@@ -299,6 +305,9 @@ def convert(paras, skip=0, toc=None):
             stats["citations"] = stats.get("citations", 0) + 1
             out.append("> " + md_escape(p[1:]))
             continue
+        if p.startswith("\x04"):  # tableau encodé par l'importeur
+            out.append(table_para(p, stats))
+            continue
         prev = paras[i - 1] if i else "."
         nxt = paras[i + 1] if i + 1 < len(paras) else ""
         m = re.match(r"^([IVXL]+) ?: ?(.*)$", p)  # « IV : TITRE » : numéro d'éditeur, on garde le titre
@@ -363,9 +372,7 @@ def convert_native(paras, skip=0):
         elif p == "*":  # séparateur (importeur PDF)
             out.append("* * *")
         elif p.startswith("\x04"):
-            stats["tableaux"] = stats.get("tableaux", 0) + 1
-            out.append(table_md([[MERGED if c == "\x0e" else "<br>".join(map(md_escape, c.split("\x07"))) for c in r.split("\x06")]
-                                 for r in p[1:].split("\x05")]))
+            out.append(table_para(p, stats))
         else:
             out.append(md_escape(p))
     return "\n\n".join(out) + "\n", stats
