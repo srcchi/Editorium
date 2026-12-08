@@ -122,12 +122,18 @@ def set_setting(pub, key: str, value) -> None:
 # Réglages de la charte proposés dans l'interface : (clé de la configuration, libellé, type, limites ou choix).
 # num = nombre entre deux bornes ; int = entier ; bool ; choix = liste ; marge = « auto » ou un nombre. Le reste de la configuration
 # (listes, notes, qualité) reste à écrire à la main dans config/publication.yaml.
+# Formats courants en France (choix de l'utilisateur, 2026-12-08) : « largeurxhauteur » en mm, libellé.
+FORMATS = [["110x180", "11 x 18 cm (poche)"], ["130x200", "13 x 20 cm"], ["135x215", "13,5 x 21,5 cm"], ["140x205", "14 x 20,5 cm (roman)"],
+           ["148x210", "14,8 x 21 cm (A5)"], ["150x230", "15 x 23 cm"], ["170x240", "17 x 24 cm (essai, manuel)"]]
+
 CHAMPS = [
     ("Texte", [("font.size_pt", "Taille du texte (pt)", "num", (8, 14)), ("font.leading", "Interligne (× taille du texte)", "num", (1.0, 2.0)),
                ("paragraph.indent_mm", "Alinéa (mm)", "num", (0, 15)), ("justify", "Texte justifié", "bool", None),
                ("font.main", "Police du texte", "choix", ["Libertinus Serif", "Latin Modern Roman"]),
                ("font.sans", "Police sans empattement", "choix", ["Libertinus Sans", "Latin Modern Sans"])]),
-    ("Page", [("margins_mm.outer", "Marge extérieure (mm)", "num", (8, 25)), ("margins_mm.top", "Marge du haut (mm)", "num", (10, 30)),
+    ("Page", [("page.format", "Format du livre (largeur x hauteur)", "format", FORMATS),
+              ("page.width_mm", "Largeur de la page (mm)", "num", (90, 250)), ("page.height_mm", "Hauteur de la page (mm)", "num", (130, 330)),
+              ("margins_mm.outer", "Marge extérieure (mm)", "num", (8, 25)), ("margins_mm.top", "Marge du haut (mm)", "num", (10, 30)),
               ("margins_mm.bottom", "Marge du bas (mm)", "num", (10, 30)),
               ("margins_mm.inner", "Marge intérieure (mm, ou « auto » selon l'épaisseur)", "marge", (10, 35)),
               ("ragged_bottom", "Page raccourcie pour éviter une ligne isolée : blanc en bas (sinon espace entre paragraphes)", "bool", None)]),
@@ -149,6 +155,14 @@ CHAMPS = [
                 ("images.caption", "Légende (texte de l'image)", "choix", ["below", "none"]),
                 ("images.max_height", "Hauteur maximale d'une figure (× hauteur du texte)", "num", (0.2, 1.0)),
                 ("quality.min_image_dpi", "Alerte sous cette résolution (points par pouce)", "num", (100, 600))]),
+    ("Titres courants", [("running_heads.left", "En haut des pages de gauche", "choix",
+                          [["none", "rien"], ["title", "titre du livre"], ["author", "auteur"], ["chapter", "titre du chapitre"]]),
+                         ("running_heads.right", "En haut des pages de droite", "choix",
+                          [["none", "rien"], ["chapter", "titre du chapitre"], ["section", "intertitre en cours (sinon le chapitre)"]]),
+                         ("running_heads.style", "Écriture", "choix", [["italic", "italique"], ["smallcaps", "petites capitales"], ["upright", "romain (droit)"]]),
+                         ("running_heads.size_scale", "Taille (× texte)", "num", (0.6, 1.0)),
+                         ("running_heads.folio", "Numéro de page", "choix", [["bottom", "en bas, au centre"], ["head", "en haut, côté extérieur"]]),
+                         ("running_heads.gap_mm", "Distance au texte (mm)", "num", (3, 15))]),
     ("Table des matières", [("toc.position", "Table des matières", "choix", ["none", "start", "end"]),
                             ("toc.depth", "Titres dans la table", "choix", ["chapter", "section", "subsection"])]),
     ("Pages de début", [("front.half_title", "Faux-titre (+ verso blanc)", "bool", None), ("front.title_page", "Page de titre (+ verso)", "bool", None),
@@ -183,9 +197,19 @@ def champs(pub) -> list:
     for nom, fields in CHAMPS:
         rows = []
         for p, lab, t, arg in fields:
+            if t == "format":  # largeur et hauteur ensemble ; un format hors liste y est ajouté (« Autre »)
+                size = lambda c: f"{_num(c['page']['width_mm'])}x{_num(c['page']['height_mm'])}"
+                val, ref = size(cfg), size(base)
+                arg = arg + [[v, f"autre : {v.replace('x', ' x ')} mm"] for v in dict.fromkeys((val, ref)) if v not in [a[0] for a in arg]]
+                rows.append({"chemin": p, "libelle": lab, "type": "choix", "arg": arg, "valeur": val, "base": ref, "modifie": bool(own.get("page"))})
+                continue
             rows.append({"chemin": p, "libelle": lab, "type": t, "arg": arg, "valeur": _get(cfg, p), "base": _get(base, p), "modifie": _get(own, p) is not None})
         groups.append({"nom": nom, "champs": rows})
     return groups
+
+
+def _num(x):
+    return int(x) if float(x) == int(x) else x
 
 
 def _remove_lines(text: str, path: list[str]) -> str | None:
@@ -215,6 +239,16 @@ def set_champ(pub, chemin: str, valeur) -> None:
     if chemin not in _SPEC:
         raise ValueError(f"Réglage inconnu : {chemin}")
     lab, t, arg = _SPEC[chemin]
+    if t == "format":  # « 148x210 » : largeur et hauteur ; vide : celles de la charte
+        if valeur in (None, ""):
+            for k in ("page.width_mm", "page.height_mm"):
+                set_champ(pub, k, "")
+            return
+        if not re.fullmatch(r"\d+x\d+", str(valeur)):
+            raise ValueError(f"« {lab} » : valeur refusée.")
+        w, h = str(valeur).split("x")
+        set_champ(pub, "page.width_mm", w)
+        return set_champ(pub, "page.height_mm", h)
     f = pub / "config" / "publication.yaml"
     old = f.read_text(encoding="utf-8") if f.is_file() else ""
     path = chemin.split(".")
@@ -230,7 +264,7 @@ def set_champ(pub, chemin: str, valeur) -> None:
             elif t == "texte":
                 valeur = str(valeur).strip()
             elif t == "choix":
-                if valeur not in arg:
+                if valeur not in [a[0] if isinstance(a, list) else a for a in arg]:
                     raise ValueError
             elif t == "marge" and str(valeur).strip().lower() == "auto":
                 valeur = "auto"
@@ -246,7 +280,7 @@ def set_champ(pub, chemin: str, valeur) -> None:
                     raise ValueError
         except ValueError:
             raise ValueError(f"« {lab} » : valeur refusée" + (f" (entre {arg[0]} et {arg[1]})" if t in ("num", "int", "marge") else "")
-                             + (f" (choix : {', '.join(arg)})" if t == "choix" else "") + ".") from None
+                             + (f" (choix : {', '.join(a[1] if isinstance(a, list) else a for a in arg)})" if t == "choix" else "") + ".") from None
         new = set_yaml_value(old, path, valeur)
     f.parent.mkdir(exist_ok=True)
     f.write_text(new, encoding="utf-8", newline="\n")

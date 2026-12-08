@@ -10,6 +10,12 @@ Pré-version. Installateur Windows non signé : SmartScreen affichera un avertis
 - **Niveau d'une liste** : ⇥ fait passer les éléments choisis dans une liste intérieure, sous l'élément du dessus ; ⇤ les ressort d'un niveau (pour une liste dans une liste que l'import n'a pas vue).
 - **Vos chartes** : « Enregistrer comme charte » garde la charte du livre et ses ajustements sous un nom, pour tous vos livres (`Documents\Editorium\Chartes`).
 
+## Mise en page
+
+- **Étape « Mise en page »** : après la relecture, le chemin vers le PDF final, point par point : charte (avec l'épreuve qui compose le livre avec chaque charte, côte à côte), format et titres courants, pages de début, PDF du livre, puis pages courtes, titres trop longs et couverture.
+- **Format du livre** : liste des formats courants (de 11 x 18 cm à 17 x 24 cm) ou largeur et hauteur libres.
+- **Titres courants** : titre du livre en haut des pages de gauche, chapitre à droite (réglable : auteur, section, petites capitales, numéro de page en haut). Un titre trop long pour la ligne fait l'objet d'une question (étape « Titres courants ») : on lui donne une forme courte.
+
 ## Tableaux
 
 - Texte des tableaux à 0,8 fois le corps du texte (réglable).

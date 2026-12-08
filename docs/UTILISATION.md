@@ -159,6 +159,25 @@ cette charte. Le même nom met à jour la charte (après confirmation). Pour en 
 plus l'utiliser).
 **Profils d'impression** : même principe dans `profiles/` (`page_multiple`, fonds perdus, marge de sécurité, papier).
 
+## Format et titres courants
+
+Format : `page: {width_mm: 148, height_mm: 210}` (A5 par défaut). Dans l'interface : étape « Mise en page » ou Réglages > Ajuster > Page,
+liste des formats courants en France (11 x 18 poche, 13 x 20, 13,5 x 21,5, 14 x 20,5, 14,8 x 21, 15 x 23, 17 x 24) ou largeur et hauteur
+à la main. Les marges restent en millimètres : un format plus petit donne plus de pages (Politzer : 258 p. en A5, 362 en 12 x 19, 206 en 17 x 24).
+
+Titres courants (`running_heads:`), par défaut : titre du livre en haut des pages de gauche, titre du chapitre à droite, en italique,
+numéro de page en bas au centre. Ni sur l'ouverture d'un chapitre, ni sur les pages blanches ; le point final d'un titre est retiré.
+`left: none|title|author|chapter`, `right: none|chapter|section` (section en cours, sinon le chapitre), `style: italic|smallcaps|upright`,
+`size_scale`, `folio: bottom|head` (en haut, côté extérieur ; reste en bas à l'ouverture d'un chapitre), `gap_mm`.
+Un titre trop long pour la ligne n'est pas imprimé ; après le PDF du livre, l'étape « Titres courants » de la relecture demande une forme
+courte, gardée dans `running_heads: {short: {"Titre long": "Titre court"}}` (le titre et la table des matières ne changent pas).
+
+## Étape « Mise en page » (interface)
+
+Après la relecture : 1. charte, avec l'épreuve des chartes (le livre composé avec chacune, pages côte à côte et nombre de pages) ;
+2. format et titres courants ; 3. pages de début ; 4. « Générer le PDF du livre » ; 5. après le PDF : pages courtes, titres trop longs,
+couverture (dos, gabarit SVG et PDF). Chaque point montre l'état actuel et ouvre l'onglet des Réglages qui le change.
+
 ## Images
 Une image s'écrit `![légende](originaux/nom.png "6,2 cm")` (chemin relatif à `source/`, taille facultative). Seule dans son paragraphe, elle
 devient une **figure** : centrée, à la taille indiquée (sinon sa taille naturelle à 300 points par pouce), jamais plus large que la ligne ni

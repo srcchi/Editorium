@@ -17,15 +17,19 @@ CHOICES = {
     ("tables", "header"): ("harmonized", "original"),
     ("images", "placement"): ("here", "float"),
     ("images", "caption"): ("below", "none"),
+    ("running_heads", "left"): ("none", "title", "author", "chapter"),
+    ("running_heads", "right"): ("none", "chapter", "section"),
+    ("running_heads", "style"): ("italic", "smallcaps", "upright"),
+    ("running_heads", "folio"): ("bottom", "head"),
 }
 BOOLS = [("justify",), ("even_pages",), ("ragged_bottom",), ("front", "half_title"), ("front", "title_page"), ("front", "legal"), ("quotes", "italic"), ("quotes", "inline_italic"), ("tables", "numbers_right")]
 POSITIVE = [("page", "width_mm"), ("page", "height_mm"), ("font", "size_pt"), ("headings", "h1_scale"), ("headings", "part_scale"), ("lists", "indent_mm"),
-            ("headings", "h2_scale"), ("footnotes", "size_scale"), ("tables", "size_scale"), ("tables", "head_scale"), ("images", "max_height"), ("quality", "min_image_dpi"),
+            ("headings", "h2_scale"), ("footnotes", "size_scale"), ("tables", "size_scale"), ("tables", "head_scale"), ("images", "max_height"), ("quality", "min_image_dpi"), ("running_heads", "size_scale"),
             ("printing", "page_multiple")]
 NON_NEGATIVE = [("printing", "gutter", "min_inner_mm"), ("quality", "min_outer_mm"), ("quality", "min_inner_mm"),
                 ("quality", "max_inner_mm"), ("printing", "gutter", "base_mm"), ("printing", "gutter", "per_spine_mm"), ("quotes", "indent_mm"), ("quotes", "space_pt"), ("quotes", "block_lines"), ("lists", "label_sep_mm"), ("lists", "item_gap_pt"),
                 ("lists", "space_pt")] + [("margins_mm", k) for k in ("outer", "top", "bottom")] + [
-    ("headings", "chapter_drop"), ("headings", "chapter_after"), ("printing", "bleed_mm"),
+    ("running_heads", "gap_mm"), ("headings", "chapter_drop"), ("headings", "chapter_after"), ("printing", "bleed_mm"),
     ("printing", "safety_margin_mm"), ("quality", "overfull_per_100_pages"), ("quality", "overfull_slack")]
 
 
@@ -43,7 +47,7 @@ ALIGNS = ("left", "center", "right", "justify")
 def _unknown(cfg: dict, ref: dict, prefix: str = "") -> list[str]:
     errs = []
     for k, v in cfg.items():
-        if prefix + k in ("headings.levels", "rubrics"):  # structures libres validées à part (_levels, _rubrics)
+        if prefix + k in ("headings.levels", "rubrics", "running_heads.short"):  # structures libres validées à part (_levels, _rubrics)
             if not isinstance(v, dict):
                 errs.append(f"{prefix + k} doit être un bloc")
             continue
@@ -108,6 +112,8 @@ def check_config(cfg: dict, reference: dict) -> None:
         if cfg["front"]["legal"] and not cfg["front"]["title_page"]:
             errs.append("front.legal : les mentions légales vont au verso de la page de titre (activer front.title_page)")
         errs += _levels(cfg["headings"].get("levels")) + _rubrics(cfg.get("rubrics"))
+        errs += [f"running_heads.short : la forme courte de « {k} » doit être un texte (\"\" = rien)"
+                 for k, v in (cfg["running_heads"].get("short") or {}).items() if not isinstance(v, str)]
         if cfg["toc"]["title"] is not None and not (isinstance(cfg["toc"]["title"], str) and cfg["toc"]["title"].strip()):
             errs.append("toc.title doit être un texte non vide ou null")
         fam, ind = cfg["headings"]["family"], cfg["paragraph"]["indent_mm"]

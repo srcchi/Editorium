@@ -318,18 +318,22 @@ def head_case(text: str) -> str:
 
 
 def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False, rubrics: dict | None = None, tables: dict | None = None,
-              figures: dict | None = None) -> str:
+              figures: dict | None = None, heads: dict | None = None) -> str:
     """`guillemets` : entoure les citations (blocs `>`) de « » quand elles n'en ont pas déjà.
     `rubrics` : {titre normalisé : mode} ; un titre en mode `page` ou `inline` devient une rubrique (voir rubriques.py).
     `tables` : réglages `tables:` de la charte (largeur, chiffres à droite, en-tête harmonisé ; ceux de styles/defaut.yaml si absent),
     et `line` : signes d'une ligne de tableau (build.table_line ; LINE si absent).
     `figures` : réglages `images:` de la charte et `files` ({chemin du Markdown : {"file": fichier pour LuaLaTeX, "w_cm": largeur naturelle}},
-    préparés par build) ; sans lui, les images sont ignorées."""
+    préparés par build) ; sans lui, les images sont ignorées.
+    `heads` : titres courants, {"short": {titre: forme courte ou ""}, "found": [titres déjà vus]} (partagé entre les fichiers) : chaque
+    titre de chapitre ou de section reçoit un numéro (rang dans `found`, de 1) et une marque `\\courantchapter{n}{titre}` (ou `courantsection`)
+    juste après lui ; le gabarit l'imprime en haut des pages et signale au journal le numéro d'un titre trop long."""
     rubrics = rubrics or {}
     tables = {"width": "natural", "numbers_right": True, "header": "harmonized"} | (tables or {})
     caption = harmonize = False  # caption : le paragraphe suivant est le titre d'un tableau (TABLE_TITLE)
     row = head = cap_start = 0
     pending = ""  # titre du tableau qui suit
+    mark = None  # marque de titre courant à écrire après le titre en cours
     levels = _PARTS if top_level == "part" else _LEVELS
     source = re.sub(r"^\|.*<br.*$", lambda m: join_breaks(m.group(0)), source, flags=re.M)  # lignes de tableau
     tokens = MarkdownIt("commonmark").enable("table").use(footnote_plugin).parse(source)
@@ -398,8 +402,16 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
                 plain = [k for k in kids if k.type != "footnote_ref"]
                 short = "" if len(plain) == len(kids) else "[{" + _inline(plain, {}).strip() + "}]"  # titre sans note pour la table des matières
                 out.append("\\" + (levels[n] if n < len(levels) else "paragraph") + short + "{")
+                level = levels[n] if n < len(levels) else ""
+                if heads is not None and level in ("chapter", "section"):
+                    title = body[idx + 1].content.strip()
+                    heads["found"].append(title)
+                    alt = heads.get("short", {}).get(title)
+                    text = _inline(plain, {}).strip() if alt is None else escape(alt)
+                    mark = f"\\courant{level}{{{len(heads['found'])}}}{{{text}}}\n"
         elif t.type == "heading_close":
-            out.append("}\n\n")
+            out.append("}\n" + (mark or "") + "\n")
+            mark = None
         elif t.type == "inline":
             kids = t.children
             if figures is not None and body[idx - 1].type == "paragraph_open" and (img := _lone_image(kids)):

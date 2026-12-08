@@ -19,7 +19,8 @@ STAGES = {"oeuvre": "Œuvre", "table_des_matieres": "Table des matières",
           "structure": "Structure (parties, chapitres, sections, rubriques)", "phrases": "Phrases isolées (titres possibles)",
           "listes": "Puces et numérotations",
           "tableaux": "Tableaux, images et équations", "impression": "Impression (papier)",
-          "pages": "Pages courtes (dernier PDF généré ; ne bloquent pas la génération)"}
+          "pages": "Pages courtes (dernier PDF généré ; ne bloquent pas la génération)",
+          "courants": "Titres courants trop longs (dernier PDF généré ; ne bloquent pas la génération)"}
 LONG_TITLE = 100  # au-delà : « titre » probablement un paragraphe
 _OPENERS = {"c'est", "mais", "on", "voilà", "donc", "car", "or", "ainsi", "alors", "il", "elle", "nous", "je", "enfin"}  # débuts de phrase de corps
 _CUT = {"nous", "les", "la", "le", "l'", "de", "des", "du", "que", "qui", "où", "et", "ou", "un", "une", "à", "en", "d'", "pour", "par", "avec"}
@@ -318,6 +319,22 @@ def _short_pages(pub, texts: list) -> list[Item]:
     return items
 
 
+def _long_heads(pub, texts: list, cfg: dict) -> list[Item]:
+    """Titres trop longs pour le titre courant dans le dernier PDF (output/titres_courants.yaml, écrit par build), sauf ceux qui ont
+    déjà une forme courte (`running_heads.short`) : placés sur leur ligne de titre."""
+    f = Path(pub) / "output" / "titres_courants.yaml"
+    short = cfg["running_heads"].get("short") or {}
+    items, seen = [], {}
+    for title in (yaml.safe_load(f.read_text(encoding="utf-8")) or []) if f.is_file() else []:
+        if title in short:
+            continue
+        where = next((f"{name}:{k}" for name, md in texts for k, l in enumerate(md.split("\n"), 1)
+                      if l.startswith("#") and l.lstrip("#").strip() == title), "")
+        items.append(Item("courants", "doute", "courant_long", _once(seen, _slug(title)),
+                          f"titre trop long pour le haut des pages (rien n'y est imprimé) : « {title} »", where, {"titre": title}))
+    return items
+
+
 def collect(pub) -> list[Item]:
     """Tous les éléments de relecture (acceptés ou non), erreurs d'abord puis dans l'ordre de l'entonnoir."""
     from .build import load_config
@@ -331,7 +348,8 @@ def collect(pub) -> list[Item]:
         md = src.read_text(encoding="utf-8")
         items += _top_level(src.name, md, declared) + _toc(src.name, md) + _structure(src.name, md, cfg.get("rubrics")) + _levels_guess(src.name, md) + _phrases(src.name, md) + _signaled(src.name, md, signals)
         items += _lists(src.name, md) + _tables(src.name, md)
-    items += _short_pages(pub, [(f.name, f.read_text(encoding="utf-8")) for f in sources])
+    texts = [(f.name, f.read_text(encoding="utf-8")) for f in sources]
+    items += _short_pages(pub, texts) + _long_heads(pub, texts, cfg)
     order = list(STAGES)
     return sorted(items, key=lambda i: (i.level != "erreur", i.level == "piste", order.index(i.stage)))
 
@@ -358,7 +376,7 @@ def accepted(pub) -> dict:
 
 def open_items(pub) -> list[Item]:
     done = accepted(pub)
-    return [i for i in collect(pub) if i.id not in done and i.level != "piste" and i.stage != "pages"]  # pages : connues après la génération
+    return [i for i in collect(pub) if i.id not in done and i.level != "piste" and i.stage not in ("pages", "courants")]  # connues après la génération
 
 
 def accept(pub, ids: list[str] | None = None, stage: str | None = None, motif: str = "accepté") -> list[str]:

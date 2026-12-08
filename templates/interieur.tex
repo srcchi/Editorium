@@ -3,7 +3,7 @@
 \setmainfont{<<FONT>>}
 \setsansfont{<<SANSFONT>>}
 \usepackage[<<LANGUAGE>>]{babel}
-\usepackage[paperwidth=<<WIDTH>>mm,paperheight=<<HEIGHT>>mm,inner=<<INNER>>mm,outer=<<OUTER>>mm,top=<<TOP>>mm,bottom=<<BOTTOM>>mm]{geometry}
+\usepackage[paperwidth=<<WIDTH>>mm,paperheight=<<HEIGHT>>mm,inner=<<INNER>>mm,outer=<<OUTER>>mm,top=<<TOP>>mm,bottom=<<BOTTOM>>mm,headheight=<<HEADHEIGHT>>pt,headsep=<<HEADSEP>>mm]{geometry}
 \usepackage{microtype}
 \usepackage{fancyhdr}
 \usepackage{titlesec}
@@ -11,8 +11,7 @@
 \usepackage{graphicx}
 \newcommand\figw[1]{\ifdim#1>\linewidth\linewidth\else#1\fi} % largeur d'une figure : jamais plus que la ligne
 \newcommand\figcaptionstyle{\small\itshape} % légende d'une figure
-\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
-\pagestyle{plain}
+<<PAGESTYLE>>
 <<JUSTIFY>><<PARINDENT>>
 \clubpenalty=10000 \widowpenalty=10000 \displaywidowpenalty=10000 <<PAGE_BOTTOM>>
 \emergencystretch=3em % texte justifié : étire un peu les espaces des paragraphes qui déborderaient sinon

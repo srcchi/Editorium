@@ -27,9 +27,10 @@ from .numerotations import detect as numbering_runs, propose
 _MD = MarkdownIt("commonmark", {"html": True}).enable("table")
 _DIRECTIVE = re.compile(r"<!--\s*liste\s*:\s*([1aAiI])\s*[.)]\s*-->")
 _NOTE_REF = re.compile(r"\[\^([^\]]+)\]")
-STEPS = {"titres": "Titres", "phrases": "Titres oubliés", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Infos du livre", "pages": "Pages courtes"}
+STEPS = {"titres": "Titres", "phrases": "Titres oubliés", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Infos du livre", "mise": "Mise en page", "pages": "Pages courtes",
+         "courants": "Titres courants"}
 _STEP_OF = {"table_des_matieres": "titres", "structure": "titres", "phrases": "phrases", "listes": "listes", "tableaux": "tableaux",
-            "oeuvre": "livre", "impression": "livre", "pages": "pages"}
+            "oeuvre": "livre", "impression": "livre", "pages": "pages", "courants": "courants"}
 # Palette pour écrire une formule sans copier-coller : seulement des signes que la police du livre (Libertinus) dessine
 SYMBOLES = [("Opérations", "+ − × ÷ · ± = ≠ ≈ ≡ < > ≤ ≥ ∞ √ ∑ ∏ ∫ ∂ ∆ ∇ ° ′ ″ ‰ ½ ¼ ¾"),
             ("Exposants", "⁰ ¹ ² ³ ⁴ ⁵ ⁶ ⁷ ⁸ ⁹ ⁺ ⁻ ⁼ ⁽ ⁾ ⁿ ⁱ"), ("Indices", "₀ ₁ ₂ ₃ ₄ ₅ ₆ ₇ ₈ ₉ ₊ ₋ ₌ ₍ ₎ ₙ ₓ ₐ ₑ ₒ"),
@@ -216,6 +217,13 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  "pour ne pas laisser une ligne seule en haut ou en bas de page. Pour la remplir, resserrez ou allongez un peu un paragraphe de cette "
                  "page ou de la précédente (✎ Modifier : un mot de plus ou de moins suffit souvent), puis régénérez le PDF. On peut aussi laisser le blanc.",
                  choix=[{"cle": "accepter", "libelle": "Laisser le blanc"}])
+    elif c == "courant_long":
+        titre = item.data.get("titre", "")
+        d.update(question="Titre courant trop long", detail=f"« {titre} » ne tient pas sur la ligne du haut des pages : rien n'y est imprimé. "
+                 "Écrivez une forme courte pour le haut des pages ; le titre lui-même et la table des matières ne changent pas. "
+                 "La forme courte apparaîtra au prochain PDF du livre.",
+                 champ={"libelle": "Forme courte", "valeur": titre}, choix=[{"cle": "courant", "libelle": "Enregistrer"},
+                                                                         {"cle": "accepter", "libelle": "Rien en haut de ces pages"}])
     elif c == "titre_absent":
         d.update(question="Titre du livre", detail="", champ={"libelle": "Titre", "valeur": ""}, choix=[{"cle": "titre", "libelle": "Enregistrer"}])
     elif c == "auteur_absent":
@@ -252,6 +260,12 @@ def _caption_above(lines: list, ln: int) -> str:
 def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
     """(fichier, nouveau contenu) pour une décision qui change le texte ou la configuration."""
     pub = Path(pub)
+    if choice == "courant":  # forme courte du titre courant : running_heads.short dans la configuration du livre
+        if not value.strip():
+            raise ValueError("Écrivez d'abord la forme courte (ou choisissez « Rien en haut de ces pages »).")
+        f = pub / "config" / "publication.yaml"
+        key = reglages._scalar(item.data["titre"])  # entre guillemets si le titre en a besoin (« : », « # »…)
+        return f, reglages.set_yaml_value(f.read_text(encoding="utf-8"), ["running_heads", "short", key], value.strip())
     if choice.startswith("top:") or choice in ("titre", "auteur"):
         f = pub / "config" / "publication.yaml"
         old = f.read_text(encoding="utf-8")

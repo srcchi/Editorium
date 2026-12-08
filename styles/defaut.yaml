@@ -48,6 +48,14 @@ images:                 # illustrations : `![légende](originaux/x.png "6,2 cm")
   placement: here       # here : à sa place exacte (page suivante s'il n'y a pas la place) | float : peut glisser en haut d'une page suivante
   max_height: 0.6       # hauteur maximale d'une figure / hauteur du texte
   caption: below        # légende (texte de l'image) : below (sous la figure) | none
+running_heads:          # titres courants, en haut des pages (ni sur l'ouverture d'un chapitre ni sur une page blanche)
+  left: title           # page de gauche (paire) : none | title (titre du livre) | author | chapter
+  right: chapter        # page de droite (impaire) : none | chapter | section (à défaut de section, le chapitre)
+  style: italic         # italic | smallcaps | upright
+  size_scale: 0.9       # corps du titre courant / corps du texte
+  folio: bottom         # numéro de page : bottom (en bas, centré) | head (en haut, côté extérieur de la page)
+  gap_mm: 7             # distance entre le titre courant et la 1re ligne du texte
+  short: {}             # formes courtes : { "Titre trop long": "Titre court" } ; "" = rien sur ses pages (réponses de la relecture)
 toc:                    # table des matières (générée par le moteur)
   position: start       # none | start (en début d'ouvrage) | end (en fin d'ouvrage)
   depth: chapter        # chapter (parties + chapitres) | section | subsection

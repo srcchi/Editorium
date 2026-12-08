@@ -109,8 +109,10 @@ def validate(doc, log: str, md: str, cfg: dict) -> list[dict]:
                 nxt_part = found
     for i in range(n):
         blocks = [b for b in doc[i].get_text("blocks") if b[4].strip()]
-        if i not in exempt and blocks and max(blocks, key=lambda b: b[3])[4].strip() != str(i + 1):
-            add("error", "folio_manquant", f"page {i + 1} : pas de numéro de page en bas")
+        top = [b[4].split() for b in blocks if b[3] < cfg["margins_mm"]["top"] / _PT_MM]  # en tête : numéro à un bout de la ligne
+        if (i not in exempt and blocks and max(blocks, key=lambda b: b[3])[4].strip() != str(i + 1)
+                and not any(w and str(i + 1) in (w[0], w[-1]) for w in top)):
+            add("error", "folio_manquant", f"page {i + 1} : pas de numéro de page")
 
     from .numerotations import detect as numbering_runs
     for r in numbering_runs(md):  # suite tapée qui saute ou répète un numéro : erreur de saisie probable
@@ -151,13 +153,14 @@ def short_pages(doc, cfg: dict) -> list[dict]:
     size = cfg["font"]["size_pt"]
     skip = size * cfg["font"]["leading"]
     bottom = doc[0].rect.height - cfg["margins_mm"]["bottom"] / _PT_MM  # bas de la zone de texte ; le numéro de page est dessous
+    top = cfg["margins_mm"].get("top", 0) / _PT_MM  # haut de la zone de texte ; le titre courant est au-dessus
 
     def lines(p):  # [(haut, bas, corps le plus grand, texte)] des lignes de la zone de texte
         out = []
         for b in p.get_text("dict")["blocks"]:
             for ln in b.get("lines", []):
                 text = "".join(s["text"] for s in ln["spans"]).strip()
-                if text and ln["bbox"][3] <= bottom + 2:
+                if text and top - 2 <= ln["bbox"][1] and ln["bbox"][3] <= bottom + 2:  # ni titre courant ni numéro de page
                     out.append((ln["bbox"][1], ln["bbox"][3], max(s["size"] for s in ln["spans"]), text))
         return sorted(out)
 

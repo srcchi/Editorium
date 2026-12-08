@@ -254,15 +254,15 @@ function rendre() {
   [['j1', tous.length ? faits / tous.length : 1], ['j2', total ? lu / total : 0]].forEach(([k, v]) => { v = Math.floor(100 * v); $('#' + k).value = v; $('#' + k + 'b').textContent = v + ' %'; });
   $('#titre').textContent = L.titre; $('#auteur').textContent = L.auteur; document.title = L.titre + ' — relecture';
   $('#etapes').innerHTML = Object.entries(L.etapes).map(([k, nom], i) => { const l = tous.filter(p => p.etape === k), x = l.filter(fait).length;
-    return `<button data-etape="${k}" ${k === etape ? 'aria-current="step"' : ''}>${i + 1}. ${ech(nom)}<small>${!l.length ? 'aucune question' : x === l.length ? 'terminé' : x + ' / ' + l.length}</small></button>`; }).join('');
+    return `<button data-etape="${k}" ${k === etape ? 'aria-current="step"' : ''}>${i + 1}. ${ech(nom)}<small>${k === 'mise' ? 'charte, format, PDF' : !l.length ? 'aucune question' : x === l.length ? 'terminé' : x + ' / ' + l.length}</small></button>`; }).join('');
   const ici = new Set(L.sections[sec].blocs.map(b => b.id)); sel = edition ? [edition] : sel.filter(id => ici.has(id));
-  bandeau(); texte(); plan();
+  bandeau(); if (etape === 'mise') misePage(); else texte(); plan();
   if (edition) $('.edit')?.focus();
 }
 function bandeau() { // barre d'outils : à gauche, ce qui agit sur les paragraphes choisis ; à droite, les questions de l'étape et la suite
   const l = liste(), reste = l.filter(p => compte(p) && !fait(p)).length, o = l.findIndex(p => p.id === actif);
   const caches = L.points.filter(p => p.etape === etape && !compte(p)).length, lot = L.points.find(p => p.id === LOT);
-  $('#bandeau').innerHTML = outils() + '<div class="nav-q">'
+  $('#bandeau').innerHTML = (etape === 'mise' ? '<div class="outils-p"></div>' : outils()) + '<div class="nav-q">'
     + `<span class="compte" title="Questions restantes dans cette étape">${!l.length ? 'Aucune question' : !reste ? 'Étape terminée' : reste === 1 ? '1 question' : reste + ' questions'}</span>`
     + (etape === 'titres' && lot ? `<button data-act="comparer" ${fait(lot) ? '' : 'class="fort"'}>${fait(lot) ? 'Revoir' : 'Valider'} les titres</button>` : '')
     + (caches && !pistes ? `<button data-act="pistes" title="Questions peu probables, non comptées">+ ${caches} peu probables</button>` : '')
@@ -324,6 +324,31 @@ function bulle(p, classe) {
     + (rares ? `<button class="autres" data-autres="${ech(p.id)}">Autres choix (${rares}) ▾</button>` : n > 3 && plusChoix.has(p.id) ? `<button class="autres" data-autres="${ech(p.id)}">Moins de choix ▴</button>` : '') + '</div>'
     + (p.symboles && !fait(p) ? `<div class="symboles"><div role="tablist">${p.symboles.map(([n], i) => `<button role="tab" data-onglet="${i}" aria-selected="${!i}">${ech(n)}</button>`).join('')}</div>`
       + p.symboles.map(([n, l], i) => `<div class="signes" role="tabpanel" aria-label="${ech(n)}" ${i ? 'hidden' : ''}>${l.map(s => `<button data-sym="${ech(s)}" aria-label="Insérer ${ech(s)}">${ech(s)}</button>`).join('')}</div>`).join('') + '</div>' : '') + '</div>';
+}
+async function misePage() { // étape « Mise en page » : le chemin vers le PDF final, chaque point avec son état et de quoi le changer
+  const col = $('#colonne'); col.innerHTML = charge('Lecture des réglages…');
+  const R = await (await fetch('/api/reglages')).json(); if (etape !== 'mise') return;
+  const res = R.travail.resultats || [], c = R.couverture, mm = x => String(x).replace('.', ',');
+  const f = Object.fromEntries(R.champs.flatMap(g => g.champs).map(x => [x.chemin, x]));
+  const lib = x => (x.arg?.find(a => Array.isArray(a) && a[0] === x.valeur) || [])[1] || x.valeur; // libellé en clair d'un choix
+  const nomCharte = (R.chartes[R.charte] || R.charte).split(' :')[0], debut = R.champs.find(g => g.nom === 'Pages de début').champs.filter(x => x.type === 'bool' && x.valeur);
+  const apres = k => L.points.filter(p => p.etape === k && compte(p) && !fait(p)).length;
+  const bt = (txt, onglet, groupe, fort) => `<button ${fort ? 'class="fort"' : ''} data-onglet-r="${onglet}" ${groupe ? `data-groupe-r="${ech(groupe)}"` : ''}>${txt}</button>`;
+  const point = (n, titre, corps, actions) => `<div><strong>${n}. ${titre}</strong>${corps}<div class="actions">${actions}</div></div>`;
+  col.innerHTML = `<div class="general"><div><strong>Mise en page</strong><p class="detail">Après la relecture : l’aspect du livre, puis le PDF à imprimer. Chaque point se change à tout moment ; « Générer le PDF du livre » compose le livre avec les choix du moment.</p></div>`
+    + point(1, `Charte : « ${ech(nomCharte)} »`, `<p class="detail">${ech((R.chartes[R.charte] || '').split(' :').slice(1).join(' :').split('. ')[0].replace(/\.?\s*$/, '.'))}</p>`
+      + `<p>Épreuve des chartes : le livre est composé avec chacune (${Object.keys(R.chartes).length} chartes, plusieurs minutes) ; on compare leurs pages côte à côte et leur nombre de pages avant de choisir.</p>`
+      + (res.length ? `<p>Dernière épreuve : ${res.map(x => `${ech((R.chartes[x.charte] || x.charte).split(' :')[0])} <b>${x.ok ? x.pages + ' p.' : 'échec'}</b>`).join(' · ')} — <a href="/planche.pdf" target="_blank">voir les chartes côte à côte</a></p>` : ''),
+      bt(res.length ? 'Choisir la charte' : 'Comparer les chartes (épreuve)', 'charte', '', !res.length))
+    + point(2, 'Format et titres courants', `<p>${ech(lib(f['page.format']))} · en haut des pages : ${ech(lib(f['running_heads.left']))} à gauche, ${ech(lib(f['running_heads.right']))} à droite · numéro de page ${ech(lib(f['running_heads.folio']))}.</p>`,
+      bt('Changer le format', 'ajuster', 'Page') + bt('Changer les titres courants', 'ajuster', 'Titres courants') + bt('Autres ajustements', 'ajuster', ''))
+    + point(3, 'Pages de début', `<p>${debut.length ? debut.map(x => ech(x.libelle)).join(', ') : 'Une simple page de titre (titre et auteur) et son verso blanc. Faux-titre, page de titre complète et mentions légales : à activer ici.'}</p>`, bt('Changer', 'debut', ''))
+    + point(4, 'PDF du livre', `<p class="detail">Le livre entier, prêt à imprimer (une à quelques minutes).${c ? ` Dernier PDF : <b>${c.pages} pages</b>.` : ''}</p>`,
+      '<button class="fort" data-act="pdf-livre">Générer le PDF du livre</button>')
+    + point(5, 'Après le PDF', `<p>Pages courtes : ${apres('pages')} question(s) · titres courants trop longs : ${apres('courants')} question(s). Elles viennent du dernier PDF et ne bloquent rien.</p>`
+      + `<p>${c ? `Couverture : dos de <b>${mm(c.spine_mm)} mm</b>, à plat ${mm(c.cover_width_mm)} × ${mm(c.cover_height_mm)} mm. Gabarit : <a href="/couverture.svg" download="couverture.svg">SVG</a> · <a href="/couverture.pdf" download="couverture.pdf">PDF</a>${R.couverture_perimee ? ' (réglages changés depuis : à recalculer)' : ''}.` : 'Couverture : calculée avec le PDF du livre (l’épaisseur du dos dépend du nombre de pages).'}</p>`,
+      '<button data-etape="pages">Pages courtes</button><button data-etape="courants">Titres courants</button>' + bt('Papier et couverture', 'impression', ''))
+    + '</div>';
 }
 function texte() {
   const s = L.sections[sec], l = liste(), vise = actif && L.points.find(p => p.id === actif)?.bloc, gen = l.filter(p => !(p.bloc in L.ou));
@@ -472,9 +497,10 @@ const VALEURS = { left:'à gauche', center:'centrés', serif:'avec empattement',
   here:'à sa place dans le texte', float:'en haut d’une page (le texte continue)', below:'sous la figure',
   natural:'largeur du contenu, centrés', full:'toute la largeur du texte', harmonized:'gras droit, majuscule initiale', original:'tel que dans le fichier' }; // valeurs de la configuration, en clair
 function champ(f) { // un réglage de la charte : saisie selon le type, repère « modifié » et retour à la valeur de la charte
-  const v = f.valeur, id = `data-champ="${ech(f.chemin)}"`, nom = x => x === true ? 'oui' : x === false ? 'non' : VALEURS[x] || String(x).replace('.', ',');
+  const propre = Object.fromEntries(f.type === 'choix' ? f.arg.filter(Array.isArray) : []); // libellés propres au champ : [valeur, libellé]
+  const v = f.valeur, id = `data-champ="${ech(f.chemin)}"`, nom = x => x === true ? 'oui' : x === false ? 'non' : propre[x] || VALEURS[x] || String(x).replace('.', ',');
   const ctl = f.type === 'bool' ? `<input type="checkbox" ${id} ${v ? 'checked' : ''}>`
-    : f.type === 'choix' ? `<select ${id}>${f.arg.map(o => `<option value="${ech(o)}" ${o === v ? 'selected' : ''}>${ech(nom(o))}</option>`).join('')}</select>`
+    : f.type === 'choix' ? `<select ${id}>${f.arg.map(o => Array.isArray(o) ? o[0] : o).map(o => `<option value="${ech(o)}" ${o === v ? 'selected' : ''}>${ech(nom(o))}</option>`).join('')}</select>`
     : `<input class="champ" size="${f.type === 'texte' ? 28 : 6}" ${id} value="${ech(v == null ? '' : nom(v))}">`;
   return `<label class="ligne2"><span>${ech(f.libelle)}${f.modifie ? ` <span class="detail">(charte : ${ech(nom(f.base))}) <button data-rev="${ech(f.chemin)}">rétablir</button></span>` : ''}</span>${ctl}</label>`;
 }
@@ -645,7 +671,7 @@ document.addEventListener('click', async e => {
     <li><b>Régler</b> : charte, papier, couverture et changement de texte dans ⚙ Réglages.</li></ol>
     <p class="detail">Tout reste sur votre ordinateur : le texte est le fichier source/*.md du livre.</p><div class="actions"><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
   if (d.act === 'reglages') return reglages();
-  if (d.ongletR) { ongletReg = d.ongletR; return reglages(); }
+  if (d.ongletR) { ongletReg = d.ongletR; if (d.groupeR) groupeReg = d.groupeR; return reglages(); }
   if (d.groupe) { groupeReg = d.groupe; return reglages(); }
   if (d.rev) { if (await poster('/api/charte', { chemin: d.rev, valeur: '' })) dire('Valeur de la charte rétablie.'); return reglages(); }
   if (d.act === 'nouvelle-charte') { // une charte de l'utilisateur du même nom : remplacée seulement après confirmation

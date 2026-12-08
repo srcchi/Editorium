@@ -75,7 +75,8 @@ def _pub(tmp_path, rubrics):
 def test_page_mode_starts_a_new_page_and_report_counts_pages(tmp_path):
     pub = _pub(tmp_path, {"Lecture": "page"})
     with pymupdf.open(build(pub)) as doc:
-        starts = [p.get_text().strip().split("\n")[0] for p in doc]
+        top = 18 * 72 / 25.4  # sous la marge du haut : le titre courant est au-dessus
+        starts = [(p.get_text(clip=pymupdf.Rect(0, top, p.rect.width, p.rect.height)).strip() or "-").split("\n")[0] for p in doc]
     assert starts.count("Lecture") + starts.count("Lectures") + starts.count("Lecture.") >= 2  # chaque rubrique ouvre une page
     assert not yaml.safe_load((pub / "output" / "controle.yaml").read_text(encoding="utf-8"))
     text = report(pub, pages=True)

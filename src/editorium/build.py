@@ -130,6 +130,40 @@ def front_pages(cfg: dict) -> int:
     return 2 * cfg["front"]["half_title"] + 2 * cfg["front"]["title_page"]
 
 
+def _pagestyle_tex(cfg: dict) -> str:
+    """Styles de page : `plain` (ouverture de chapitre : numéro en bas, centré, même quand il est en haut ailleurs) et `courant` (autres pages :
+    titres courants `running_heads`, numéro en bas ou en haut côté extérieur). Les titres viennent des marques `\\courantchapter{n}{…}`
+    et `\\courantsection{n}{…}` que mdtex écrit après chaque titre (n = rang du titre, `heads["found"]`) ; un titre plus large que la
+    ligne n'est pas imprimé et son rang est écrit au journal (`Editorium titre courant trop long: n`, « livre » = titre du livre)."""
+    rh, s = cfg["running_heads"], cfg["font"]["size_pt"]
+    size = f"\\fontsize{{{round(s * rh['size_scale'], 2)}pt}}{{{round(s * rh['size_scale'] * 1.2, 2)}pt}}\\selectfont"
+    shape = {"italic": "\\itshape", "smallcaps": "\\scshape", "upright": ""}[rh["style"]]
+    short = rh.get("short") or {}
+    src = {"none": "", "chapter": "\\leftmark", "section": "\\rightmark"}
+    for k in ("title", "author"):
+        text = cfg.get(k, "")
+        src[k] = f"\\courantde{{livre}}{{{escape(short.get(text, text))}}}"
+    head = lambda k: f"\\courant{{{src[rh[k]]}}}" if rh[k] != "none" else ""
+    folio = rh["folio"] == "head"
+    lines = [
+        # point final retiré, usage des titres courants (« Conséquences. » -> « Conséquences » ; « ? » et « ! » gardés)
+        r"\ExplSyntaxOn\NewDocumentCommand\sanspoint{m}{\tl_set:Nn\l_tmpa_tl{#1}\regex_replace_once:nnN{[\.\:\;]\s*\Z}{}\l_tmpa_tl"
+        r"\tl_use:N\l_tmpa_tl}\ExplSyntaxOff",
+        r"\renewcommand\chaptermark[1]{}\renewcommand\sectionmark[1]{}",  # marques écrites par mdtex (\courantchapter, \courantsection)
+        r"\newcommand\courantchapter[2]{\markboth{\courantde{#1}{#2}}{\courantde{#1}{#2}}}\newcommand\courantsection[2]{\markright{\courantde{#1}{#2}}}",
+        # titre courant : dans la largeur de la ligne (moins la place du numéro de page s'il est en haut), sinon rien et son rang au journal
+        r"\NewDocumentCommand\courantde{mm}{\sbox0{\sanspoint{#2}}\ifdim\wd0>\dimen0 \typeout{Editorium titre courant trop long: #1}\else\usebox0\fi}",
+        "\\newcommand\\courant[1]{{\\normalfont" + size + shape
+        + ("\\dimen0=\\dimexpr\\headwidth-4em\\relax" if folio else "\\dimen0=\\headwidth") + "\\nouppercase{#1}}}",
+        "\\fancypagestyle{plain}{\\fancyhf{}\\fancyfoot[C]{\\thepage}\\renewcommand{\\headrulewidth}{0pt}}",  # ouverture : numéro en bas
+        "\\fancypagestyle{courant}{\\fancyhf{}\\renewcommand{\\headrulewidth}{0pt}"
+        + f"\\fancyhead[CE]{{{head('left')}}}\\fancyhead[CO]{{{head('right')}}}"
+        + ("\\fancyhead[LE,RO]{{\\normalfont" + size + "\\thepage}}" if folio else "\\fancyfoot[C]{\\thepage}") + "}",
+        "\\pagestyle{courant}",
+    ]
+    return "\n".join(lines)
+
+
 def _front_tex(cfg: dict) -> str:
     """Faux-titre, verso blanc, page de titre, verso (mentions légales) ; sans numéro de page. `\\maketitle` si rien n'est demandé."""
     f, s = cfg["front"], cfg["font"]["size_pt"]
@@ -188,6 +222,8 @@ def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
             "FOOTSIZE": round(s * cfg["footnotes"]["size_scale"], 2),
             "FOOTLEAD": round(s * cfg["footnotes"]["size_scale"] * f["leading"], 3), "LEADING": round(f["size_pt"] * f["leading"], 3),
             "JUSTIFY": "" if cfg["justify"] else "\\raggedright",
+            "PAGESTYLE": _pagestyle_tex(cfg), "HEADSEP": cfg["running_heads"]["gap_mm"],
+            "HEADHEIGHT": round(max(s * cfg["running_heads"]["size_scale"] * 1.2, 12), 2),
             "FRONT": _front_tex(cfg), "TITLE": escape(cfg.get("title", "")), "AUTHOR": escape(cfg.get("author", "")), "BODY": body}
     tex = (ROOT / "templates" / "interieur.tex").read_text(encoding="utf-8")
     for k, v in vals.items():
@@ -330,12 +366,29 @@ def image_issues(texts: list[str], files: dict, text_cm: float, min_dpi: float) 
     return out
 
 
-def _body(cfg: dict, texts: list[str], files: dict | None = None) -> str:
+_LONG_HEAD = re.compile(r"Editorium titre courant trop long: (\w+)")
+
+
+def long_heads(log: str, found: list[str], cfg: dict) -> list[str]:
+    """Titres (texte Markdown) trop larges pour le titre courant, d'après le journal de LuaLaTeX ; « livre » = titre ou auteur du livre."""
+    out = []
+    for n in dict.fromkeys(_LONG_HEAD.findall(log)):
+        if n == "livre":
+            rh = cfg["running_heads"]
+            out += [cfg.get(k, "") for k in ("title", "author") if k in (rh["left"], rh["right"])]
+        elif n.isdigit() and 0 < int(n) <= len(found):
+            out.append(found[int(n) - 1])
+    return list(dict.fromkeys(t for t in out if t))
+
+
+def _body(cfg: dict, texts: list[str], files: dict | None = None, heads: dict | None = None) -> str:
+    """Corps LaTeX des textes ; `heads` reçoit dans `found` les titres de chapitre et de section, dans l'ordre (titres courants)."""
     q = cfg["quotes"]
+    heads = {"short": cfg["running_heads"].get("short") or {}, "found": []} if heads is None else heads
     tables = {**cfg["tables"], "line": table_line(cfg)}
     figures = {**cfg["images"], "files": files or {}}
     return "\n".join(md_to_tex(citations(t, q["block_lines"] * LINE_CHARS, q["inline_italic"]), cfg["top_level"],
-                               q["guillemets"] == "auto", answers(cfg["rubrics"]), tables, figures) for t in texts)
+                               q["guillemets"] == "auto", answers(cfg["rubrics"]), tables, figures, heads) for t in texts)
 
 
 def preview(pub, md: str, progress=None) -> tuple[Path, int]:
@@ -368,7 +421,8 @@ def build(pub, style: str | None = None, profile: str | None = None, progress=No
     out = pub / "output"
     out.mkdir(exist_ok=True)
     files = prepare_images(pub, out, sources, cfg["quality"]["min_image_dpi"])
-    body = _body(cfg, sources, files)
+    heads = {"short": cfg["running_heads"].get("short") or {}, "found": []}
+    body = _body(cfg, sources, files, heads)
     tex, pdf = out / "interieur.tex", out / "interieur.pdf"
     papers = _yaml(ROOT / "profiles" / "papiers.yaml")
     m = cfg["margins_mm"]
@@ -404,6 +458,9 @@ def build(pub, style: str | None = None, profile: str | None = None, progress=No
         short = short_pages(doc, cfg) if cfg["ragged_bottom"] else []  # questions de la relecture (revision._short_pages)
     issues += image_issues(sources, files, (cfg["page"]["width_mm"] - m["inner"] - m["outer"]) / 10, cfg["quality"]["min_image_dpi"])
     (out / "pages_courtes.yaml").write_text(yaml.safe_dump(short, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    log = (out / "interieur.log").read_text(encoding="utf-8", errors="replace")
+    (out / "titres_courants.yaml").write_text(yaml.safe_dump(long_heads(log, heads["found"], cfg), allow_unicode=True, sort_keys=False),
+                                              encoding="utf-8")  # questions de la relecture (revision._long_heads)
     page = cfg["page"]
     cover = cover_dimensions(pages, page["width_mm"], page["height_mm"], cfg["printing"], papers)
     if auto:
