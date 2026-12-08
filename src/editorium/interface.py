@@ -205,11 +205,13 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  + [{"cle": "accepter", "libelle": "Non, c'est du texte"}])
     elif c == "image_absente":
         near = re.search(r"après « …(.*) » :", item.message)
-        image = item.data.get("image")
+        image, texte = item.data.get("image"), item.data.get("texte", "")
         d.update(question="Formule ou image manquante", **({"image": "/original/" + image} if image else {}),
                  detail=f"Sa place est en orange dans le texte, après « …{near.group(1) if near else ''} ». "
-                 + ("Ci-dessous, telle qu'elle est dans le document d'origine." if image else "Retrouvez-la dans le document d'origine (Ctrl+F sur ces mots)."),
-                 champ={"libelle": "Formule ou texte", "valeur": ""}, rang=item.data.get("rang", 0), symboles=[[n, s.split()] for n, s in SYMBOLES],
+                 + ("Ci-dessous, telle qu'elle est dans le document d'origine." if image else
+                    "Le champ propose l'équation du document lue en texte : vérifiez-la (fractions, exposants) avant d'insérer." if texte else
+                    "Retrouvez-la dans le document d'origine (Ctrl+F sur ces mots)."),
+                 champ={"libelle": "Formule ou texte", "valeur": texte}, rang=item.data.get("rang", 0), symboles=[[n, s.split()] for n, s in SYMBOLES],
                  choix=[{"cle": "inserer", "libelle": "Insérer"}] + ([{"cle": "image", "libelle": "Mettre l'image d'origine"}] if image else [])
                  + [{"cle": "retirer", "libelle": "Rien ne manque"}])
     elif c == "page_courte":
@@ -927,7 +929,7 @@ def book(pub) -> dict:
                        "choix": [{"cle": "comparer", "libelle": "Voir la liste"}], "champ": None, "bloc": None,
                        "choisi": "accepter" if state.get("titres_valides") else None, "valeur": ""})
     return {"titre": cfg.get("title") or pub.name, "auteur": cfg.get("author") or "", "etapes": STEPS, "sections": sections,
-            "points": points, "niveaux": _levels(cfg), "prochaine_note": next_note(pub), "modifications": len(state.get("modifications", [])), "historique": history(pub), "manque": MISSING_RE.pattern.replace("(originaux/", "(?:originaux/"), "retablir": [_summary(g[0]) for g in state.get("annulees", [])[-1:]], "notes": notes, "relu": state.get("relu", []), "table": table}
+            "points": points, "niveaux": _levels(cfg), "prochaine_note": next_note(pub), "modifications": len(state.get("modifications", [])), "historique": history(pub), "manque": re.sub(r"\((?!\?)", "(?:", MISSING_RE.pattern), "retablir": [_summary(g[0]) for g in state.get("annulees", [])[-1:]], "notes": notes, "relu": state.get("relu", []), "table": table}
 
 
 def section_md(pub, index: int) -> str:

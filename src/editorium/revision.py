@@ -283,7 +283,7 @@ def _tables(name: str, md: str) -> list[Item]:
             near = (MISSING_RE.sub(" ", line[:m.start()]).strip() or next((l for l in reversed(lines[:ln - 1]) if l.strip()), ""))[-60:]
             items.append(Item("tableaux", "erreur", "image_absente", _once(seen, _slug(near)),
                               f"image ou équation de l'original absente après « …{near} » : la réécrire en texte, ou supprimer le repère si elle est inutile",
-                              f"{name}:{ln}", {"rang": k, **({"image": m[1]} if m[1] else {})}))
+                              f"{name}:{ln}", {"rang": k, **({"image": m[1]} if m[1] else {}), **({"texte": m[2]} if m[2] else {})}))
     return items
 
 

@@ -14,7 +14,7 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
-from .odt import MERGED, MISSING, is_table, keep_image, table_md
+from .odt import MERGED, MISSING, MISSING_RE, is_table, keep_image, missing, table_md
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
@@ -46,11 +46,48 @@ def _esc(text: str) -> str:
     return re.sub(r"([\\*_`])", r"\\\1", text)
 
 
+SUP = dict(zip("0123456789+-−=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ⁿⁱ"))
+SUB = dict(zip("0123456789+-−=()", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎"))
+
+
+def omml(e) -> str:
+    """Équation Word (m:oMath) en texte linéaire : (a+b)/c, x², x^(a+b), √(x), ∑ᵢ… Une proposition, vérifiée à la relecture :
+    accents, matrices et alignements ne sont pas rendus (leur texte seul)."""
+    tag = e.tag[len(M):] if e.tag.startswith(M) else ""
+    part = lambda name: omml(e.find(M + name)) if e.find(M + name) is not None else ""
+    wrap = lambda s: s if len(s) <= 1 or re.fullmatch(r"\w+", s) else f"({s})"
+    script = lambda s, table, mark: "".join(table[c] for c in s) if s and all(c in table for c in s) else (mark + wrap(s) if s else "")
+    prop = lambda pr, name, default: (lambda x: default if x is None else x.get(M + "val", default))(e.find(f"{M}{pr}/{M}{name}"))  # ses propriétés, pas celles d'un enfant
+    if tag == "t":
+        return e.text or ""
+    if tag == "f":
+        return f"{wrap(part('num'))}/{wrap(part('den'))}"
+    if tag in ("sSup", "sSub", "sSubSup"):
+        return part("e") + script(part("sub"), SUB, "_") + script(part("sup"), SUP, "^")
+    if tag == "rad":
+        deg = part("deg")
+        return ("√" if not deg else "∛" if deg == "3" else script(deg, SUP, "^") + "√") + wrap(part("e"))
+    if tag == "nary":
+        return prop("naryPr", "chr", "∫") + script(part("sub"), SUB, "_") + script(part("sup"), SUP, "^") + part("e")
+    if tag == "d":
+        return prop("dPr", "begChr", "(") + prop("dPr", "sepChr", "|").join(omml(x) for x in e.findall(M + "e")) + prop("dPr", "endChr", ")")
+    if tag.endswith("Pr"):  # propriétés (taille, style…) : pas de texte
+        return ""
+    return "".join(omml(c) for c in e)
+
+
 def _segments(p, notes, footnotes, pic=None):
     """[(texte, italique, gras)] d'un paragraphe ; les appels de note deviennent `[^n]` (texte brut, non échappé).
-    `pic(identifiant)` donne le repère d'une image perdue (avec son original) ; sans `pic`, repère sans image."""
+    `pic(identifiant)` donne le repère d'une image perdue (avec son original) ; sans `pic`, repère sans image. Une équation Word
+    laisse un repère À SA PLACE, avec son texte linéaire proposé (la relecture le montre dans le champ de la question)."""
     segs = []
-    for r in p.iter(W + "r"):
+    math = {r for o in p.iter(M + "oMath") for r in o.iter(W + "r")}
+    for r in p.iter():
+        if r.tag == M + "oMath":
+            segs.append((" " + missing(text=omml(r)), False, False))
+            continue
+        if r.tag != W + "r" or r in math:
+            continue
         rpr = r.find(W + "rPr")
         it = _on(rpr.find(W + "i")) if rpr is not None else False
         bd = _on(rpr.find(W + "b")) if rpr is not None else False
@@ -74,8 +111,6 @@ def _segments(p, notes, footnotes, pic=None):
             ext = next(r.iter(EXTENT), None)
             cm = int(ext.get("cx")) / 360000 if ext is not None and (ext.get("cx") or "").isdigit() else None  # 360 000 EMU par cm
             segs.append((pic(rid, cm) if pic else MISSING, False, False))
-    if next(p.iter(M + "oMath"), None) is not None:
-        segs.append((" " + MISSING, False, False))
     return segs
 
 
@@ -155,7 +190,7 @@ def convert(path, offset=0, forced=None, images=None):
         plain = _inline(segs, emphasis=False)
         m = re.fullmatch(r"Heading(\d)", style)
         if m:
-            plain = plain.replace(MISSING, "").strip()
+            plain = MISSING_RE.sub("", plain).strip()
             if not plain:  # titre vide = espaceur : ignoré
                 stats["titres_vides_ignores"] = stats.get("titres_vides_ignores", 0) + 1
                 continue

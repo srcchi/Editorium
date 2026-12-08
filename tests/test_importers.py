@@ -88,6 +88,33 @@ def test_odt_lost_image_keeps_its_original(tmp_path):
     assert [f.name for f in (tmp_path / "source" / "originaux").iterdir()] == ["abc.png"]  # couverture (page de titre non importée) : pas gardée
 
 
+def test_docx_equations_become_a_proposed_text_at_their_place(tmp_path):
+    """Équation Word (m:oMath) : repère À SA PLACE dans la phrase, avec son texte linéaire, proposé dans le champ de la question."""
+    from editorium import revision
+    from editorium.importers import convert
+    from editorium.importers.docx import omml
+    import xml.etree.ElementTree as ET
+    NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+          'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"')
+    t = lambda s: f"<m:r><m:t>{s}</m:t></m:r>"
+    frac = f"<m:f><m:num>{t('a+b')}</m:num><m:den>{t('2')}</m:den></m:f>"
+    sup = lambda base, s: f"<m:sSup><m:e>{t(base)}</m:e><m:sup>{t(s)}</m:sup></m:sSup>"
+    rad = f"<m:rad><m:radPr><m:degHide m:val='1'/></m:radPr><m:deg/><m:e>{t('x+1')}</m:e></m:rad>"
+    nary = f"<m:nary><m:naryPr><m:chr m:val='∑'/></m:naryPr><m:sub>{t('i=1')}</m:sub><m:sup>{t('n')}</m:sup><m:e>{t('i')}</m:e></m:nary>"
+    delim = f"<m:d><m:dPr><m:begChr m:val='['/><m:endChr m:val=']'/></m:dPr><m:e>{t('0')}</m:e><m:e><m:d><m:e>{t('1')}</m:e></m:d></m:e></m:d>"
+    math = lambda inner: ET.fromstring(f"<m:oMath {NS}>{inner}</m:oMath>")
+    assert omml(math(frac)) == "(a+b)/2" and omml(math(sup("x", "2") + t("+") + sup("e", "a+b"))) == "x²+e^(a+b)"
+    assert omml(math(rad)) == "√(x+1)" and omml(math(nary)) == "∑₍ᵢ₌₁₎ⁿi".replace("₍ᵢ₌₁₎", "_(i=1)") and omml(math(delim)) == "[0|(1)]"
+    with zipfile.ZipFile(tmp_path / "a.docx", "w") as z:
+        z.writestr("word/document.xml", f"<w:document {NS}><w:body><w:p><w:r><w:t xml:space='preserve'>Soit </w:t></w:r>"
+                   f"<m:oMath>{frac}</m:oMath><w:r><w:t xml:space='preserve'> et </w:t></w:r><m:oMathPara><m:oMath>{sup('x', '2')}</m:oMath></m:oMathPara>"
+                   "<w:r><w:t xml:space='preserve'> ici.</w:t></w:r></w:p></w:body></w:document>")
+    md = convert(tmp_path / "a.docx")[0]
+    assert md == ("Soit <!-- image ou équation absente ; texte : (a+b)/2 --> et <!-- image ou équation absente ; texte : x² --> ici.\n")
+    items = revision._tables("a.md", md)
+    assert [(i.data["rang"], i.data["texte"]) for i in items] == [(0, "(a+b)/2"), (1, "x²")]
+
+
 def test_docx_rtf_epub_lost_images_keep_their_original(tmp_path):
     from editorium.importers import convert
     W = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '

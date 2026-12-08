@@ -783,7 +783,7 @@ const resume = h => (h.quoi[0].toLowerCase() + h.quoi.slice(1)) + (h.detail ? ' 
 function formules(b) {
   const ps = L.points.filter(p => p.bloc === b.id && p.rang !== undefined && !fait(p));
   const reperes = b.html.match(new RegExp(L.manque, 'g')) || [];  // repère simple, ou avec l'image d'origine (« : originaux/3.png »)
-  return !ps.length ? b.html : b.html.split(new RegExp(L.manque)).map((m, k) => !k ? m : ((p => p ? `<mark class="formule" data-f="${ech(p.id)}">${ech(p.valeur || 'formule à écrire')}</mark>` : reperes[k - 1])(ps.find(p => p.rang === k - 1))) + m).join('');
+  return !ps.length ? b.html : b.html.split(new RegExp(L.manque)).map((m, k) => !k ? m : ((p => p ? `<mark class="formule" data-f="${ech(p.id)}">${ech(p.valeur || p.champ?.valeur || 'formule à écrire')}</mark>` : reperes[k - 1])(ps.find(p => p.rang === k - 1))) + m).join('');
 }
 const majFormule = i => { const c = i.closest('[data-pt]'), m = c && document.querySelector(`mark[data-f="${CSS.escape(c.dataset.pt)}"]`); if (m) m.textContent = i.value.trim() || 'formule à écrire'; };
 document.addEventListener('input', e => e.target.matches('.champ') && majFormule(e.target));

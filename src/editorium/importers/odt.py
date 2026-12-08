@@ -78,12 +78,14 @@ def _number_headings(xml, styles):
 
 MISSING = "<!-- image ou équation absente -->"  # repère laissé dans le texte, signalé par la relecture, jamais imprimé
 # forme avec l'image d'origine, rangée dans source/ du livre et montrée par l'interface : <!-- image ou équation absente : originaux/3.png -->
-MISSING_RE = re.compile(r"<!-- image ou équation absente(?: : (originaux/[\w.-]+))? -->")
+# et/ou avec un texte proposé (équation Word lue en texte linéaire, à vérifier) : <!-- image ou équation absente ; texte : (a+b)/2 -->
+MISSING_RE = re.compile(r"<!-- image ou équation absente(?: : (originaux/[\w.-]+))?(?: ; texte : (.*?))? -->")
 
 
-def missing(image=None):
-    """Repère d'une image ou équation perdue, avec le chemin de son image d'origine (relatif à source/) s'il y en a une."""
-    return MISSING.replace(" -->", f" : {image} -->") if image else MISSING
+def missing(image=None, text=None):
+    """Repère d'une image ou équation perdue, avec le chemin de son image d'origine (relatif à source/) et/ou un texte proposé."""
+    text = re.sub(r"-{2,}|\s+", lambda m: " " if m[0].isspace() else "−" * len(m[0]), text or "").strip()  # « -- » fermerait le commentaire
+    return MISSING.replace(" -->", (f" : {image}" if image else "") + (f" ; texte : {text}" if text else "") + " -->")
 
 
 def keep_image(images, name, data, width_cm: float | None = None):

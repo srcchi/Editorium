@@ -132,7 +132,7 @@ def import_text(pub, force: bool = False) -> tuple[Path, Path, dict, list[str]]:
     for old in (src / "originaux").glob("*") if (src / "originaux").is_dir() else []:  # images de l'import précédent
         old.unlink()
     # une image de la page de titre (non importée) n'est plus citée : ni repère ni image Markdown
-    cited = set(odt.MISSING_RE.findall(md)) | set(re.findall(r"!\[[^\]]*\]\((originaux/[\w.-]+)", md))
+    cited = {m[1] for m in odt.MISSING_RE.finditer(md)} | set(re.findall(r"!\[[^\]]*\]\((originaux/[\w.-]+)", md))
     for name, data in images.items():  # images d'origine des formules perdues, montrées par l'interface
         if name not in cited:
             continue

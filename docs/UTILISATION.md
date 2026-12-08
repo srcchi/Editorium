@@ -14,7 +14,8 @@ repris (leurs cases deviennent des lignes de texte) : l'import signale les pages
 sont repris. Une formule, une image ou une
 équation qui ne peut pas devenir du texte laisse un repère `<!-- image ou équation absente -->` : la relecture (étape « Tableaux
 et formules ») pose la question en montrant l'image d'origine, rangée dans `source/originaux/` (tous les formats sauf .txt ;
-pas pour les images .wmf/.emf ni les équations natives de Word, signalées sans image).
+pas pour les images .wmf/.emf ni les équations natives de Word, signalées sans image). Une équation native de Word arrive à sa place
+avec son texte linéaire (`(a+b)/2`, `x²`, `√(x)`), proposé dans le champ de la question : à vérifier, puis « Insérer ».
 
 ## Une publication = un dossier
 ```
