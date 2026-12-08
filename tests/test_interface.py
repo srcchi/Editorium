@@ -573,6 +573,8 @@ def test_title_case(tmp_path):
     assert recase("## IV. — L'IMPÉRIALISME, STADE[^Ab] SUPRÊME", "phrase") == "## IV. — L'impérialisme, stade[^Ab] suprême"
     assert recase(r"# a) « LA GUERRE » \A", "phrase") == r"# a) « La guerre » \A"   # caractère échappé : gardé
     assert recase("### L'œuvre de Marx[^n1]", "majuscules") == "### L'ŒUVRE DE MARX[^n1]"
+    assert recase("## L'\"amoralisme\" de Lénine et l'URSS", "phrase") == "## L'\"amoralisme\" de Lénine et l'URSS"  # noms propres gardés
+    assert recase("## la morale des Cafres", "phrase") == "## La morale des Cafres"
     pub = _pub(tmp_path, "# PREMIER TITRE\n\nTexte.\n\n# Second titre\n\nFin.\n", "title: T\nauthor: A\n")
     titres = [{"bloc": b["id"], "ancien": b["md"]} for s in book(pub)["sections"] for b in s["blocs"] if b["niveau"]]
     set_case(pub, "phrase", titres)

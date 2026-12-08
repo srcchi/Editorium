@@ -45,6 +45,8 @@ nav small { color:var(--doux); font-weight:400; margin-left:5px; font-variant-nu
 #plan { width:280px; flex:none; overflow:auto; border-right:1px solid var(--trait); background:#f5f7f7; padding:12px 8px 40px; font-size:13.5px; }
 #plan h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--doux); margin:0 8px 8px; }
 #plan .ligne { display:flex; align-items:flex-start; gap:2px; }
+#plan .ligne.tous { align-items:center; border-bottom:1px solid var(--trait); padding-bottom:5px; margin-bottom:4px; font-size:14.5px; }
+#plan .ligne.tous label { cursor:pointer; padding:2px 6px; }
 #plan button { border:0; background:none; border-radius:5px; padding:3px 5px; text-align:left; line-height:1.3; }
 #plan button:hover { background:#e6ecec; }
 #plan .pli { flex:none; width:22px; color:var(--doux); text-align:center; padding:3px 0; }
@@ -356,8 +358,9 @@ function plan() { // tous les titres du livre, avec les points à trancher qu'il
   let html = '<h2>Plan du livre</h2>' + `<div class="niveaux"><button class="lien" data-act="niv-mode">${modeNiv ? 'Terminer' : 'Changer le niveau ou la casse de titres'}</button>`
     + (modeNiv ? `<span>${choisis.size ? choisis.size + ' titre' + (choisis.size > 1 ? 's' : '') + ' choisi' + (choisis.size > 1 ? 's' : '') : 'Cochez les titres (Maj+clic : une série).'}</span>`
       + `<label>Nouveau niveau <select id="niv-sel">${niv.map(([n, nom]) => `<option value="${ech(n)}">${ech(n)} : ${ech(nom.toLowerCase())}</option>`).join('')}</select></label>`
-      + `<span class="choix"><button class="fort" data-act="niv-appliquer" ${choisis.size ? '' : 'disabled'}>Appliquer</button><button data-act="niv-rien" ${choisis.size ? '' : 'disabled'}>Tout décocher</button></span>`
+      + `<span class="choix"><button class="fort" data-act="niv-appliquer" ${choisis.size ? '' : 'disabled'}>Appliquer</button></span>`
       + `<span class="choix">Casse : <button data-act="casse" data-casse="phrase" ${choisis.size ? '' : 'disabled'}>Première lettre seule en majuscule</button><button data-act="casse" data-casse="majuscules" ${choisis.size ? '' : 'disabled'}>TOUT EN MAJUSCULES</button></span>` : '') + '</div>';
+  if (modeNiv && l.length) html += `<div class="ligne tous"><input type="checkbox" data-niv-tous aria-label="Choisir tous les titres" ${choisis.size === l.length ? 'checked' : ''}><span class="pli"></span><label>Tous les titres</label></div>`;
   let replie = 99;
   l.forEach((x, k) => {
     if (x.n > replie) return; replie = 99;
@@ -368,6 +371,7 @@ function plan() { // tous les titres du livre, avec les points à trancher qu'il
       + `<button class="nom n${x.n}" data-aller="${ech(x.id)}" aria-current="${k === dans}">${ech(x.nom)}</button><span class="pastille${total ? '' : ' zero'}" title="Questions restantes">${total}</span></div>`;
   });
   $('#plan').innerHTML = html;
+  const tous = $('#plan [data-niv-tous]'); if (tous) tous.indeterminate = choisis.size > 0 && choisis.size < l.length; // coché à moitié : une partie des titres
   $('#plan [aria-current=true]')?.scrollIntoView({ block:'nearest' });
 }
 function comparer() { // table des matières et titres du texte : les lignes identiques se valident d'un coup, une ligne peut être signalée
@@ -506,6 +510,10 @@ document.addEventListener('click', async e => {
     $('#dlg').innerHTML = `<h2>Note ${ech(n)}</h2>` + `<textarea id="note-texte" class="edit" lang="fr" spellcheck="true" rows="4" aria-label="Texte de la note">${ech(L.notes[n] || '')}</textarea>`
         + `<div class="actions"><button class="fort" data-act="note-enregistrer" data-n="${ech(n)}">Enregistrer</button><button data-act="note-supprimer" data-n="${ech(n)}">Supprimer</button><button data-act="fermer">Fermer</button></div>`;
     return $('#dlg').showModal(); }
+  if (t.matches('input[data-niv-tous]') || t.closest('.ligne.tous label')) { // tout cocher, ou tout décocher si tout l'était
+    const ids = L.titresPlan; if (choisis.size === ids.length) choisis.clear(); else ids.forEach(id => choisis.add(id));
+    dernier = null; return plan();
+  }
   if (t.matches('input[data-niv]')) { // case d'un titre ; Maj + clic : toutes les cases entre la précédente et celle-ci
     const ids = L.titresPlan, i = ids.indexOf(t.dataset.niv), j = ids.indexOf(dernier);
     (e.shiftKey && j >= 0 ? ids.slice(Math.min(i, j), Math.max(i, j) + 1) : [t.dataset.niv]).forEach(id => t.checked ? choisis.add(id) : choisis.delete(id));
@@ -573,7 +581,6 @@ document.addEventListener('click', async e => {
     if (ok) { $('#dlg').close(); dire(d.act === 'note-supprimer' ? 'Note supprimée.' : 'Note modifiée.'); } return rendre();
   }
   if (d.act === 'niv-mode') { modeNiv = !modeNiv; choisis.clear(); dernier = null; return plan(); }
-  if (d.act === 'niv-rien') { choisis.clear(); return plan(); }
   if (d.act === 'niv-appliquer') {
     const blocs = Object.fromEntries(L.sections.flatMap(x => x.blocs).map(x => [x.id, x])), n = choisis.size;
     const titres = [...choisis].map(id => ({ bloc:id, ancien:blocs[id].md }));

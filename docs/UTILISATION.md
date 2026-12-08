@@ -83,7 +83,7 @@ Ctrl+C pour l'arrêter). Plan du livre, texte section par section, points en bul
 comparaison avec la table des matières), Titres oubliés, Listes, Tableaux et formules (dont « Titre du tableau ? »), Infos du livre,
 Pages courtes (après la génération du PDF du livre : pages qui finissent une ligne plus haut ; elles ne bloquent pas la
 génération). Chaque paragraphe se modifie (✎), change de style (texte, citation, titre, titre du tableau voisin), se joint au
-suivant, se supprime, ou reçoit un titre avant lui (« ＋ Titre avant »). Le plan change le niveau ou la casse de plusieurs titres. Chaque réponse s'applique
+suivant, se supprime, ou reçoit un titre avant lui (« ＋ Titre avant »). Le plan change le niveau ou la casse de plusieurs titres (« Première lettre seule en majuscule » : un titre tout en majuscules passe en minuscules, noms propres compris ; un titre qui a déjà des minuscules garde ses majuscules, « Lénine », « URSS »). Chaque réponse s'applique
 au texte (`source/*.md`) ou à `config/publication.yaml` et reste annulable seule (« Annuler » après la décision, ou un
 autre choix dans la bulle) ; elle est gardée sous `decisions:` dans `config/revision.yaml`. « J'ai relu » marque une section.
 
@@ -142,7 +142,7 @@ headings:
 ```
 (`h1_scale`, `h2_scale`, `part_scale` restent les tailles de base du chapitre, de la section et de la partie.)
 
-Plan du livre > « Changer le niveau de plusieurs titres » : cocher des titres (Maj + clic pour une série), choisir le niveau, « Appliquer » ; la flèche ↶ en haut à droite (Ctrl+Z) les rétablit ensemble, ↷ (Ctrl+Y) refait. Aide (« ? ») et « ⚙ Réglages » sont aussi en haut à droite. Liste des livres : « Changer le texte » remplace le texte d'un livre, « Retirer de la liste » range son dossier dans `_corbeille/`.
+Plan du livre > « Changer le niveau de plusieurs titres » : cocher des titres (Maj + clic pour une série ; la case « Tous les titres », au-dessus, les coche ou les décoche tous), choisir le niveau, « Appliquer » ; la flèche ↶ en haut à droite (Ctrl+Z) les rétablit ensemble, ↷ (Ctrl+Y) refait. Aide (« ? ») et « ⚙ Réglages » sont aussi en haut à droite. Liste des livres : « Changer le texte » remplace le texte d'un livre, « Retirer de la liste » range son dossier dans `_corbeille/`.
 Dans l'interface, « ⚙ Réglages » > onglet « Ajuster » modifie les plus courants (corps, interligne, alinéa, marges, titres, citations) sans écrire le YAML.
 Pages de début (facultatives, `front:` dans publication.yaml ou panneau « Pages de début ») : `half_title` (faux-titre + verso blanc), `title_page` (page de titre + verso), `legal` (mentions légales au verso, exige `title_page`), puis `subtitle`, `translator`, `publisher`, `copyright`, `isbn`, `legal_deposit`, `printer` (textes écrits tels quels).
 La liste complète des réglages et leurs valeurs permises : `styles/defaut.yaml` et `profiles/defaut.yaml`.

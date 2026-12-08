@@ -622,10 +622,13 @@ _NUMBER = re.compile(r"#{1,6} \s*((?:[IVXLCDM]+|\d+|[A-Z])\s*[.)—–-]\s+)?", 
 
 
 def recase(text: str, casse: str) -> str:
-    """Titre `# …` en « phrase » (tout en minuscules sauf la première lettre, après une éventuelle numérotation) ou en « majuscules »."""
+    """Titre `# …` en « phrase » (tout en minuscules sauf la première lettre, après une éventuelle numérotation) ou en « majuscules ».
+    En « phrase », un titre qui a déjà des minuscules garde ses majuscules (« Lénine », « URSS ») : seule sa première lettre est mise en majuscule."""
     cut = _NUMBER.match(text).end() if casse == "phrase" else text.index(" ") + 1
     head, body = text[:cut], text[cut:]
     change = str.upper if casse == "majuscules" else str.lower
+    if casse == "phrase" and any(c.islower() for c in _KEEP.sub("", body)):  # titre déjà en minuscules : ses majuscules (noms propres, sigles)
+        change = str                                                          # sont voulues, seule la première lettre change
     body = "".join(p + k for p, k in itertools.zip_longest(map(change, _KEEP.split(body)), _KEEP.findall(body), fillvalue=""))
     m = re.search(r"[^\W\d_]", _KEEP.sub(lambda k: "\0" * len(k[0]), body))  # première lettre hors appel de note
     if casse == "phrase" and m:

@@ -17,3 +17,5 @@ Pré-version. Installateur Windows non signé : SmartScreen affichera un avertis
 - Aperçu d'un chapitre : les tableaux ne dépassent plus à droite.
 - Jonction de deux paragraphes : plus de double espace.
 - Réglages : la fenêtre ne se ferme plus quand on choisit une valeur dans une liste (table des matières, en-tête des tableaux…).
+- Plan du livre, « Changer le niveau ou la casse de titres » : case « Tous les titres » pour tout cocher ou tout décocher.
+- Casse des titres : « Première lettre seule en majuscule » garde les noms propres (« Lénine ») et les sigles d'un titre qui a déjà des minuscules.
