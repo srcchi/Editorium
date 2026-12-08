@@ -129,6 +129,10 @@ dialog h2 { font-size:18px; margin-bottom:10px; }
 .detail { color:var(--doux); font-size:13px; margin:3px 0 0; }
 #message { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--encre); color:#fff; padding:9px 16px; border-radius:7px; max-width:90vw; z-index:5; display:flex; gap:14px; }
 #message .lien { color:#b9e4d7; }
+#cherche { position:fixed; right:16px; bottom:16px; z-index:4; width:min(470px, 92vw); display:grid; gap:6px; padding:10px;  /* en bas : la barre d'outils reste visible */
+  background:var(--panneau); border:1px solid var(--trait); border-radius:9px; box-shadow:0 4px 18px #0002; font:15px system-ui, sans-serif; }
+#cherche > div { display:flex; gap:6px; } #cherche .champ { flex:1; min-width:0; }
+#cherche[hidden] { display:none; } mark.trouve { background:#ffe27a; color:inherit; }
 @media (max-width:1100px) { #plan { display:none; } }
 @media (max-width:860px) { .bloc, .relu, .general { margin-right:0; } .bulle { position:static; width:auto; margin:6px 9px 14px; } .bulle::before { display:none; } }
 /* lisibilité : texte plus grand, gris plus foncés, boutons plus larges */
@@ -175,12 +179,16 @@ details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font
   <span class="jauge">Questions traitées <progress id="j1" max="100"></progress><b id="j1b"></b></span>
   <span class="jauge">Texte relu <progress id="j2" max="100"></progress><b id="j2b"></b></span>
   <span class="outils" id="outils"><button class="icone" data-act="annmodif" aria-label="Annuler">↶</button><button class="icone" data-act="retablir" aria-label="Rétablir">↷</button>
-    <button data-act="historique" title="Voir les modifications du texte et en annuler une">Historique</button>
+    <button data-act="chercher" title="Rechercher et remplacer dans tout le livre (Ctrl+F)">Rechercher</button><button data-act="historique" title="Voir les modifications du texte et en annuler une">Historique</button>
     <button data-act="pdf-livre" title="Compose le livre entier (une à quelques minutes)">Générer le PDF du livre</button><button data-act="reglages">⚙ Réglages</button>
     <button class="rond" data-act="aide" aria-label="Aide" title="Aide">?</button></span></header>
 <nav id="etapes" aria-label="Étapes"></nav>
 <div id="bandeau"></div>
 <div id="corps"><aside id="plan" aria-label="Plan du livre"></aside><div id="feuille"><div id="colonne"></div></div></div>
+<div id="cherche" role="search" hidden><div><input id="c-q" class="champ" placeholder="Rechercher dans le livre" aria-label="Rechercher dans le livre">
+  <button data-act="c-prec" aria-label="Précédent" title="Précédent (Maj+Entrée)">↑</button><button data-act="c-suiv" aria-label="Suivant" title="Suivant (Entrée)">↓</button><button data-act="c-fermer" aria-label="Fermer" title="Fermer (Échap)">✕</button></div>
+  <div><input id="c-r" class="champ" placeholder="Remplacer par" aria-label="Remplacer par"><button data-act="c-un" title="Dans le paragraphe surligné">Remplacer ici</button><button data-act="c-tout">Tout remplacer</button></div>
+  <span id="c-n" class="detail" aria-live="polite"></span></div>
 <dialog id="dlg"></dialog>
 <div id="message" role="status" hidden></div>
 <script>
@@ -215,8 +223,8 @@ async function charger() {
 }
 async function poster(chemin, q) {
   const r = await fetch(chemin, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(q) });
-  const ok = r.ok; if (!ok) dire((await r.json().catch(() => ({}))).erreur || 'Action refusée.');
-  await charger(); return ok;
+  const rep = await r.json().catch(() => ({})); if (!r.ok) dire(rep.erreur || 'Action refusée.');
+  await charger(); return r.ok && rep; // la réponse du serveur (un objet, donc vrai) ou false
 }
 // points de l'étape dans l'ordre du texte ; ceux qui concernent tout le livre d'abord ; les pistes seulement sur demande
 const ordre = p => p.bloc && p.bloc in L.ou ? L.ou[p.bloc] * 1e6 + L.sections[L.ou[p.bloc]].blocs.findIndex(b => b.id === p.bloc) : -1;
@@ -239,7 +247,8 @@ function rendre() {
   $('#outils').hidden = !!L.accueil;
   const h = L.historique?.[0], r = L.retablir?.[0], [ann, ret] = $$('#outils .icone');
   ann.disabled = $('#outils [data-act=historique]').disabled = !h; ret.disabled = !r;
-  $('#outils [data-act=pdf-livre]').disabled = !L.sections?.length;
+  $('#outils [data-act=pdf-livre]').disabled = $('#outils [data-act=chercher]').disabled = !L.sections?.length;
+  if (L.accueil || !L.sections.length) $('#cherche').hidden = true;
   ann.title = h ? `Annuler (Ctrl+Z) : ${sansNote(resume(h))}` : 'Rien à annuler';
   ret.title = r ? `Rétablir (Ctrl+Y) : ${sansNote(resume(r))}` : 'Rien à rétablir';
   if (L.accueil) return accueil();
@@ -355,7 +364,7 @@ function texte() {
   $('#colonne').innerHTML = (sec === 0 && gen.length ? `<div class="general"><strong>Pour tout le livre</strong>${gen.map(p => bulle(p, '')).join('')}</div>` : '')
     + s.blocs.map(b => `<div class="bloc${b.id === vise ? ' vise' : ''}${sel.includes(b.id) ? ' choisi' : ''}" id="${ech(b.id)}">${b.id === edition ? editeur(b) : formules(b)}</div>` + l.filter(p => p.bloc === b.id).map(p => bulle(p, 'bulle')).join('')).join('')
     + finSection(s);
-  placer();
+  surligner(); placer();
 }
 function finSection(s) { // en bas de chaque section : ce qu'il reste à faire, puis la case « relu » et le passage à la suivante
   const reste = L.points.filter(p => compte(p) && !fait(p) && p.bloc in L.ou && L.ou[p.bloc] === sec).length, relue = L.relu.includes(s.nom), derniere = sec === L.sections.length - 1;
@@ -555,7 +564,7 @@ document.addEventListener('click', async e => {
     dernier = t.dataset.niv; return plan();
   }
   const pb = !b && t.closest('#colonne .bloc');
-  if (pb && pb.id !== edition && !t.closest('a, mark, textarea, input, select')) return choisir(pb.id, e);
+  if (pb && pb.id !== edition && !t.closest('a, mark.formule, textarea, input, select')) return choisir(pb.id, e);
   if (!b) { const c = t.closest('[data-pt]'); if (c && c.dataset.pt !== actif && !t.matches('input')) viser(c.dataset.pt); return; }
   const d = b.dataset;
   if (d.aide) { ouvertes.has(d.aide) ? ouvertes.delete(d.aide) : ouvertes.add(d.aide); return texte(); }
@@ -643,6 +652,18 @@ document.addEventListener('click', async e => {
     if (!await poster('/api/modifier', { bloc:edition, ancien:bl.md, nouveau, notes:nouvelles })) return rendre();
     edition = null; nouvelles = []; rendre(); return dire('Paragraphe modifié.');
   }
+  if (d.act === 'chercher') return ouvrirCherche();
+  if (d.act === 'c-fermer') { $('#cherche').hidden = true; return rendre(); }
+  if (d.act === 'c-prec' || d.act === 'c-suiv') return allerA(C.i + (d.act === 'c-suiv' ? 1 : -1));
+  if (d.act === 'c-un' || d.act === 'c-tout') {
+    const q = $('#c-q').value, r = $('#c-r').value, m = C.liste[C.i], bl = m && L.sections[m.sec].blocs.find(x => x.id === m.id);
+    if (edition) return dire('Enregistrez ou annulez d’abord la modification en cours.');
+    if (d.act === 'c-un' && !bl) return dire('Allez d’abord à un passage trouvé (↓).');
+    if (d.act === 'c-tout' && !confirm(`Remplacer « ${q} » par « ${r} » partout dans le livre (${compteCherche().fois} fois) ?`)) return;
+    const rep = await poster('/api/remplacer', { cherche:q, remplace:r, ...(d.act === 'c-un' ? { blocs:[{ bloc:bl.id, ancien:bl.md }] } : {}) });
+    if (rep) dire(`Remplacé ${rep.n} fois${d.act === 'c-un' ? ' dans ce paragraphe' : ''}. Ctrl+Z pour annuler.`);
+    trouver(); return C.liste.length && d.act === 'c-un' ? allerA(Math.max(C.i, 0)) : rendre(); // le paragraphe remplacé sort de la liste : on va au suivant
+  }
   if (d.act === 'historique') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Modifications du texte</h2><p class="detail">La plus récente en haut. En annuler une ne touche pas aux autres.</p>`
       + L.historique.map(h => `<p>${ech(h.quoi)}${h.detail ? ' : ' + sup(h.detail) : ''} <span class="detail">${sup(ou(h))}</span> <button data-annuler="${h.rang}">Annuler</button></p>`).join('') + '<div class="actions"><button data-act="fermer">Fermer</button></div>'; return $('#dlg').showModal(); }
   if (d.annuler || d.act === 'annmodif') { const h = d.annuler ? L.historique.find(x => x.rang === Number(d.annuler)) : L.historique[0];
@@ -666,6 +687,7 @@ document.addEventListener('click', async e => {
   if (d.act === 'aide') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Aide</h2>
     <ol><li><b>Relire</b> : répondez aux questions de chaque étape (onglets en haut), dans les bulles à droite du texte. Rien ne change sans votre réponse.</li>
     <li><b>Corriger</b> : cliquez un paragraphe (Maj+clic : une série ; Ctrl+clic : plusieurs ; Échap : aucun), puis la barre d’outils en haut : style (texte, citation, titre, titre du tableau voisin ; un titre de tableau coupé en deux : « Titre du tableau » sur la ligne du dessus l’y ajoute), modifier (ou double-clic ; italique, gras et note pendant la modification), joindre au suivant, ajouter un titre avant, supprimer. Plusieurs paragraphes : style, joindre ou supprimer en une fois. Cliquez un appel de note pour l'ouvrir. ↶ ↷ (Ctrl+Z, Ctrl+Y) annulent et rétablissent.</li>
+    <li><b>Rechercher</b> (Ctrl+F) : un mot ou une expression dans tout le livre, majuscules comprises ; Entrée pour le suivant ; « Remplacer ici » ou « Tout remplacer » (Ctrl+Z pour annuler).</li>
     <li><b>Bulles</b> : « ? » montre pourquoi la question est posée ; « Autres choix » déplie les réponses plus rares.</li>
     <li><b>Voir</b> : « Aperçu » dans la barre (le chapitre affiché, en quelques secondes) ou « Générer le PDF du livre » en haut à droite (le livre entier, une à quelques minutes, même avant la fin de la relecture).</li>
     <li><b>Régler</b> : charte, papier, couverture et changement de texte dans ⚙ Réglages.</li></ol>
@@ -688,11 +710,54 @@ document.addEventListener('click', async e => {
   if (d.act === 'fermer') b.closest('dialog').close();
 });
 document.addEventListener('keydown', e => { if (e.target.matches('sup.note') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); }
+  if (e.target.closest?.('#cherche')) { // Entrée : suivant (Maj : précédent) ; Échap : fermer ; Ctrl+F dans le panneau : la recherche du navigateur
+    if (e.key === 'Enter' && e.target.id === 'c-q') { e.preventDefault(); return allerA(C.i + (e.shiftKey ? -1 : 1)); }
+    if (e.key === 'Escape') { $('#cherche').hidden = true; return rendre(); }
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && L?.sections?.length && !L.accueil && !$('#dlg').open) { e.preventDefault(); return ouvrirCherche(); }
   if (e.key === 'Escape' && sel.length && !edition && !$('#dlg').open) { sel = []; $$('#colonne .bloc.choisi').forEach(x => x.classList.remove('choisi')); return bandeau(); }
   // Ctrl+Z / Ctrl+Y (ou Ctrl+Maj+Z) sur le livre ; dans un champ de saisie, le navigateur garde les siens
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.matches('input, textarea, [contenteditable]') || $('#dlg').open) return;
   const k = e.key.toLowerCase(), act = k === 'z' && !e.shiftKey ? 'annmodif' : k === 'y' || k === 'z' ? 'retablir' : null, bt = act && $(`#outils [data-act=${act}]`);
   if (bt && !$('#outils').hidden) { e.preventDefault(); if (!bt.disabled) bt.click(); } });
+// Rechercher / remplacer : texte exact, dans tout le livre ; on va de paragraphe en paragraphe. Comme sur le serveur (_KEEP), les appels de note,
+// indications <!-- … --> et caractères échappés ne sont ni cherchés ni remplacés. Un mot à cheval sur de l'italique n'est pas trouvé.
+const C = { i:-1, liste:[] }; // paragraphe courant ; paragraphes qui contiennent le texte cherché, dans l'ordre du livre
+const fois = (t, q) => q ? t.replace(/\[\^[^\]]*\]|<!--.*?-->|\\./g, x => '\0'.repeat(x.length)).split(q).length - 1 : 0;
+const compteCherche = () => { const q = $('#c-q').value, notes = Object.values(L.notes).reduce((n, t) => n + fois(t, q), 0);
+  return { notes, fois:notes + C.liste.reduce((n, m) => n + m.n, 0) }; };
+function trouver() { // après chaque frappe ou remplacement ; le compteur dit où l'on est
+  const q = $('#c-q').value;
+  C.liste = L.sections.flatMap((s, k) => s.blocs.map(b => ({ sec:k, id:b.id, n:fois(b.md, q) })).filter(m => m.n));
+  if (C.i >= C.liste.length) C.i = -1;
+  const c = compteCherche();
+  $('#c-n').textContent = !q ? '' : !c.fois ? 'Absent du livre.' : `${C.liste.length ? `Paragraphe ${C.i < 0 ? '–' : C.i + 1} / ${C.liste.length}, ` : ''}${c.fois} fois${c.notes ? `, dont ${c.notes} dans les notes` : ''}.`;
+}
+function allerA(k) {
+  if (!C.liste.length) return;
+  C.i = (k + C.liste.length) % C.liste.length; const m = C.liste[C.i];
+  if (etape === 'mise') etape = Object.keys(L.etapes)[0];
+  sec = m.sec; actif = null; sel = [m.id]; rendre();
+  document.getElementById(m.id)?.scrollIntoView({ block:'center' });
+}
+function ouvrirCherche() {
+  $('#cherche').hidden = false;
+  const s = getSelection().toString().trim(); if (s && !s.includes('\n')) $('#c-q').value = s; // le mot choisi à la souris est cherché
+  rendre(); $('#c-q').focus(); $('#c-q').select();
+}
+function surligner() { // à chaque affichage (le texte a pu changer : Ctrl+Z…) : compteur à jour, texte cherché surligné (pas dans le paragraphe qu'on modifie)
+  if ($('#cherche').hidden) return; trouver();
+  const q = $('#c-q').value; if (!q) return;
+  $$('#colonne .bloc').filter(bl => bl.id !== edition).forEach(bl => {
+    const w = document.createTreeWalker(bl, NodeFilter.SHOW_TEXT), ns = [];
+    while (w.nextNode()) if (w.currentNode.data.includes(q)) ns.push(w.currentNode);
+    ns.forEach(n => { const f = document.createDocumentFragment();
+      n.data.split(q).forEach((p, i) => { if (i) { const m = document.createElement('mark'); m.className = 'trouve'; m.textContent = q; f.append(m); } f.append(p); });
+      n.replaceWith(f); });
+  });
+}
+document.addEventListener('input', e => { if (e.target.id === 'c-q') { C.i = -1; trouver(); if (etape !== 'mise') texte(); } }); // texte() : surligner
 // le paragraphe (id de bloc) où commence une modification de l'historique, et sa section en clair
 const blocDe = h => Object.keys(L.ou).filter(i => i.startsWith(h.fichier + ':') && Number(i.split(':').pop()) <= h.ligne).sort((a, b) => b.split(':').pop() - a.split(':').pop())[0];
 const ou = h => { const id = blocDe(h); return id ? `dans « ${L.sections[L.ou[id]].nom} »` : ''; };

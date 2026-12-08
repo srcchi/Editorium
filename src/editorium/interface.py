@@ -720,6 +720,33 @@ def _retitle(pub, titres: list, change, quoi: str) -> None:
             _commit(Path(pub), f, md, md[:start] + new + md[start + len(t["ancien"]):], lot, quoi)
 
 
+def _swap(text: str, cherche: str, remplace: str) -> tuple[str, int]:
+    """Remplace `cherche` hors des appels de note, des indications `<!-- … -->` et des caractères échappés ; renvoie aussi le nombre."""
+    parts, keep = _KEEP.split(text), _KEEP.findall(text)
+    return "".join(p.replace(cherche, remplace) + k for p, k in itertools.zip_longest(parts, keep, fillvalue="")), sum(p.count(cherche) for p in parts)
+
+
+def replace_text(pub, cherche: str, remplace: str, blocs: list | None = None) -> int:
+    """Rechercher / remplacer : un texte exact (majuscules comprises), dans tout le livre (notes comprises) ou dans les paragraphes
+    `blocs` [{bloc, ancien}]. Une seule modification annulable. Renvoie le nombre de remplacements."""
+    if not cherche or "\n" in cherche + remplace:
+        raise ValueError("Écrivez le texte à chercher (sur une ligne).")
+    import uuid
+    pub = Path(pub)
+    files = [(f, f.read_text(encoding="utf-8")) for f in sorted((pub / "source").glob("*.md"))] if blocs is None else []
+    total = sum(_swap(md, cherche, remplace)[1] for _, md in files) + sum(_swap(str(t["ancien"]), cherche, remplace)[1] for t in blocs or [])
+    if not total:
+        raise ValueError(f"« {cherche} » n'est pas dans le texte.")
+    lot, quoi = uuid.uuid4().hex[:8], f"« {_short(cherche, 30)} » remplacé par « {_short(remplace, 30)} » ({total} fois)"
+    for f, md in files:
+        _commit(pub, f, md, _swap(md, cherche, remplace)[0], lot, quoi)
+    # paragraphes : du dernier au premier, comme `_retitle` (une ligne n'en devient pas plusieurs : les identifiants restent justes)
+    for t in sorted(blocs or [], key=lambda t: (t["bloc"].rsplit(":", 1)[0], int(t["bloc"].rsplit(":", 1)[1])), reverse=True):
+        f, md, start = _locate(pub, str(t["bloc"]), str(t["ancien"]))
+        _commit(pub, f, md, md[:start] + _swap(t["ancien"], cherche, remplace)[0] + md[start + len(t["ancien"]):], lot, quoi)
+    return total
+
+
 def undo_edit(pub, rang: int | None = None) -> None:
     """Annule une modification de paragraphe (par défaut la dernière) avec le reste de son lot. Une modification plus ancienne s'annule si son
     passage n'a pas été retouché depuis ; sinon l'erreur dit où corriger à la main."""
@@ -1142,7 +1169,8 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                "/api/supprimer-note": lambda q: delete_note(pub, str(q["label"])),
                "/api/style": lambda q: set_style(pub, str(q["bloc"]), str(q["ancien"]), str(q["style"])),
                "/api/plusieurs": lambda q: apply_many(pub, str(q["action"]), q["blocs"], **({"style": str(q["style"])} if q.get("style") else {})),
-               "/api/inserer-titre": lambda q: insert_title(pub, str(q["bloc"]), str(q["ancien"]), str(q["texte"])),
+               "/api/remplacer": lambda q: {"n": replace_text(pub, str(q["cherche"]), str(q["remplace"]), q.get("blocs"))},
+               "/api/inserer-titre":lambda q: insert_title(pub, str(q["bloc"]), str(q["ancien"]), str(q["texte"])),
                "/api/annuler-modification": lambda q: undo_edit(pub, q.get("rang")),
                "/api/retablir-modification": lambda q: redo_edit(pub),
                "/api/decider": lambda q: decide(pub, q["id"], q["choix"], str(q.get("valeur", ""))),

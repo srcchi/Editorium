@@ -621,6 +621,27 @@ def test_title_case(tmp_path):
         set_case(pub, "majuscules", [{"bloc": "texte.md:3", "ancien": "Texte."}])
 
 
+def test_search_and_replace(tmp_path):
+    """Rechercher / remplacer : tout le livre (notes comprises, deux fichiers) en un seul Ctrl+Z, ou un paragraphe ;
+    appels de note et indications <!-- … --> jamais touchés."""
+    from editorium.interface import replace_text
+    pub = _pub(tmp_path, "# Etat\n\n<!-- liste: 1 -->\n1. Etat et 1[^1].\n\nL'Etat.\n\n[^1]: Note sur l'Etat.\n")
+    (pub / "source" / "suite.md").write_text("Fin de l'Etat.\n", encoding="utf-8")
+    assert replace_text(pub, "1", "un") == 2   # ni l'appel [^1], ni sa définition, ni l'indication de liste
+    assert _text(pub).startswith("# Etat\n\n<!-- liste: 1 -->\nun. Etat et un[^1].") and "[^1]: Note" in _text(pub)
+    undo_edit(pub)
+    assert replace_text(pub, "Etat", "État") == 5
+    assert "Etat" not in _text(pub) + (pub / "source" / "suite.md").read_text(encoding="utf-8")
+    undo_edit(pub)   # un seul Ctrl+Z pour les deux fichiers
+    assert _text(pub).count("Etat") == 4 and "Etat" in (pub / "source" / "suite.md").read_text(encoding="utf-8")
+    assert replace_text(pub, "Etat", "État", [{"bloc": "texte.md:6", "ancien": "L'Etat."}]) == 1
+    assert "L'État.\n" in _text(pub) and _text(pub).startswith("# Etat")
+    with pytest.raises(ValueError, match="pas dans le texte"):
+        replace_text(pub, "Royaume", "Empire")
+    with pytest.raises(ValueError, match="a changé"):
+        replace_text(pub, "Etat", "État", [{"bloc": "texte.md:6", "ancien": "L'Etat."}])
+
+
 def test_table_title_from_a_neighbour_paragraph_and_from_the_first_row(tmp_path):
     """Menu de style « Titre du tableau » : la ligne juste avant (deux-points retirés) ou juste après (remontée au-dessus) ;
     « Texte » la remet en paragraphe. Question du tableau : sa 1re ligne, une seule case fusionnée, devient son titre."""

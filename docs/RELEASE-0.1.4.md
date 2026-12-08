@@ -8,6 +8,7 @@ Pré-version. Installateur Windows non signé : SmartScreen affichera un avertis
 - **Réglages en onglets** : Charte, Ajuster (un groupe à la fois, avec le nombre de réglages modifiés), Pages de début, Impression et couverture, Texte du livre.
 - **Générer le PDF du livre** : bouton en haut à droite, avec une confirmation (la composition du livre entier prend du temps) ; « Aperçu » (le chapitre en cours) reste dans la barre.
 - **Niveau d'une liste** : ⇥ fait passer les éléments choisis dans une liste intérieure, sous l'élément du dessus ; ⇤ les ressort d'un niveau (pour une liste dans une liste que l'import n'a pas vue).
+- **Rechercher / remplacer** (bouton « Rechercher » ou Ctrl+F) : un mot ou une expression dans tout le livre et ses notes, de paragraphe en paragraphe ; « Remplacer ici » ou « Tout remplacer », annulable d'un Ctrl + Z.
 - **Vos chartes** : « Enregistrer comme charte » garde la charte du livre et ses ajustements sous un nom, pour tous vos livres (`Documents\Editorium\Chartes`).
 
 ## Mise en page
