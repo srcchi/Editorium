@@ -30,8 +30,16 @@ nav { background:var(--panneau); border-bottom:1px solid var(--trait); display:f
 nav button { border:0; border-radius:0; border-bottom:3px solid transparent; padding:9px 13px 7px; white-space:nowrap; background:none; }
 nav button[aria-current=step] { border-bottom-color:var(--vert); font-weight:600; }
 nav small { color:var(--doux); font-weight:400; margin-left:5px; font-variant-numeric:tabular-nums; }
-#bandeau { background:var(--vert-clair); padding:10px 18px; display:flex; gap:8px 14px; align-items:center; flex-wrap:wrap; }
+#bandeau { background:var(--vert-clair); padding:7px 18px; display:flex; gap:6px 14px; align-items:center; flex-wrap:wrap; font-size:14px; }
 #bandeau > :first-child { margin-right:auto; }
+/* barre d'outils : agit sur le ou les paragraphes choisis (clic ; Maj+clic : une série ; Ctrl+clic : plusieurs) */
+.outils-p, .nav-q { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.outils-p select, #bandeau button { height:32px; padding:0 10px; }
+.outils-p select { font:inherit; border:1px solid var(--trait); border-radius:6px; background:var(--panneau); max-width:15em; }
+.outils-p .sep, .nav-q .sep { width:1px; height:22px; background:#b5c9c2; margin:0 3px; }
+.sel-info { color:var(--doux); font-size:13px; }
+.nav-q .compte { color:var(--doux); font-variant-numeric:tabular-nums; }
+#bandeau button.fort { background:var(--vert); color:#fff; border-color:var(--vert); }
 .nav { display:flex; gap:8px; align-items:center; font-variant-numeric:tabular-nums; }
 #corps { flex:1; min-height:0; display:flex; background:var(--panneau); }
 #plan { width:280px; flex:none; overflow:auto; border-right:1px solid var(--trait); background:#f5f7f7; padding:12px 8px 40px; font-size:13.5px; }
@@ -57,9 +65,13 @@ nav small { color:var(--doux); font-weight:400; margin-left:5px; font-variant-nu
 .bloc table { border-collapse:collapse; font-size:.86em; margin:0 auto; } .bloc td, .bloc th { text-align:left; padding:3px 8px 3px 0; vertical-align:top; border-bottom:1px solid var(--trait); }
 .bloc th { text-align:center; } .bloc p.titre-tableau { text-align:center; font-weight:600; font-size:.86em; text-indent:0; }
 .bloc th[colspan] { text-align:center; } /* cellule fusionnée : centrée comme dans le livre */
-.bloc { position:relative; }
-.bloc .modif { position:absolute; right:6px; top:4px; font:13px system-ui, sans-serif; opacity:0; display:flex; gap:4px; } .bloc .modif select { font:inherit; }
-.bloc:hover .modif, .bloc .modif:focus-within { opacity:1; }
+.bloc { position:relative; cursor:pointer; }
+.bloc:hover:not(.choisi) { background:#f6f8f8; }
+.bloc.choisi { outline:2px solid #7fb5a3; outline-offset:2px; background:#f1f8f5; }
+.bloc.vise.choisi { background:var(--surligne); }
+.bulle strong.q { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+.aide-q { flex:none; width:22px; height:22px; padding:0 !important; border-radius:50% !important; font:600 13px system-ui, sans-serif; color:var(--doux); }
+.bulle .choix .autres { border:0; background:none; color:var(--doux); text-decoration:underline; text-underline-offset:2px; padding:5px 2px; }
 .bloc .edit { width:100%; font:inherit; border:1px solid var(--vert); border-radius:6px; padding:8px; resize:vertical; margin-top:.4em; }
 sup.note { color:var(--vert); cursor:pointer; padding:0 2px; font-size:.68em; line-height:0; }
 .relu { margin-top:30px; padding-top:16px; border-top:1px solid var(--trait); font:15px system-ui, sans-serif; display:flex; gap:9px; align-items:center; }
@@ -79,6 +91,16 @@ sup.note { color:var(--vert); cursor:pointer; padding:0 2px; font-size:.68em; li
 dialog { border:0; border-radius:10px; padding:22px; width:min(540px, calc(100vw - 32px)); box-shadow:0 12px 40px #0004; color:var(--encre); }
 dialog::backdrop { background:#1c232666; }
 dialog.grand { width:min(860px, calc(100vw - 32px)); }
+/* Réglages en onglets ; dans « Ajuster », un groupe de réglages à la fois */
+.onglets-r { display:flex; gap:2px; border-bottom:1px solid var(--trait); margin:4px 0 14px; overflow-x:auto; }
+.onglets-r button { border:0; border-radius:0; background:none; border-bottom:3px solid transparent; padding:7px 12px 6px; white-space:nowrap; }
+.onglets-r button[aria-selected=true] { border-bottom-color:var(--vert); font-weight:600; }
+.onglets-r button:focus:not(:focus-visible) { outline:none; }
+.groupes-r { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 12px; }
+.groupes-r button { padding:4px 11px; border-radius:15px; font-size:14.5px; }
+.groupes-r button[aria-pressed=true] { background:var(--vert); color:#fff; border-color:var(--vert); }
+.onglets-r .nb, .groupes-r .nb { display:inline-block; min-width:18px; margin-left:5px; padding:0 5px; border-radius:9px; background:var(--ocre); color:#fff; font-size:12px; font-weight:600; }
+.panneau-r { min-height:360px; }
 iframe.pdf { width:100%; height:72vh; border:1px solid var(--trait); border-radius:6px; margin-top:8px; }
 .reg { display:grid; gap:7px; } .reg label { display:grid; gap:1px; } dialog h3 { font-size:15px; margin:16px 0 6px; } dialog a { color:var(--vert); }
 dialog h2 { font-size:18px; margin-bottom:10px; }
@@ -165,6 +187,8 @@ let nouvelles = []; // notes écrites dans le paragraphe en cours de modificatio
 let edition = null; // paragraphe en cours de modification
 let choisis = new Set(), modeNiv = false, dernier = null, cibleLivre = null; // édition des niveaux de titre ; livre dont on change le texte
 let L = null, etape = null, sec = 0, actif = null, pliage = {}, pistes = false;
+let sel = [], ancre = null; // paragraphes choisis (ordre du texte) pour la barre d'outils ; ancre : dernier clic, pour Maj+clic
+const ouvertes = new Set(), plusChoix = new Set(); // bulles dont l'explication (« ? ») ou les autres choix sont dépliés
 const dire = (m, defaire) => { const e = $('#message'); e.innerHTML = `<span>${sup(m)}</span>` + (defaire ? `<button class="lien" data-defaire="${ech(defaire)}">Annuler</button>` : '');
   e.hidden = false; clearTimeout(dire.t); dire.t = setTimeout(() => e.hidden = true, defaire ? 7000 : 4500); };
 const charge = (txt) => `<div class="charge" role="progressbar" aria-label="${ech(txt)}"><i></i></div><p class="detail">${ech(txt)}</p>`; // durée inconnue : la barre va et vient
@@ -224,33 +248,77 @@ function rendre() {
   $('#titre').textContent = L.titre; $('#auteur').textContent = L.auteur; document.title = L.titre + ' — relecture';
   $('#etapes').innerHTML = Object.entries(L.etapes).map(([k, nom], i) => { const l = tous.filter(p => p.etape === k), x = l.filter(fait).length;
     return `<button data-etape="${k}" ${k === etape ? 'aria-current="step"' : ''}>${i + 1}. ${ech(nom)}<small>${!l.length ? 'aucune question' : x === l.length ? 'terminé' : x + ' / ' + l.length}</small></button>`; }).join('');
+  const ici = new Set(L.sections[sec].blocs.map(b => b.id)); sel = edition ? [edition] : sel.filter(id => ici.has(id));
   bandeau(); texte(); plan();
-  $('#bandeau').insertAdjacentHTML('beforeend', `<button data-act="apercu" title="Mise en page du chapitre affiché, en quelques secondes">Aperçu du chapitre</button><button data-act="apercu-livre" title="Compose le livre entier (une à quelques minutes), même avant la fin de la relecture">PDF du livre</button>`);
   if (edition) $('.edit')?.focus();
 }
-function bandeau() {
+function bandeau() { // barre d'outils : à gauche, ce qui agit sur les paragraphes choisis ; à droite, les questions de l'étape et la suite
   const l = liste(), reste = l.filter(p => compte(p) && !fait(p)).length, o = l.findIndex(p => p.id === actif);
   const caches = L.points.filter(p => p.etape === etape && !compte(p)).length, lot = L.points.find(p => p.id === LOT);
-  $('#bandeau').innerHTML = `<strong>${!l.length ? 'Aucune question dans cette étape.' : !reste ? 'Étape terminée.' : reste === 1 ? '1 question restante.' : reste + ' questions restantes.'}</strong>`
+  $('#bandeau').innerHTML = outils() + '<div class="nav-q">'
+    + `<span class="compte" title="Questions restantes dans cette étape">${!l.length ? 'Aucune question' : !reste ? 'Étape terminée' : reste === 1 ? '1 question' : reste + ' questions'}</span>`
     + (etape === 'titres' && lot ? `<button data-act="comparer" ${fait(lot) ? '' : 'class="fort"'}>${fait(lot) ? 'Revoir' : 'Valider'} les titres</button>` : '')
-    + (caches && !pistes ? `<button data-act="pistes">Afficher ${caches} questions peu probables</button>` : '')
-    + (l.length ? `<span class="nav"><button data-act="prec" ${o < 1 ? 'disabled' : ''}>← Précédent</button> <span>${o < 0 ? l.length + (l.length > 1 ? ' questions' : ' question') : `Question ${o + 1} sur ${l.length}`}</span> ${o === l.length - 1 || !reste ? '' : '<button data-act="suiv">Suivant →</button>'}</span>` : '')
-    + (Object.keys(L.etapes).indexOf(etape) < Object.keys(L.etapes).length - 1 ? `<button ${reste ? 'title="Les questions restantes pourront être traitées plus tard"' : 'class="fort"'} data-act="etape-suiv">Étape suivante →</button>` : '');
+    + (caches && !pistes ? `<button data-act="pistes" title="Questions peu probables, non comptées">+ ${caches} peu probables</button>` : '')
+    + (l.length ? `<button data-act="prec" ${o < 1 ? 'disabled' : ''} aria-label="Question précédente" title="Question précédente">←</button><span class="compte">${o < 0 ? '–' : o + 1} / ${l.length}</span><button data-act="suiv" ${o === l.length - 1 || !reste ? 'disabled' : ''} aria-label="Question suivante" title="Question suivante">→</button>` : '')
+    + `<span class="sep"></span><button data-act="apercu" title="Mise en page du chapitre affiché, en quelques secondes">Aperçu</button><button data-act="apercu-livre" title="Compose le livre entier (une à quelques minutes), même avant la fin de la relecture">PDF</button>`
+    + (Object.keys(L.etapes).indexOf(etape) < Object.keys(L.etapes).length - 1 ? `<button ${reste ? 'title="Les questions restantes pourront être traitées plus tard"' : 'class="fort"'} data-act="etape-suiv">Étape suivante →</button>` : '')
+    + '</div>';
+}
+const blocsSel = () => L.sections[sec].blocs.filter(b => sel.includes(b.id));
+function outils() { // grisé ce qui ne s'applique pas : rien de choisi, plusieurs paragraphes, ou texte en cours de modification
+  const S = blocsSel(), n = S.length, ed = !!edition, ids = L.sections[sec].blocs.map(b => b.id);
+  const suite = n > 1 && S.every((b, k) => !k || ids.indexOf(b.id) === ids.indexOf(S[k - 1].id) + 1); // paragraphes qui se suivent
+  const no = c => c ? '' : 'disabled', un = n === 1 && !ed;
+  let style = '<option>Style</option>';
+  if (un) style = styles(S[0]);
+  else if (n > 1 && !ed) { // les styles communs (pas « titre du tableau » : un seul à la fois) ; « Style : divers » s'ils diffèrent
+    const cur = b => b.niveau ? 'niveau:' + b.niveau : b.titre_tableau ? 'titre-tableau' : b.md.startsWith('>') ? 'citation' : 'texte', c0 = cur(S[0]);
+    const meme = S.every(b => cur(b) === c0);
+    style = (meme ? '' : '<option value="" selected>Style : divers</option>') + [['texte', 'Texte'], ['citation', 'Citation'], ...Object.entries(L.niveaux).map(([k, nom]) => ['niveau:' + k, 'Titre : ' + nom.toLowerCase()])]
+      .map(([k, nom]) => `<option value="${k}" ${meme && k === c0 ? 'selected' : ''}>${ech(nom)}</option>`).join('');
+  }
+  return '<div class="outils-p">'
+    + `<select id="style-sel" aria-label="Style du paragraphe" ${no(n && !ed)} title="${n ? 'Style du ou des paragraphes choisis' : 'Cliquez un paragraphe (Maj+clic : une série ; Ctrl+clic : plusieurs)'}">${style}</select><span class="sep"></span>`
+    + `<button data-mise="*" ${no(ed)} title="Italique : sélectionnez des mots dans le texte en cours de modification"><i>I</i></button>`
+    + `<button data-mise="**" ${no(ed)} title="Gras : sélectionnez des mots dans le texte en cours de modification"><b>G</b></button>`
+    + `<button data-act="note-ajouter" ${no(ed)} title="Note de bas de page, à l'endroit du curseur, dans le texte en cours de modification">+ Note</button>`
+    + `<button ${un ? `data-modif="${ech(S[0].id)}"` : 'disabled'} title="Modifier le texte (ou double-clic sur le paragraphe)">✎ Modifier</button><span class="sep"></span>`
+    + (n > 1 ? `<button data-act="plusieurs" data-action="fusionner" ${no(suite && !ed)} title="${suite ? 'Réunir ces paragraphes en un seul' : 'Seulement des paragraphes qui se suivent'}">Joindre</button>`
+      : `<button ${un ? `data-act="fusionner" data-bloc="${ech(S[0].id)}"` : 'disabled'} title="Joindre au suivant : réunir ce paragraphe et le suivant (paragraphe coupé en deux à l’import)">Joindre</button>`)
+    + `<button ${un ? `data-act="titre-avant" data-bloc="${ech(S[0].id)}"` : 'disabled'} title="Titre avant : ajouter un titre absent du texte, juste avant ce paragraphe">＋ Titre</button>`
+    + (n > 1 ? `<button data-act="plusieurs" data-action="supprimer" ${no(!ed)}>Supprimer</button>`
+      : `<button ${un ? `data-act="supprimer" data-bloc="${ech(S[0].id)}"` : 'disabled'}>Supprimer</button>`)
+    + (n > 1 ? `<span class="sel-info">${n} paragraphes</span>` : '') + '</div>';
+}
+function choisir(id, e) { // clic : ce paragraphe ; Maj+clic : la série depuis le clic précédent ; Ctrl+clic : ajoute ou retire
+  const ids = L.sections[sec].blocs.map(b => b.id), i = ids.indexOf(id), j = ids.indexOf(ancre);
+  if (e.shiftKey && j >= 0) sel = ids.slice(Math.min(i, j), Math.max(i, j) + 1);
+  else if (e.ctrlKey || e.metaKey) sel = sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id];
+  else sel = [id];
+  if (!e.shiftKey) ancre = id;
+  sel.sort((a, b) => ids.indexOf(a) - ids.indexOf(b));
+  $$('#colonne .bloc').forEach(x => x.classList.toggle('choisi', sel.includes(x.id)));
+  bandeau();
 }
 function bulle(p, classe) {
   const champ = p.champ ? `<input class="champ" aria-label="${ech(p.champ.libelle)}" placeholder="${ech(p.champ.libelle)}" value="${ech(p.valeur || p.champ.valeur)}">` : '';
   const genre = p.question ? '' : `<div class="genre ${p.niveau}">${p.niveau === 'erreur' ? 'Erreur' : p.niveau === 'piste' ? 'Peu probable' : 'À vérifier'}</div>`;
-  return `<div class="${classe}${fait(p) ? ' faite' : ''}${p.id === actif ? ' actif' : ''}" data-pt="${ech(p.id)}">${p.question ? `<strong>${sup(p.question)}</strong>` : p.detail ? genre : ''}`
-    + (p.detail ? `<p class="detail">${sup(p.detail)}</p>` : '')
+  // bulle courte : la question et ses boutons ; l'explication derrière « ? » ; au-delà de 3 choix, les rares (pas le premier ni les deux
+  // derniers, ni celui déjà choisi) derrière « Autres choix »
+  const cache = p.question && p.detail && !ouvertes.has(p.id), n = p.choix.length, plie = n > 3 && !plusChoix.has(p.id);
+  const rare = (c, i) => plie && i > 0 && i < n - 2 && c.cle !== p.choisi, rares = p.choix.filter(rare).length;
+  return `<div class="${classe}${fait(p) ? ' faite' : ''}${p.id === actif ? ' actif' : ''}" data-pt="${ech(p.id)}">${p.question ? `<strong class="q"><span>${sup(p.question)}</span>${p.detail ? `<button class="aide-q" data-aide="${ech(p.id)}" aria-expanded="${!cache}" title="Pourquoi cette question ?" aria-label="Explication">?</button>` : ''}</strong>` : p.detail ? genre : ''}`
+    + (p.detail && !cache ? `<p class="detail">${sup(p.detail)}</p>` : '')
     + (p.image && !fait(p) ? `<img class="original" src="${ech(p.image)}" alt="La formule ou l’image dans le document d’origine">` : '')
-    + `<div class="choix">${champ}${p.choix.map(c => `<button data-choix="${ech(c.cle)}" aria-pressed="${c.cle === p.choisi}">${ech(c.libelle)}</button>`).join('')}</div>`
+    + `<div class="choix">${champ}${p.choix.map((c, i) => rare(c, i) ? '' : `<button data-choix="${ech(c.cle)}" aria-pressed="${c.cle === p.choisi}">${ech(c.libelle)}</button>`).join('')}`
+    + (rares ? `<button class="autres" data-autres="${ech(p.id)}">Autres choix (${rares}) ▾</button>` : n > 3 && plusChoix.has(p.id) ? `<button class="autres" data-autres="${ech(p.id)}">Moins de choix ▴</button>` : '') + '</div>'
     + (p.symboles && !fait(p) ? `<div class="symboles"><div role="tablist">${p.symboles.map(([n], i) => `<button role="tab" data-onglet="${i}" aria-selected="${!i}">${ech(n)}</button>`).join('')}</div>`
       + p.symboles.map(([n, l], i) => `<div class="signes" role="tabpanel" aria-label="${ech(n)}" ${i ? 'hidden' : ''}>${l.map(s => `<button data-sym="${ech(s)}" aria-label="Insérer ${ech(s)}">${ech(s)}</button>`).join('')}</div>`).join('') + '</div>' : '') + '</div>';
 }
 function texte() {
   const s = L.sections[sec], l = liste(), vise = actif && L.points.find(p => p.id === actif)?.bloc, gen = l.filter(p => !(p.bloc in L.ou));
   $('#colonne').innerHTML = (sec === 0 && gen.length ? `<div class="general"><strong>Pour tout le livre</strong>${gen.map(p => bulle(p, '')).join('')}</div>` : '')
-    + s.blocs.map(b => `<div class="bloc${b.id === vise ? ' vise' : ''}" id="${ech(b.id)}">${b.id === edition ? editeur(b) : formules(b) + `<span class="modif"><select data-style="${ech(b.id)}" aria-label="Style du paragraphe">${styles(b)}</select> <button data-modif="${ech(b.id)}">✎ Modifier</button><button data-act="fusionner" data-bloc="${ech(b.id)}" title="Pour un paragraphe coupé en deux à l’import">Joindre au paragraphe suivant</button><button data-act="supprimer" data-bloc="${ech(b.id)}">Supprimer</button><button data-act="titre-avant" data-bloc="${ech(b.id)}" title="Ajouter un titre absent du texte, juste avant ce paragraphe">＋ Titre avant</button></span>`}</div>` + l.filter(p => p.bloc === b.id).map(p => bulle(p, 'bulle')).join('')).join('')
+    + s.blocs.map(b => `<div class="bloc${b.id === vise ? ' vise' : ''}${sel.includes(b.id) ? ' choisi' : ''}" id="${ech(b.id)}">${b.id === edition ? editeur(b) : formules(b)}</div>` + l.filter(p => p.bloc === b.id).map(p => bulle(p, 'bulle')).join('')).join('')
     + finSection(s);
   placer();
 }
@@ -269,8 +337,7 @@ function styles(b) { // style actuel d'abord choisi ; titres : niveaux du livre 
 }
 function editeur(b) { // le texte du paragraphe tel qu'il est écrit (Markdown : *italique*, **gras**, # titre, > citation), corrigé par le navigateur
   return `<textarea class="edit" lang="fr" spellcheck="true" rows="${Math.min(14, Math.max(3, Math.ceil(b.md.length / 70) + 1))}" aria-label="Texte du paragraphe">${ech(b.md)}</textarea>`
-    + `<div class="choix"><button data-mise="*" title="Italique">I</button><button data-mise="**" title="Gras"><b>G</b></button><button data-act="note-ajouter" title="Note de bas de page, à l'endroit du curseur">+ Note</button>`
-    + `<button class="fort" data-act="enregistrer">Enregistrer</button><button data-act="abandonner">Annuler</button></div>`;
+    + `<div class="choix"><button class="fort" data-act="enregistrer">Enregistrer</button><button data-act="abandonner">Annuler</button><span class="detail">Italique, gras, note : barre d’outils en haut.</span></div>`;
 }
 function placer() { // chaque bulle en face de son paragraphe, sans recouvrir la précédente
   let bas = 0; const c = $('#colonne'); c.style.minHeight = '';
@@ -338,43 +405,54 @@ function tableChartes(R, res) { // une colonne par charte, une ligne par caract�
     + (Object.keys(res).length ? ligne('Nombre de pages', k => !res[k] ? '—' : res[k].ok ? `<b>${res[k].pages}</b>` : 'échec')
       + ligne('Problèmes de mise en page', k => res[k]?.ok ? ech(res[k].problemes) : '') : '') + '</tbody></table></div>';
 }
-async function reglages() { // charte, papier et couverture ; les travaux longs (comparaison, couverture) se suivent en arrière-plan
+let ongletReg = 'charte', groupeReg = null; // onglet des Réglages et groupe de « Ajuster », gardés quand la fenêtre se redessine
+async function reglages() { // en onglets ; les travaux longs (comparaison, nombre de pages, couverture) se suivent en arrière-plan
   const dlg = $('#dlg'); dlg.className = 'grand';
   const R = await (await fetch('/api/reglages')).json(), c = R.couverture, t = R.travail, enCours = t.etat === 'en cours';
   const res = Object.fromEntries((t.resultats || []).map(x => [x.charte, x]));
   const mm = x => String(x).replace('.', ',');
-  const papier = R.papiers[R.papier];
+  const papier = R.papiers[R.papier], nomCharte = (R.chartes[R.charte] || R.charte).split(' :')[0];
   const travail = enCours ? barre(t.tache === 'chartes' ? 'Comparaison des chartes :' : t.tache === 'pages' ? 'Calcul du nombre de pages :' : 'Calcul de la couverture :', t)
     : t.etat === 'erreur' ? `<p class="detail">⚠ ${ech(t.message)}</p>` : '';
+  const debut = R.champs.find(g => g.nom === 'Pages de début'), groupes = R.champs.filter(g => g !== debut);
+  const modif = g => g ? g.champs.filter(f => f.modifie).length : 0, nb = n => n ? `<span class="nb" title="Réglages changés pour ce livre">${n}</span>` : '';
+  if (!groupes.some(g => g.nom === groupeReg)) groupeReg = groupes[0]?.nom;
+  const g = groupes.find(x => x.nom === groupeReg);
+  const onglets = [['charte', 'Charte'], ['ajuster', 'Ajuster' + nb(groupes.reduce((n, x) => n + modif(x), 0))], ['debut', 'Pages de début' + nb(modif(debut))],
+    ['impression', 'Impression et couverture'], ['texte', 'Texte du livre']];
+  const pages = `<div class="actions"><button data-act="pages" ${enCours ? 'disabled' : ''}>Compter les pages</button>${t.tache === 'pages' && t.etat === 'pret' ? `<span><b>${t.pages} pages</b>, ${t.problemes ? t.problemes + ' problème' + (t.problemes > 1 ? 's' : '') + ' de mise en page' : 'aucun problème de mise en page'}</span>` : ''}</div>`;
+  const panneau = {
+    charte: `<p class="detail">L’aspect du livre. La charte choisie est teintée ; « Ajuster » la modifie pour ce livre seulement.</p>${tableChartes(R, res)}
+      <div class="actions"><button data-act="comparer-chartes" ${enCours ? 'disabled' : ''} title="Compose le livre avec chaque charte (plusieurs minutes)">Compter les pages de chaque charte</button>${t.resultats ? '<a href="/planche.pdf" target="_blank">Voir les chartes côte à côte (PDF)</a>' : ''}</div>`,
+    ajuster: `<p class="detail">Charte « ${ech(nomCharte)} », ajustée pour ce livre. « rétablir » remet la valeur de la charte.</p>
+      <div class="groupes-r">${groupes.map(x => `<button data-groupe="${ech(x.nom)}" aria-pressed="${x === g}">${ech(x.nom)}${nb(modif(x))}</button>`).join('')}</div>
+      ${g ? `<div class="reg">${g.champs.map(f => champ(f)).join('')}</div>` : ''}${pages}
+      <section class="carte"><h3>Votre charte</h3>
+      <p class="detail">Enregistrez la charte « ${ech(nomCharte)} » avec ces ajustements sous un nom : elle s’ajoute au tableau des chartes, pour tous vos livres (sans les pages de début, propres à chaque livre).</p>
+      <div class="actions"><input id="r-nouvelle" class="champ" placeholder="Nom de la charte" value="${R.perso.includes(R.charte) ? ech(nomCharte) : ''}"><button data-act="nouvelle-charte">Enregistrer comme charte</button></div></section>`,
+    debut: `<p class="detail">Pages avant le texte, propres à ce livre (elles ajoutent des pages : « Compter les pages » le dit).</p>
+      ${debut ? `<div class="reg">${debut.champs.map(f => champ(f)).join('')}</div>` : ''}${pages}`,
+    impression: `<h3>Papier</h3><div class="reg">
+      <label class="ligne2">Papier <select id="r-papier">${Object.entries(R.papiers).map(([k, p]) => `<option value="${ech(k)}" ${k === R.papier ? 'selected' : ''}>${ech(k)} (${p.grammage} g)</option>`).join('')}</select></label>
+      <label class="ligne2">Épaisseur d'une feuille (mm) <input id="r-epaisseur" class="champ" value="${R.epaisseur == null ? '' : mm(R.epaisseur)}" placeholder="${mm(papier.estimated_caliper_mm)} (estimée)"></label>
+      <p class="detail">${R.epaisseur == null ? `Vide : ${mm(papier.estimated_caliper_mm)} mm estimés, sans garantie. Demandez la valeur à l'imprimeur : la tranche en dépend.` : ''}</p>
+      <label class="ligne2">Nombre de pages : multiple de <select id="r-multiple"><option value="2" ${R.multiple === 2 ? 'selected' : ''}>2 (recto verso)</option><option value="4" ${R.multiple === 4 ? 'selected' : ''}>4 (cahiers)</option></select></label></div>
+      <h3 style="margin-top:18px">Couverture</h3>
+      ${R.couverture_perimee ? '<p class="detail">⚠ Réglages changés depuis le calcul : recalculez.</p>' : ''}
+      ${c ? `<p>${c.pages} pages. Tranche : <b>${mm(c.spine_mm)} mm</b>. Couverture à plat : ${mm(c.cover_width_mm)} × ${mm(c.cover_height_mm)} mm (fonds perdus : ${c.bleed_mm} mm).</p>`
+        + (c.warnings || []).map(w => `<p class="detail">⚠ ${ech(w)}</p>`).join('') + '<p>Télécharger le gabarit : <a href="/couverture.svg" download="couverture.svg">SVG</a> · <a href="/couverture.pdf" download="couverture.pdf">PDF</a></p>'
+        : '<p class="detail">Pas encore calculée.</p>'}
+      <div class="actions"><button data-act="couverture" ${enCours ? 'disabled' : ''} title="Compose le livre entier pour connaître l’épaisseur du dos">${c ? 'Recalculer' : 'Calculer'} la couverture</button></div>`,
+    texte: `<p class="detail">Remplacer le texte par un autre fichier (l’ancien est conservé).</p><div class="reg"><input type="file" id="fichier" accept=".odt,.docx,.rtf,.txt,.epub,.pdf"></div>`,
+  };
+  const haut = $('.panneau-r', dlg)?.scrollTop;
   dlg.innerHTML = `<h2>Réglages du livre</h2>${travail}
-    <section class="carte"><h3>1. Mise en page</h3>
-    <p class="detail">Choisissez une charte : l’aspect du livre.</p>
-    ${tableChartes(R, res)}
-    <div class="actions"><button data-act="comparer-chartes" ${enCours ? 'disabled' : ''} title="Compose le livre avec chaque charte (plusieurs minutes)">Compter les pages de chaque charte</button>${t.resultats ? '<a href="/planche.pdf" target="_blank">Voir les chartes côte à côte (PDF)</a>' : ''}</div>
-    <details class="carte" ${R.champs.some(g => g.champs.some(f => f.modifie)) ? 'open' : ''}><summary>Ajuster la charte pour ce livre</summary>
-    <p class="detail">« rétablir » remet la valeur de la charte.</p>
-    ${R.champs.map(g => `<h3 style="margin-top:14px">${ech(g.nom)}</h3><div class="reg">${g.champs.map(f => champ(f)).join('')}</div>`).join('')}
-    <h3 style="margin-top:14px">Votre charte</h3>
-    <p class="detail">Enregistrez la charte « ${ech((R.chartes[R.charte] || R.charte).split(' :')[0])} » avec les ajustements ci-dessus sous un nom : elle s’ajoute au tableau des chartes, pour tous vos livres (hors pages de début, propres à chaque livre).</p>
-    <div class="actions"><input id="r-nouvelle" class="champ" placeholder="Nom de la charte" value="${R.perso.includes(R.charte) ? ech((R.chartes[R.charte] || '').split(' :')[0]) : ''}"><button data-act="nouvelle-charte">Enregistrer comme charte</button></div>
-    <div class="actions"><button data-act="pages" ${enCours ? 'disabled' : ''}>Compter les pages</button>${t.tache === 'pages' && t.etat === 'pret' ? `<span><b>${t.pages} pages</b>, ${t.problemes ? t.problemes + ' problème' + (t.problemes > 1 ? 's' : '') + ' de mise en page' : 'aucun problème de mise en page'}</span>` : ''}</div></details></section>
-    <section class="carte"><h3>2. Papier et impression</h3><div class="reg">
-    <label class="ligne2">Papier <select id="r-papier">${Object.entries(R.papiers).map(([k, p]) => `<option value="${ech(k)}" ${k === R.papier ? 'selected' : ''}>${ech(k)} (${p.grammage} g)</option>`).join('')}</select></label>
-    <label class="ligne2">Épaisseur d'une feuille (mm) <input id="r-epaisseur" class="champ" value="${R.epaisseur == null ? '' : mm(R.epaisseur)}" placeholder="${mm(papier.estimated_caliper_mm)} (estimée)"></label>
-    <p class="detail">${R.epaisseur == null ? `Vide : ${mm(papier.estimated_caliper_mm)} mm estimés, sans garantie. Demandez la valeur à l'imprimeur : la tranche en dépend.` : ''}</p>
-    <label class="ligne2">Nombre de pages : multiple de <select id="r-multiple"><option value="2" ${R.multiple === 2 ? 'selected' : ''}>2 (recto verso)</option><option value="4" ${R.multiple === 4 ? 'selected' : ''}>4 (cahiers)</option></select></label></div></section>
-    <section class="carte"><h3>3. Couverture</h3>
-    ${R.couverture_perimee ? '<p class="detail">⚠ Réglages changés depuis le calcul : recalculez.</p>' : ''}
-    ${c ? `<p>${c.pages} pages. Tranche : <b>${mm(c.spine_mm)} mm</b>. Couverture à plat : ${mm(c.cover_width_mm)} × ${mm(c.cover_height_mm)} mm (fonds perdus : ${c.bleed_mm} mm).</p>`
-      + (c.warnings || []).map(w => `<p class="detail">⚠ ${ech(w)}</p>`).join('') + '<p>Télécharger le gabarit : <a href="/couverture.svg" download="couverture.svg">SVG</a> · <a href="/couverture.pdf" download="couverture.pdf">PDF</a></p>'
-      : '<p class="detail">Pas encore calculée.</p>'}
-    <div class="actions"><button data-act="couverture" ${enCours ? 'disabled' : ''} title="Compose le livre entier pour connaître l’épaisseur du dos">${c ? 'Recalculer' : 'Calculer'} la couverture</button></div></section>
-    <section class="carte"><h3>4. Texte du livre</h3>
-    <p class="detail">Remplacer le texte par un autre fichier (l’ancien est conservé).</p>
-    <div class="reg"><input type="file" id="fichier" accept=".odt,.docx,.rtf,.txt,.epub,.pdf"></div></section>
+    <div class="onglets-r" role="tablist">${onglets.map(([k, nom]) => `<button role="tab" data-onglet-r="${k}" aria-selected="${k === ongletReg}">${nom}</button>`).join('')}</div>
+    <div class="panneau-r" role="tabpanel">${panneau[ongletReg]}</div>
     <div class="actions"><button data-act="fermer">Fermer</button></div>`;
+  if (haut) $('.panneau-r', dlg).scrollTop = haut;
   if (!dlg.open) dlg.showModal();
-  if (enCours) { await new Promise(ok => setTimeout(ok, 1500)); if (dlg.open && $('#r-papier')) return reglages(); }
+  if (enCours) { await new Promise(ok => setTimeout(ok, 1500)); if (dlg.open && $('.onglets-r', dlg)) return reglages(); }
 }
 const VALEURS = { left:'à gauche', center:'centrés', serif:'avec empattement', sans:'sans empattement', none:'aucune', chapters:'chapitres',
   sections:'chapitres et intertitres', right:'page de droite', any:'n’importe quelle page',
@@ -433,8 +511,19 @@ document.addEventListener('click', async e => {
     (e.shiftKey && j >= 0 ? ids.slice(Math.min(i, j), Math.max(i, j) + 1) : [t.dataset.niv]).forEach(id => t.checked ? choisis.add(id) : choisis.delete(id));
     dernier = t.dataset.niv; return plan();
   }
+  const pb = !b && t.closest('#colonne .bloc');
+  if (pb && pb.id !== edition && !t.closest('a, mark, textarea, input, select')) return choisir(pb.id, e);
   if (!b) { const c = t.closest('[data-pt]'); if (c && c.dataset.pt !== actif && !t.matches('input')) viser(c.dataset.pt); return; }
   const d = b.dataset;
+  if (d.aide) { ouvertes.has(d.aide) ? ouvertes.delete(d.aide) : ouvertes.add(d.aide); return texte(); }
+  if (d.autres) { plusChoix.has(d.autres) ? plusChoix.delete(d.autres) : plusChoix.add(d.autres); return texte(); }
+  if (d.act === 'plusieurs') { // plusieurs paragraphes : une seule modification (un seul Ctrl+Z)
+    const S = blocsSel(), n = S.length, envoi = d.action === 'fusionner' ? S.slice(0, -1) : S;
+    if (d.action === 'supprimer' && !confirm(`Supprimer ces ${n} paragraphes ? (Ctrl+Z pour annuler)`)) return;
+    if (await poster('/api/plusieurs', { action:d.action, blocs:envoi.map(x => ({ bloc:x.id, ancien:x.md })) }))
+      dire(d.action === 'supprimer' ? `${n} paragraphes supprimés (Ctrl+Z pour annuler).` : `${n} paragraphes joints en un (Ctrl+Z pour annuler).`);
+    sel = d.action === 'fusionner' ? [S[0].id] : []; return rendre();
+  }
   if (d.etape) { etape = d.etape; actif = null; pistes = false; rendre(); suivant(); if (etape === 'titres' && !fait(L.points.find(p => p.id === LOT) || { choisi:1 })) comparer(); return; }
   if (d.sym) { // insère le signe là où est le curseur dans le champ de la même bulle
     const i = $('.champ', b.closest('[data-pt]')), a = i.selectionStart ?? i.value.length, z = i.selectionEnd ?? a;
@@ -471,7 +560,7 @@ document.addEventListener('click', async e => {
     const bl = L.sections.flatMap(x => x.blocs).find(x => x.id === d.bloc);
     if (d.act === 'supprimer' && !confirm(bl.niveau ? 'Supprimer ce titre ? (Ctrl+Z pour annuler)' : 'Supprimer ce paragraphe ? (Ctrl+Z pour annuler)')) return;
     if (await poster(d.act === 'supprimer' ? '/api/supprimer' : '/api/fusionner', { bloc:bl.id, ancien:bl.md })) dire(d.act === 'supprimer' ? 'Paragraphe supprimé.' : 'Paragraphe joint au suivant.');
-    return rendre();
+    if (d.act === 'supprimer') sel = []; return rendre();
   }
   if (d.act === 'note-ajouter') { // appel de note à l'endroit du curseur ; son texte est enregistré avec le paragraphe
     const texte = prompt('Texte de la note :'); if (!texte?.trim()) return;
@@ -524,11 +613,14 @@ document.addEventListener('click', async e => {
   if (d.act === 'accueil') { await poster('/api/accueil', {}); edition = null; return rendre(); }
   if (d.act === 'aide') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Aide</h2>
     <ol><li><b>Relire</b> : répondez aux questions de chaque étape (onglets en haut), dans les bulles à droite du texte. Rien ne change sans votre réponse.</li>
-    <li><b>Corriger</b> : survolez un paragraphe pour le modifier, changer son style (texte, citation, titre, titre du tableau voisin ; un titre de tableau coupé en deux : « Titre du tableau » sur la ligne du dessus l'y ajoute), le joindre au suivant, le supprimer ou ajouter un titre avant lui. Cliquez un appel de note pour l'ouvrir. ↶ ↷ (Ctrl+Z, Ctrl+Y) annulent et rétablissent.</li>
+    <li><b>Corriger</b> : cliquez un paragraphe (Maj+clic : une série ; Ctrl+clic : plusieurs ; Échap : aucun), puis la barre d’outils en haut : style (texte, citation, titre, titre du tableau voisin ; un titre de tableau coupé en deux : « Titre du tableau » sur la ligne du dessus l’y ajoute), modifier (ou double-clic ; italique, gras et note pendant la modification), joindre au suivant, ajouter un titre avant, supprimer. Plusieurs paragraphes : style, joindre ou supprimer en une fois. Cliquez un appel de note pour l'ouvrir. ↶ ↷ (Ctrl+Z, Ctrl+Y) annulent et rétablissent.</li>
+    <li><b>Bulles</b> : « ? » montre pourquoi la question est posée ; « Autres choix » déplie les réponses plus rares.</li>
     <li><b>Voir</b> : « Aperçu du chapitre » (rapide) ou « PDF du livre » (complet, même avant la fin de la relecture).</li>
     <li><b>Régler</b> : charte, papier, couverture et changement de texte dans ⚙ Réglages.</li></ol>
     <p class="detail">Tout reste sur votre ordinateur : le texte est le fichier source/*.md du livre.</p><div class="actions"><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
   if (d.act === 'reglages') return reglages();
+  if (d.ongletR) { ongletReg = d.ongletR; return reglages(); }
+  if (d.groupe) { groupeReg = d.groupe; return reglages(); }
   if (d.rev) { if (await poster('/api/charte', { chemin: d.rev, valeur: '' })) dire('Valeur de la charte rétablie.'); return reglages(); }
   if (d.act === 'nouvelle-charte') { // une charte de l'utilisateur du même nom : remplacée seulement après confirmation
     const nom = $('#r-nouvelle').value.trim(), envoi = remplacer => fetch('/api/nouvelle-charte', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ nom, remplacer }) });
@@ -544,6 +636,7 @@ document.addEventListener('click', async e => {
   if (d.act === 'fermer') b.closest('dialog').close();
 });
 document.addEventListener('keydown', e => { if (e.target.matches('sup.note') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); }
+  if (e.key === 'Escape' && sel.length && !edition && !$('#dlg').open) { sel = []; $$('#colonne .bloc.choisi').forEach(x => x.classList.remove('choisi')); return bandeau(); }
   // Ctrl+Z / Ctrl+Y (ou Ctrl+Maj+Z) sur le livre ; dans un champ de saisie, le navigateur garde les siens
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.matches('input, textarea, [contenteditable]') || $('#dlg').open) return;
   const k = e.key.toLowerCase(), act = k === 'z' && !e.shiftKey ? 'annmodif' : k === 'y' || k === 'z' ? 'retablir' : null, bt = act && $(`#outils [data-act=${act}]`);
@@ -571,16 +664,23 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'fichier' && e.target.files[0]) return importer(e.target.files[0]);
   if (e.target.id === 'fichier-livre' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; return confirm('Remplacer le texte de ce livre par « ' + f.name + ' » ?\nL’ancien est conservé.') ? importerLivre(f, cibleLivre) : undefined; }
   if (e.target.dataset.champ) { const c = e.target; if (await poster('/api/charte', { chemin: c.dataset.champ, valeur: c.type === 'checkbox' ? c.checked : c.value })) dire('Réglage enregistré.'); return reglages(); }
+  if (e.target.id === 'style-sel' && e.target.value) { const S = blocsSel(), style = e.target.value;
+    const ok = S.length === 1 ? await poster('/api/style', { bloc:S[0].id, ancien:S[0].md, style })
+      : await poster('/api/plusieurs', { action:'style', style, blocs:S.map(x => ({ bloc:x.id, ancien:x.md })) });
+    if (ok) dire(S.length === 1 ? 'Style modifié.' : `Style de ${S.length} paragraphes modifié (Ctrl+Z pour annuler).`); return rendre(); }
   if (e.target.name === 'charte') return regler('style', e.target.value);
   if (e.target.id === 'r-papier') return regler('papier', e.target.value);
   if (e.target.id === 'r-epaisseur') return regler('epaisseur', e.target.value);
-  if (e.target.id === 'r-multiple') return regler('multiple', e.target.value); if (e.target.dataset.style) { const bl = L.sections.flatMap(x => x.blocs).find(x => x.id === e.target.dataset.style);
-    if (await poster('/api/style', { bloc:bl.id, ancien:bl.md, style:e.target.value })) dire('Style modifié.'); return rendre(); } if (e.target.id === 'relu') { await poster('/api/relu', { section:L.sections[sec].nom, relu:e.target.checked }); rendre(); } });
+  if (e.target.id === 'r-multiple') return regler('multiple', e.target.value);
+  if (e.target.id === 'relu') { await poster('/api/relu', { section:L.sections[sec].nom, relu:e.target.checked }); rendre(); } });
 $('#dlg').addEventListener('click', e => { // un clic sur le fond gris (hors de la fenêtre) la ferme
   const r = e.currentTarget.getBoundingClientRect();
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.currentTarget.close();
 });
 addEventListener('resize', () => L && placer());
+document.addEventListener('dblclick', e => { const pb = e.target.closest('#colonne .bloc');
+  if (pb && !edition && !e.target.closest('a, mark, sup.note, button')) { getSelection()?.removeAllRanges(); edition = pb.id; nouvelles = []; rendre(); } });
+document.addEventListener('mousedown', e => { if (e.shiftKey && e.target.closest('#colonne .bloc') && !e.target.closest('textarea')) e.preventDefault(); });
 charger().then(() => { rendre(); suivant(); const lot = L.points.find(p => p.id === LOT); if (etape === 'titres' && lot && !fait(lot)) comparer(); });
 </script>
 </body>

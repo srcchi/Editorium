@@ -399,11 +399,15 @@ def _locate(pub, bloc: str, ancien: str):
     return f, md, sum(len(l) + 1 for l in md.split("\n")[:int(ln) - 1]) + len(t) - len(ancien)
 
 
+_GROUP = threading.local()  # action sur plusieurs paragraphes en cours (apply_many) : son lot et son libellé l'emportent
+
+
 def _commit(pub, f: Path, md: str, new: str, lot: str | None = None, quoi: str = "Texte modifié") -> None:
     """Écrit le fichier et note la zone changée pour pouvoir annuler (la dernière modification d'abord). Plusieurs zones d'une même
     action (un appel de note et sa définition) portent le même `lot` et s'annulent ensemble. `quoi` : l'action en clair (flèches, historique)."""
     if new == md:
         return
+    lot, quoi = getattr(_GROUP, "lot", None) or lot, getattr(_GROUP, "quoi", None) or quoi
     f.write_text(new, encoding="utf-8", newline="\n")
     rec = {"fichier": f"source/{f.name}", **_region(md, new), "quoi": quoi, **({"lot": lot} if lot else {})}
     revision.save(pub, {"modifications": _state(pub).get("modifications", []) + [rec], "annulees": []})  # une nouvelle modification vide « rétablir »
@@ -499,7 +503,8 @@ def merge_block(pub, bloc: str, ancien: str) -> None:
                        quoi="Ajouté au titre du tableau")
     if nxt is None or _PLAIN.match(ancien) or _PLAIN.match(nxt):
         raise ValueError("Ce paragraphe ne peut être joint qu'à un paragraphe de texte qui le suit directement.")
-    _commit(Path(pub), f, md, md[:end] + " " + md[end + 2:], quoi="Paragraphe joint au suivant")
+    # une espace entre les deux, pas plus (un paragraphe qui finit par une espace en laissait deux)
+    _commit(Path(pub), f, md, md[:start] + ancien.rstrip() + " " + md[end + 2:].lstrip(" "), quoi="Paragraphe joint au suivant")
 
 
 def restyle(text: str, style: str) -> str:
@@ -564,6 +569,38 @@ def set_style(pub, bloc: str, ancien: str, style: str) -> None:
             raise ValueError("Ce paragraphe n'est ni juste avant ni juste après un tableau.")
         new = before[:k] + tag + title + "\n\n" + before[k:] + "\n\n" + md[end:].lstrip("\n")
     _commit(Path(pub), f, md, new, quoi="Changé en titre de tableau")
+
+
+_MANY = {"supprimer": (lambda pub, b, a, **k: delete_block(pub, b, a), "{n} paragraphes supprimés"),
+         "fusionner": (lambda pub, b, a, **k: merge_block(pub, b, a), "{n} paragraphes joints en un"),
+         "style": (lambda pub, b, a, style="": set_style(pub, b, a, style), "Style de {n} paragraphes changé")}
+
+
+def apply_many(pub, action: str, blocs: list, **kw) -> None:
+    """Barre d'outils, plusieurs paragraphes choisis `[{bloc, ancien}]` : supprimer, fusionner (chacun avec le suivant : la liste ne contient
+    pas le dernier de la série) ou changer de style, en UNE modification (un seul Ctrl+Z). Du dernier au premier : une modification ne
+    décale pas les identifiants (fichier:ligne) des paragraphes encore à traiter. Un refus en chemin annule ce qui a déjà été fait."""
+    if action not in _MANY:
+        raise ValueError(f"Action inconnue : {action}")
+    if not blocs:
+        raise ValueError("Choisissez au moins un paragraphe.")
+    if action == "style" and kw.get("style") == "titre-tableau" and len(blocs) > 1:
+        raise ValueError("Un seul paragraphe à la fois peut devenir le titre d'un tableau.")
+    import uuid
+    fn, quoi = _MANY[action]
+    _GROUP.lot, _GROUP.quoi = uuid.uuid4().hex[:8], quoi.format(n=len(blocs) + (action == "fusionner"))
+    done, redo = len(_state(pub).get("modifications", [])), _state(pub).get("annulees", [])
+    try:
+        for t in sorted(blocs, key=lambda t: (t["bloc"].rsplit(":", 1)[0], int(t["bloc"].rsplit(":", 1)[1])), reverse=True):
+            fn(pub, str(t["bloc"]), str(t["ancien"]), **kw)
+    except ValueError:
+        if len(_state(pub).get("modifications", [])) > done:  # une partie a été écrite : on la défait (un seul lot)
+            _GROUP.lot = _GROUP.quoi = None
+            undo_edit(pub)
+            revision.save(pub, {"annulees": redo})  # rien à rétablir de cette tentative ; la pile d'avant revient
+        raise
+    finally:
+        _GROUP.lot = _GROUP.quoi = None
 
 
 def insert_title(pub, bloc: str, ancien: str, texte: str) -> None:
@@ -1010,6 +1047,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                "/api/note": lambda q: edit_note(pub, str(q["label"]), str(q["texte"])),
                "/api/supprimer-note": lambda q: delete_note(pub, str(q["label"])),
                "/api/style": lambda q: set_style(pub, str(q["bloc"]), str(q["ancien"]), str(q["style"])),
+               "/api/plusieurs": lambda q: apply_many(pub, str(q["action"]), q["blocs"], **({"style": str(q["style"])} if q.get("style") else {})),
                "/api/inserer-titre": lambda q: insert_title(pub, str(q["bloc"]), str(q["ancien"]), str(q["texte"])),
                "/api/annuler-modification": lambda q: undo_edit(pub, q.get("rang")),
                "/api/retablir-modification": lambda q: redo_edit(pub),

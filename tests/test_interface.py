@@ -659,3 +659,37 @@ def test_insert_a_missing_title(tmp_path):
     assert _text(pub) == md
     with pytest.raises(ValueError, match="Écrivez"):
         insert_title(pub, b["id"], b["md"], " ")
+
+
+def test_several_paragraphs_at_once(tmp_path):
+    """Barre d'outils, plusieurs paragraphes choisis : supprimer, joindre, changer de style en une modification (un seul Ctrl+Z) ;
+    un refus en chemin défait ce qui a déjà été fait, sans rien laisser à rétablir."""
+    from editorium.interface import apply_many
+    md = "# T\n\nUn.\n\nDeux.\n\nTrois.\n\nQuatre.\n"
+    pub = _pub(tmp_path, md, "title: T\nauthor: A\n")
+    blocs = lambda *ts: [{"bloc": b["id"], "ancien": b["md"]} for s in book(pub)["sections"] for b in s["blocs"] if b["md"] in ts]
+    apply_many(pub, "supprimer", blocs("Deux.", "Quatre."))
+    assert _text(pub) == "# T\n\nUn.\n\nTrois.\n"
+    assert book(pub)["historique"][0]["quoi"] == "2 paragraphes supprimés"
+    undo_edit(pub)
+    assert _text(pub) == md
+    apply_many(pub, "fusionner", blocs("Un.", "Deux."))   # Un, Deux et Trois : le dernier de la série n'est pas envoyé
+    assert _text(pub) == "# T\n\nUn. Deux. Trois.\n\nQuatre.\n" and book(pub)["historique"][0]["quoi"] == "3 paragraphes joints en un"
+    undo_edit(pub)
+    apply_many(pub, "style", blocs("Deux.", "Trois."), style="citation")
+    assert _text(pub) == "# T\n\n> Deux.\n\n> Trois.\n\nQuatre.\n".replace("# T\n\n", "# T\n\nUn.\n\n")
+    undo_edit(pub)
+    assert _text(pub) == md
+    avant = book(pub)["retablir"]   # le style annulé juste avant peut encore se rétablir
+    with pytest.raises(ValueError):   # « Trois » se joint à « Quatre », puis le titre refuse : rien ne reste
+        apply_many(pub, "fusionner", blocs("# T", "Trois."))
+    assert _text(pub) == md and book(pub)["retablir"] == avant
+    with pytest.raises(ValueError, match="Un seul paragraphe"):
+        apply_many(pub, "style", blocs("Un.", "Deux."), style="titre-tableau")
+
+
+def test_join_leaves_one_space(tmp_path):
+    """« Joindre » : une seule espace entre les deux paragraphes, même si le premier finit par une espace."""
+    pub = _pub(tmp_path, "# T\n\nTitre en deux (1910) \n\nEn milliards\n", "title: T\nauthor: A\n")
+    merge_block(pub, "texte.md:3", "Titre en deux (1910) ")
+    assert _text(pub) == "# T\n\nTitre en deux (1910) En milliards\n"

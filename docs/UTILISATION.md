@@ -143,7 +143,7 @@ headings:
 (`h1_scale`, `h2_scale`, `part_scale` restent les tailles de base du chapitre, de la section et de la partie.)
 
 Plan du livre > « Changer le niveau de plusieurs titres » : cocher des titres (Maj + clic pour une série), choisir le niveau, « Appliquer » ; la flèche ↶ en haut à droite (Ctrl+Z) les rétablit ensemble, ↷ (Ctrl+Y) refait. Aide (« ? ») et « ⚙ Réglages » sont aussi en haut à droite. Liste des livres : « Changer le texte » remplace le texte d'un livre, « Retirer de la liste » range son dossier dans `_corbeille/`.
-Dans l'interface, « ⚙ Réglages » > « Ajuster la charte pour ce livre » modifie les plus courants (corps, interligne, alinéa, marges, titres, citations) sans écrire le YAML.
+Dans l'interface, « ⚙ Réglages » > onglet « Ajuster » modifie les plus courants (corps, interligne, alinéa, marges, titres, citations) sans écrire le YAML.
 Pages de début (facultatives, `front:` dans publication.yaml ou panneau « Pages de début ») : `half_title` (faux-titre + verso blanc), `title_page` (page de titre + verso), `legal` (mentions légales au verso, exige `title_page`), puis `subtitle`, `translator`, `publisher`, `copyright`, `isbn`, `legal_deposit`, `printer` (textes écrits tels quels).
 La liste complète des réglages et leurs valeurs permises : `styles/defaut.yaml` et `profiles/defaut.yaml`.
 Une clé inconnue ou une valeur invalide arrête le build avec un message clair.
@@ -151,7 +151,7 @@ Une clé inconnue ou une valeur invalide arrête le build avec un message clair.
 **Charte par défaut** (`styles/defaut.yaml`) : A5, corps 11 pt, interligne 1,45, alinéa 5 mm, justifié, marges 13 mm extérieure / 18 haut / 20 bas /
 intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes fournies (toutes justifiées) : `compact` (1,2 ; 4 mm), `compromis` (1,35 ; 6 mm), `aeree` (1,55 ; 5 mm) ; elles ne surchargent que ce qui change.
 **Chartes** : copier `styles/compact.yaml` en `styles/macharte.yaml`, ne garder que ce qui change, puis `style: macharte`.
-**Vos chartes** (interface : « ⚙ Réglages » > « Ajuster la charte pour ce livre » > « Enregistrer comme charte ») : la charte du livre et ses
+**Vos chartes** (interface : « ⚙ Réglages » > onglet « Ajuster » > « Enregistrer comme charte ») : la charte du livre et ses
 ajustements (sauf les pages de début, propres au livre) sont enregistrés sous un nom dans `Documents/Editorium/Chartes/<nom>.yaml`, hors du
 programme (gardés d'une version à l'autre), et proposés pour tous les livres, en ligne de commande aussi (`--style <nom>`). Le livre passe sur
 cette charte. Le même nom met à jour la charte (après confirmation). Pour en supprimer une : effacer son fichier (aucun livre ne doit
