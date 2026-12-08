@@ -674,6 +674,9 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'r-multiple') return regler('multiple', e.target.value);
   if (e.target.id === 'relu') { await poster('/api/relu', { section:L.sections[sec].nom, relu:e.target.checked }); rendre(); } });
 $('#dlg').addEventListener('click', e => { // un clic sur le fond gris (hors de la fenêtre) la ferme
+  // seulement un clic sur la fenêtre elle-même (le fond gris lui appartient) : le choix d'une liste déroulante ou le clic
+  // transmis par un libellé à sa case arrivent sur leur élément, avec des coordonnées hors du cadre ou à (0, 0)
+  if (e.target !== e.currentTarget) return;
   const r = e.currentTarget.getBoundingClientRect();
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.currentTarget.close();
 });

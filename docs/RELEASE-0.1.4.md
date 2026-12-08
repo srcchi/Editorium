@@ -16,3 +16,4 @@ Pré-version. Installateur Windows non signé : SmartScreen affichera un avertis
 - Titre de tableau sur deux lignes : « Oui, avec la ligne du dessus », ou style « Titre du tableau » / « Joindre » vers le titre.
 - Aperçu d'un chapitre : les tableaux ne dépassent plus à droite.
 - Jonction de deux paragraphes : plus de double espace.
+- Réglages : la fenêtre ne se ferme plus quand on choisit une valeur dans une liste (table des matières, en-tête des tableaux…).
