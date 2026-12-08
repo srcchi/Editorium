@@ -129,13 +129,15 @@ FORMATS = [["110x180", "11 x 18 cm (poche)"], ["130x200", "13 x 20 cm"], ["135x2
 CHAMPS = [
     ("Texte", [("font.size_pt", "Taille du texte (pt)", "num", (8, 14)), ("font.leading", "Interligne (× taille du texte)", "num", (1.0, 2.0)),
                ("paragraph.indent_mm", "Alinéa (mm)", "num", (0, 15)), ("justify", "Texte justifié", "bool", None),
-               ("font.main", "Police du texte", "choix", ["Libertinus Serif", "Latin Modern Roman"]),
+               ("font.main", "Police du texte", "choix", [["Libertinus Serif", "Libertinus Serif"], ["TeX Gyre Pagella", "Palatino (TeX Gyre Pagella)"],
+                                                          ["Latin Modern Roman", "Latin Modern Roman"]]),
                ("font.sans", "Police sans empattement", "choix", ["Libertinus Sans", "Latin Modern Sans"])]),
     ("Page", [("page.format", "Format du livre (largeur x hauteur)", "format", FORMATS),
               ("page.width_mm", "Largeur de la page (mm)", "num", (90, 250)), ("page.height_mm", "Hauteur de la page (mm)", "num", (130, 330)),
               ("margins_mm.outer", "Marge extérieure (mm)", "num", (8, 25)), ("margins_mm.top", "Marge du haut (mm)", "num", (10, 30)),
               ("margins_mm.bottom", "Marge du bas (mm)", "num", (10, 30)),
               ("margins_mm.inner", "Marge intérieure (mm, ou « auto » selon l'épaisseur)", "marge", (10, 35)),
+              ("margins_follow_format", "Marges proportionnelles au format (valeurs ci-dessus pour l'A5)", "bool", None),
               ("ragged_bottom", "Page raccourcie pour éviter une ligne isolée : blanc en bas (sinon espace entre paragraphes)", "bool", None)]),
     ("Titres", [("headings.align", "Alignement des chapitres", "choix", ["left", "center"]), ("headings.family", "Police des titres", "choix", ["serif", "sans"]),
                 ("headings.part_scale", "Taille des titres de partie (× texte)", "num", (1.2, 3.5)), ("headings.h1_scale", "Taille des titres de chapitre (× texte)", "num", (1.0, 2.5)),
@@ -169,7 +171,9 @@ CHAMPS = [
                         ("front.legal", "Mentions légales (verso de la page de titre)", "bool", None), ("front.subtitle", "Sous-titre", "texte", None),
                         ("front.translator", "Traducteur", "texte", None), ("front.publisher", "Éditeur", "texte", None),
                         ("front.copyright", "Copyright", "texte", None), ("front.isbn", "ISBN", "texte", None),
-                        ("front.legal_deposit", "Dépôt légal", "texte", None), ("front.printer", "Imprimeur", "texte", None)]),
+                        ("front.legal_deposit", "Dépôt légal", "texte", None), ("front.printer", "Imprimeur", "texte", None),
+                        ("front.dedication", "Dédicace (page seule)", "texte", None), ("front.epigraph", "Épigraphe : citation en exergue (page seule)", "texte", None),
+                        ("front.epigraph_author", "Source de l'épigraphe", "texte", None)]),
 ]
 _SPEC = {p: (lab, t, arg) for _, fields in CHAMPS for p, lab, t, arg in fields}
 
@@ -192,7 +196,7 @@ def _base(pub) -> dict:
 def champs(pub) -> list:
     """Les réglages de la charte avec leur valeur actuelle, celle de la charte, et s'ils sont modifiés pour CE livre."""
     pub = Path(pub)
-    cfg, base, own = load_config(pub), _base(pub), _yaml(pub / "config" / "publication.yaml")
+    cfg, base, own = load_config(pub, follow_format=False), _base(pub), _yaml(pub / "config" / "publication.yaml")  # marges telles qu'écrites
     groups = []
     for nom, fields in CHAMPS:
         rows = []

@@ -54,8 +54,9 @@ def _load_printing(profile: str) -> dict:
     return printing
 
 
-def load_config(pub: Path, style: str | None = None, profile: str | None = None) -> dict:
-    """Styles : defaut -> <style> -> publication.yaml. Impression : profiles/defaut -> <profil> -> `printing:`."""
+def load_config(pub: Path, style: str | None = None, profile: str | None = None, follow_format: bool = True) -> dict:
+    """Styles : defaut -> <style> -> publication.yaml. Impression : profiles/defaut -> <profil> -> `printing:`.
+    `margins_follow_format` : marges écrites pour l'A5, mises à l'échelle du format (sauf `follow_format=False` : valeurs écrites)."""
     own = _yaml(pub / "config" / "publication.yaml")
     style = style or own.get("style", "defaut")
     cfg = _yaml(ROOT / "styles" / "defaut.yaml")
@@ -70,7 +71,18 @@ def load_config(pub: Path, style: str | None = None, profile: str | None = None)
     cfg = _merge(cfg, own)
     cfg["style"], cfg["profile"] = style, profile
     check_config(cfg, reference)
+    if cfg["margins_follow_format"] and follow_format:
+        scale_margins(cfg)
     return cfg
+
+
+def scale_margins(cfg: dict) -> None:
+    """Marges proportionnelles au format : extérieure (et intérieure fixée) x largeur / 148, haut et bas x hauteur / 210 ; jamais sous
+    le repère imprimeur `quality.min_outer_mm` (10 mm). L'intérieure « auto » suit l'extérieure (+ supplément de reliure)."""
+    m, p, low = cfg["margins_mm"], cfg["page"], cfg["quality"]["min_outer_mm"]
+    for k, ref in (("outer", 148), ("inner", 148), ("top", 210), ("bottom", 210)):
+        if isinstance(m[k], (int, float)):
+            m[k] = max(round(m[k] * (p["width_mm"] if ref == 148 else p["height_mm"]) / ref, 1), low if k != "inner" else 0)
 
 
 _NUMBERING = {"none": -1, "chapters": 0, "sections": 1}
@@ -126,8 +138,12 @@ _BLANK_PAGE = "\\thispagestyle{empty}\\null\\clearpage"
 
 
 def front_pages(cfg: dict) -> int:
-    """Nombre de pages de début composées (chaque groupe occupe un recto et son verso) : 0 = ni faux-titre ni page de titre."""
-    return 2 * cfg["front"]["half_title"] + 2 * cfg["front"]["title_page"]
+    """Nombre de pages de début composées (chaque groupe occupe un recto et son verso) : 0 = ni faux-titre, ni page de titre, ni
+    dédicace, ni épigraphe (`\\maketitle` seul). Dédicace ou épigraphe sans page de titre : \\maketitle et son verso comptent."""
+    f = cfg["front"]
+    n = 2 * f["half_title"] + 2 * f["title_page"]
+    extra = 2 * bool(f["dedication"].strip()) + 2 * bool(f["epigraph"].strip())
+    return n + extra + (2 if extra and not n else 0)
 
 
 def _pagestyle_tex(cfg: dict) -> str:
@@ -169,6 +185,8 @@ def _front_tex(cfg: dict) -> str:
     f, s = cfg["front"], cfg["font"]["size_pt"]
     if not front_pages(cfg):
         return "\\maketitle"
+    if not (f["half_title"] or f["title_page"]):  # dédicace ou épigraphe seulement : la page de titre simple, puis elles
+        return "\\maketitle\\cleardoublepage\n" + _dedication_tex(cfg)
     size = lambda k, t, extra="": f"{{{extra}\\fontsize{{{round(s * k, 2)}pt}}{{{round(s * k * 1.2, 2)}pt}}\\selectfont {t}\\par}}"
     title, author = escape(cfg.get("title", "")), escape(cfg.get("author", ""))
     out = []
@@ -187,6 +205,18 @@ def _front_tex(cfg: dict) -> str:
             + ([f"Dépôt légal : {escape(f['legal_deposit'])}"] if f["legal_deposit"] else []) + ([f"Imprimé par {escape(f['printer'])}"] if f["printer"] else [])
         out.append("\\thispagestyle{empty}\\null\\vfill{\\footnotesize\\raggedright " + "\\par\\smallskip ".join(lines) + "\\par}\\clearpage"
                    if f["legal"] and lines else _BLANK_PAGE)
+    return "\n".join(out + [_dedication_tex(cfg)])
+
+
+def _dedication_tex(cfg: dict) -> str:
+    """Dédicace puis épigraphe, chacune sur un recto (en haut, au tiers, alignée à droite, en italique) avec son verso blanc."""
+    f, out = cfg["front"], []
+    if f["dedication"].strip():
+        out.append("\\thispagestyle{empty}\\null\\vskip 0.25\\textheight{\\raggedleft\\itshape " + escape(f["dedication"].strip()) + "\\par}\\clearpage" + _BLANK_PAGE)
+    if f["epigraph"].strip():
+        who = f"\\par\\vskip 0.8em\\raggedleft\\upshape --- {escape(f['epigraph_author'].strip())}" if f["epigraph_author"].strip() else ""
+        out.append("\\thispagestyle{empty}\\null\\vskip 0.25\\textheight\\hfill\\begin{minipage}{0.65\\textwidth}\\raggedright\\itshape "
+                   + escape(f["epigraph"].strip()) + who + "\\par\\end{minipage}\\par\\clearpage" + _BLANK_PAGE)
     return "\n".join(out)
 
 

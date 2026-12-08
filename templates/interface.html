@@ -331,7 +331,7 @@ async function misePage() { // étape « Mise en page » : le chemin vers le PDF
   const res = R.travail.resultats || [], c = R.couverture, mm = x => String(x).replace('.', ',');
   const f = Object.fromEntries(R.champs.flatMap(g => g.champs).map(x => [x.chemin, x]));
   const lib = x => (x.arg?.find(a => Array.isArray(a) && a[0] === x.valeur) || [])[1] || x.valeur; // libellé en clair d'un choix
-  const nomCharte = (R.chartes[R.charte] || R.charte).split(' :')[0], debut = R.champs.find(g => g.nom === 'Pages de début').champs.filter(x => x.type === 'bool' && x.valeur);
+  const nomCharte = (R.chartes[R.charte] || R.charte).split(' :')[0], debut = R.champs.find(g => g.nom === 'Pages de début').champs.filter(x => x.type === 'bool' ? x.valeur : /dedication|epigraph$/.test(x.chemin) && x.valeur);
   const apres = k => L.points.filter(p => p.etape === k && compte(p) && !fait(p)).length;
   const bt = (txt, onglet, groupe, fort) => `<button ${fort ? 'class="fort"' : ''} data-onglet-r="${onglet}" ${groupe ? `data-groupe-r="${ech(groupe)}"` : ''}>${txt}</button>`;
   const point = (n, titre, corps, actions) => `<div><strong>${n}. ${titre}</strong>${corps}<div class="actions">${actions}</div></div>`;

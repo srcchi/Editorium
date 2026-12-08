@@ -16,7 +16,7 @@ python main.py doctor     # vérifie Python et lualatex ; sinon ajouter TeX Live
 
 TeX Live sous Linux (Debian/Ubuntu) : `sudo apt install texlive-luatex texlive-latex-extra texlive-lang-french texlive-fonts-extra`
 (la police Libertinus vient de `texlive-fonts-extra` ; il n'existe pas de paquet `fonts-libertinus`). Version apt : TeX Live 2025, suffisante.
-Sous Windows/macOS : installeur officiel (tug.org), puis `tlmgr install fontspec libertinus-fonts babel-french hyphen-french microtype csquotes fancyhdr geometry setspace titlesec xcolor`.
+Sous Windows/macOS : installeur officiel (tug.org), puis `tlmgr install fontspec libertinus-fonts babel-french hyphen-french microtype csquotes fancyhdr geometry setspace titlesec xcolor tex-gyre` (`tex-gyre` : police Palatino, facultative ; sous Linux, dans `texlive-fonts-recommended`).
 
 Tests : `python -m pytest` (~3 min : compile tout le corpus). Sans conda activé, appeler directement `<env>/bin/python -m pytest`.
 

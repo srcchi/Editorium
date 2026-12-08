@@ -22,7 +22,7 @@ CHOICES = {
     ("running_heads", "style"): ("italic", "smallcaps", "upright"),
     ("running_heads", "folio"): ("bottom", "head"),
 }
-BOOLS = [("justify",), ("even_pages",), ("ragged_bottom",), ("front", "half_title"), ("front", "title_page"), ("front", "legal"), ("quotes", "italic"), ("quotes", "inline_italic"), ("tables", "numbers_right")]
+BOOLS = [("margins_follow_format",), ("justify",), ("even_pages",), ("ragged_bottom",), ("front", "half_title"), ("front", "title_page"), ("front", "legal"), ("quotes", "italic"), ("quotes", "inline_italic"), ("tables", "numbers_right")]
 POSITIVE = [("page", "width_mm"), ("page", "height_mm"), ("font", "size_pt"), ("headings", "h1_scale"), ("headings", "part_scale"), ("lists", "indent_mm"),
             ("headings", "h2_scale"), ("footnotes", "size_scale"), ("tables", "size_scale"), ("tables", "head_scale"), ("images", "max_height"), ("quality", "min_image_dpi"), ("running_heads", "size_scale"),
             ("printing", "page_multiple")]

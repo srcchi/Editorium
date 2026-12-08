@@ -36,3 +36,30 @@ def test_nothing_requested_keeps_the_plain_title_and_legal_needs_a_title_page(tm
     assert front_pages(load_config(pub)) == 0
     with pytest.raises(SystemExit, match="front.legal"):
         load_config(_pub(tmp_path / "x", "front: {legal: true}\n"))
+
+
+def test_dedication_and_epigraph_each_take_a_right_page(tmp_path):
+    """Dédicace puis épigraphe, chacune sur un recto avec son verso blanc ; sans page de titre demandée, après la page de titre simple."""
+    for front, first in ((FRONT, 4), ("", 2)):
+        pub = _pub(tmp_path / str(first), front + ("front:\n" if not front else "") + "  dedication: À Jeanne\n  epigraph: Tout coule.\n  epigraph_author: Héraclite\n")
+        assert front_pages(load_config(pub)) == first + 4
+        with pymupdf.open(build(pub)) as doc:
+            text = [p.get_text().strip() for p in doc]
+        assert text[first] == "À Jeanne" and text[first + 1] == "" and text[first + 2].startswith("Tout coule.") and "— Héraclite" in text[first + 2]
+        assert text[first + 3] == "" and text[first + 4].startswith("Table des matières")
+        assert yaml.safe_load((pub / "output" / "controle.yaml").read_text(encoding="utf-8")) == []
+
+
+def test_margins_follow_the_format_only_when_asked(tmp_path):
+    from editorium.reglages import champs
+    pub = _pub(tmp_path, "page: {width_mm: 110, height_mm: 180}\nmargins_mm: {inner: 16}\n")
+    m = load_config(pub)["margins_mm"]
+    assert (m["outer"], m["top"], m["bottom"], m["inner"]) == (13, 18, 20, 16)  # par défaut : millimètres fixes
+    (pub / "config" / "publication.yaml").write_text("title: T\npage: {width_mm: 170, height_mm: 240}\nmargins_mm: {inner: 16}\nmargins_follow_format: true\n", encoding="utf-8")
+    m = load_config(pub)["margins_mm"]
+    assert (m["outer"], m["top"], m["bottom"], m["inner"]) == (14.9, 20.6, 22.9, 18.4)  # x 170/148, x 240/210
+    (pub / "config" / "publication.yaml").write_text("title: T\npage: {width_mm: 110, height_mm: 180}\nmargins_follow_format: true\n", encoding="utf-8")
+    m = load_config(pub)["margins_mm"]
+    assert (m["outer"], m["top"], m["bottom"], m["inner"]) == (10, 15.4, 17.1, "auto")  # 13 x 110/148 = 9,7 : jamais sous 10 mm
+    reg = {f["chemin"]: f["valeur"] for g in champs(pub) for f in g["champs"]}
+    assert reg["margins_mm.outer"] == 13 and reg["margins_follow_format"] is True  # Réglages : les valeurs écrites (pour l'A5)

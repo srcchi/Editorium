@@ -16,6 +16,10 @@ Pré-version. Installateur Windows non signé : SmartScreen affichera un avertis
 - **Format du livre** : liste des formats courants (de 11 x 18 cm à 17 x 24 cm) ou largeur et hauteur libres.
 - **Titres courants** : titre du livre en haut des pages de gauche, chapitre à droite (réglable : auteur, section, petites capitales, numéro de page en haut). Un titre trop long pour la ligne fait l'objet d'une question (étape « Titres courants ») : on lui donne une forme courte.
 
+- **Pages de début** : dédicace et épigraphe (citation en exergue), chacune sur sa page.
+- **Marges proportionnelles au format** (option) : les marges de la charte, pensées pour l'A5, suivent la taille de la page.
+- **Police Palatino** (TeX Gyre Pagella) au choix dans Réglages > Ajuster > Texte.
+
 ## Tableaux
 
 - Texte des tableaux à 0,8 fois le corps du texte (réglable).

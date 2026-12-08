@@ -2,6 +2,7 @@
 language: french
 page: {width_mm: 148, height_mm: 210}
 margins_mm: {inner: auto, outer: 13, top: 18, bottom: 20}   # inner: auto = extérieure + supplément de reliure selon la tranche
+margins_follow_format: false  # true : marges ci-dessus pensées pour l'A5, mises à l'échelle du format (largeur / 148, hauteur / 210 ; 10 mm au moins)
 font: {main: "Libertinus Serif", sans: "Libertinus Sans", size_pt: 11, leading: 1.45}  # leading = interligne / corps
 justify: true            # corps de texte justifié : règle de toutes les chartes fournies
 headings:               # échelles relatives au corps du texte
@@ -71,6 +72,9 @@ front:                  # pages de début, facultatives (recto/verso) : faux-tit
   isbn: ""
   legal_deposit: ""     # ex. « Troisième trimestre 2026 »
   printer: ""
+  dedication: ""        # dédicace (page de droite seule, verso blanc) ; vide = pas de page
+  epigraph: ""          # épigraphe : citation en exergue (page de droite seule, verso blanc) ; vide = pas de page
+  epigraph_author: ""   # sa source, écrite sous la citation après un tiret
 quality:                # seuils du contrôle qualité (src/editorium/validator.py)
   overfull_per_100_pages: 5   # lignes qui dépassent la justification, tolérées pour 100 pages
   overfull_slack: 2           # marge fixe en plus (textes courts)
