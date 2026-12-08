@@ -16,7 +16,7 @@ CHOICES = {
     ("tables", "width"): ("natural", "full"),
     ("tables", "header"): ("harmonized", "original"),
     ("images", "placement"): ("here", "float"),
-    ("images", "caption"): ("below", "none"),
+    ("images", "caption"): ("above", "below", "none"),
     ("running_heads", "left"): ("none", "title", "author", "chapter"),
     ("running_heads", "right"): ("none", "chapter", "section"),
     ("running_heads", "style"): ("italic", "smallcaps", "upright"),

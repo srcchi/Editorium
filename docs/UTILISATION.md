@@ -188,13 +188,17 @@ couverture (dos, gabarit SVG et PDF). Chaque point montre l'état actuel et ouvr
 ## Images
 Une image s'écrit `![légende](originaux/nom.png "6,2 cm")` (chemin relatif à `source/`, taille facultative). Seule dans son paragraphe, elle
 devient une **figure** : centrée, à la taille indiquée (sinon sa taille naturelle à 300 points par pouce), jamais plus large que la ligne ni
-plus haute que 0,6 × la hauteur du texte, légende en petit italique dessous, **à sa place** dans le texte (s'il n'y a pas la place, elle
+plus haute que 0,6 × la hauteur du texte, son texte (entre les crochets) en **titre au-dessus**, sans numéro, centré en gras comme
+celui d'un tableau (`caption: below` : légende dessous en petit italique), **à sa place** dans le texte (s'il n'y a pas la place, elle
 passe à la page suivante : blanc en bas de page). Au milieu d'un paragraphe, elle reste **dans la ligne** (signe, petit dessin). Formats :
-PNG, JPEG, PDF ; GIF et SVG sont convertis à la composition. Réglages `images:` (placement `here` | `float`, `caption` `below` | `none`,
+PNG, JPEG, PDF ; GIF et SVG sont convertis à la composition. Réglages `images:` (placement `here` | `float`, `caption` `above` | `below` | `none`,
 `max_height`) et `quality.min_image_dpi` (300) ; dans l'interface : Réglages > Ajuster > Images.
 À l'import (.odt, .docx, .rtf, .epub), les images du texte deviennent des images du livre (`source/originaux/`), à leur largeur dans le
 document d'origine (.odt, .docx) ; celles de la page de titre ne sont pas reprises ; les .wmf/.emf de Word restent un repère « image ou
 équation absente ». Dans la relecture, « Formule ou image manquante » propose « Mettre l'image d'origine » quand le document l'avait.
+Une courte ligne juste sous une image sans texte (ou juste au-dessus), comme « Fig. 3 — Courbe des prix », fait poser la question
+« Titre de la figure ? » (étape « Tableaux et formules ») : « Oui » la met entre les crochets de l'image ; une phrase qui annonce l'image
+(« … la carte suivante : ») n'est pas proposée.
 Le contrôle du PDF signale une image introuvable (erreur) et une image sous 300 points par pouce à sa taille dans le livre (floue à
 l'impression).
 

@@ -45,10 +45,10 @@ tables:
   width: natural        # natural : largeur du contenu, centré (toute la largeur si besoin) ; full : toujours toute la largeur du texte
   numbers_right: true   # colonnes de chiffres alignées à droite (en-têtes centrés)
   header: harmonized    # harmonized : en-tête en gras droit, majuscule initiale ; original : tel que dans le fichier (aussi tableau par tableau)
-images:                 # illustrations : `![légende](originaux/x.png "6,2 cm")` ; seule dans son paragraphe = figure centrée, sinon dans la ligne
+images:                 # illustrations : `![titre](originaux/x.png "6,2 cm")` ; seule dans son paragraphe = figure centrée, sinon dans la ligne
   placement: here       # here : à sa place exacte (page suivante s'il n'y a pas la place) | float : peut glisser en haut d'une page suivante
   max_height: 0.6       # hauteur maximale d'une figure / hauteur du texte
-  caption: below        # légende (texte de l'image) : below (sous la figure) | none
+  caption: above        # texte de l'image, sans numéro : above (titre au-dessus, comme un tableau) | below (légende dessous, petit italique) | none
 running_heads:          # titres courants, en haut des pages (ni sur l'ouverture d'un chapitre ni sur une page blanche)
   left: title           # page de gauche (paire) : none | title (titre du livre) | author | chapter
   right: chapter        # page de droite (impaire) : none | chapter | section (à défaut de section, le chapitre)

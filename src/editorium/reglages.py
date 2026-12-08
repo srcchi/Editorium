@@ -154,7 +154,7 @@ CHAMPS = [
                   ("tables.size_scale", "Taille du texte des tableaux (× texte)", "num", (0.6, 1.0)),
                   ("tables.head_scale", "En-tête d'un tableau trop large pour la page (× texte du tableau ; 1 = jamais réduit)", "num", (0.6, 1.0))]),
     ("Images", [("images.placement", "Place des figures", "choix", ["here", "float"]),
-                ("images.caption", "Légende (texte de l'image)", "choix", ["below", "none"]),
+                ("images.caption", "Texte de la figure", "choix", [["above", "titre au-dessus (comme un tableau)"], ["below", "légende dessous"], ["none", "rien"]]),
                 ("images.max_height", "Hauteur maximale d'une figure (× hauteur du texte)", "num", (0.2, 1.0)),
                 ("quality.min_image_dpi", "Alerte sous cette résolution (points par pouce)", "num", (100, 600))]),
     ("Titres courants", [("running_heads.left", "En haut des pages de gauche", "choix",

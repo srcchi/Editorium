@@ -203,6 +203,11 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  choix=[{"cle": "titre-tableau", "libelle": "Oui, c'est son titre"}]
                  + ([{"cle": "titre-tableau-2", "libelle": "Oui, avec la ligne du dessus"}] if above else [])
                  + [{"cle": "accepter", "libelle": "Non, c'est du texte"}])
+    elif c == "titre_figure":
+        sens = "sous" if item.data.get("sens") == "dessous" else "au-dessus de"
+        d.update(question="Titre de la figure ?", detail=f"Cette ligne, juste {sens} l'image, en est-elle le titre ? Le titre d'une figure "
+                 "est imprimé au-dessus d'elle, centré, en gras, comme celui d'un tableau (sans numéro), et ne s'en sépare jamais.",
+                 choix=[{"cle": "titre-figure", "libelle": "Oui, c'est son titre"}, {"cle": "accepter", "libelle": "Non, c'est du texte"}])
     elif c == "image_absente":
         near = re.search(r"après « …(.*) » :", item.message)
         image, texte = item.data.get("image"), item.data.get("texte", "")
@@ -325,6 +330,15 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
             lines[start:ln - 1] = table_directive(head, choice == "entete-origine")
     elif choice == "titre-tableau":
         lines[ln - 1:ln] = [TABLE_TITLE, line]
+    elif choice == "titre-figure":  # le paragraphe devient le texte de l'image voisine (entre ses crochets) et disparaît du texte
+        img = ln - 3 if item.data.get("sens") == "dessous" else ln + 1  # indice (de 0) de la ligne de l'image
+        if not 0 <= img < len(lines) or not revision.LONE_IMAGE.fullmatch(lines[img]):
+            raise ValueError("L'image a changé : rechargez la page.")
+        new = "![" + line.strip().replace("]", "\\]") + "]" + lines[img][3:]  # « ![] » remplacé par « ![titre] »
+        if img < ln:
+            lines[img:ln] = [new]
+        else:
+            lines[ln - 1:img + 1] = [new]
     elif choice == "titre-tableau-2":
         above = _caption_above(lines, ln)
         if not above:
@@ -876,8 +890,10 @@ def book(pub) -> dict:
             html = html.replace(EM_OPEN, "<em>").replace(EM_CLOSE, "</em>").replace(NOINDENT, "")
             if "<img" in html:  # images de source/ servies par /original/ ; seule dans son paragraphe : figure et sa légende, comme dans le livre
                 html = re.sub(r'<img src="(?![a-z]+:|/)', '<img src="/original/', html)
-                html = re.sub(r'<p>(<img [^>]*?alt="([^"]*)"[^>]*>)</p>', lambda m: f'<figure>{m[1]}'
-                              + (f"<figcaption>{m[2]}</figcaption>" if m[2] and cfg["images"]["caption"] == "below" else "") + "</figure>", html)
+                where = cfg["images"]["caption"]
+                html = re.sub(r'<p>(<img [^>]*?alt="([^"]*)"[^>]*>)</p>', lambda m: "<figure>"
+                              + (f'<figcaption class="titre-figure">{m[2]}</figcaption>' if m[2] and where == "above" else "") + m[1]
+                              + (f"<figcaption>{m[2]}</figcaption>" if m[2] and where == "below" else "") + "</figure>", html)
             if kind and kind != "1":
                 html = html.replace("<ol", f'<ol type="{kind}"', 1)
             if text.startswith("|"):

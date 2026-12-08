@@ -20,6 +20,31 @@ def test_lone_image_is_a_figure_and_others_stay_in_the_line():
     float_tex = md_to_tex("![x](originaux/a.jpg)\n", figures={**FIGS, "placement": "float", "caption": "none"})
     assert float_tex.startswith(r"\begin{figure}[tbp]") and "figcaptionstyle" not in float_tex
     assert md_to_tex("![x](originaux/a.jpg)\n").strip() == ""  # sans réglages d'images (ancien appel) : rien
+    above = md_to_tex("![Courbe des *prix*](originaux/a.jpg)\n", figures={**FIGS, "caption": "above"})  # réglage par défaut
+    assert r"\centering {\tablestyle\bfseries Courbe des \emph{prix}\par}\smallskip \includegraphics" in above  # titre au-dessus, comme un tableau
+    assert "figcaptionstyle" not in above
+
+
+def test_figure_title_question_moves_the_line_into_the_image(tmp_path):
+    """Relecture : une courte ligne juste sous (ou au-dessus d') une image sans texte -> « Titre de la figure ? » ; « Oui » la met
+    entre les crochets de l'image (titre imprimé au-dessus) ; annulable. Une phrase qui annonce l'image (« … : ») n'est pas proposée."""
+    from editorium.interface import book, decide, undo
+    pub = tmp_path / "livre"
+    (pub / "source").mkdir(parents=True), (pub / "config").mkdir()
+    md = ("# T\n\nVoici la carte suivante :\n\n![](originaux/a.png \"6 cm\")\n\nCourbe des prix, 1890-1913\n\nTexte.\n\n"
+          "Fig. 2. Les banques.\n\n![](originaux/b.png)\n\nFin du texte qui continue longuement.\n")
+    (pub / "source" / "texte.md").write_text(md, encoding="utf-8")
+    (pub / "config" / "publication.yaml").write_text("title: T\nauthor: A\n", encoding="utf-8")
+    qs = [p for p in book(pub)["points"] if p["id"].startswith("tableaux:titre_figure")]
+    assert [p["question"] for p in qs] == ["Titre de la figure ?"] * 2 and "juste sous l'image" in qs[0]["detail"]
+    decide(pub, qs[0]["id"], "titre-figure")
+    decide(pub, qs[1]["id"], "titre-figure")
+    text = (pub / "source" / "texte.md").read_text(encoding="utf-8")
+    assert text == ("# T\n\nVoici la carte suivante :\n\n![Courbe des prix, 1890-1913](originaux/a.png \"6 cm\")\n\nTexte.\n\n"
+                    "![Fig. 2. Les banques.](originaux/b.png)\n\nFin du texte qui continue longuement.\n")
+    assert '<figcaption class="titre-figure">Courbe des prix, 1890-1913</figcaption><img' in "".join(b["html"] for s in book(pub)["sections"] for b in s["blocs"])
+    undo(pub, qs[0]["id"])
+    assert "![](originaux/a.png \"6 cm\")\n\nCourbe des prix, 1890-1913\n\nTexte." in (pub / "source" / "texte.md").read_text(encoding="utf-8")
 
 
 def test_image_size_keeps_its_straight_quotes():

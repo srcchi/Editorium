@@ -124,7 +124,7 @@ def test_original_image_replaces_the_marker_and_is_shown(tmp_path):
     (pub / "source" / "texte.md").write_text("# Un\n\n![Une carte](images/c.png)\n", encoding="utf-8")
     (pub / "source" / "images").mkdir()
     (pub / "source" / "images" / "c.png").write_bytes(b"\x89PNG")
-    assert "<figcaption>Une carte</figcaption>" in "".join(b["html"] for s in book(pub)["sections"] for b in s["blocs"])
+    assert '<figure><figcaption class="titre-figure">Une carte</figcaption><img' in "".join(b["html"] for s in book(pub)["sections"] for b in s["blocs"])  # titre au-dessus (défaut)
     s = serve(pub, open_browser=False)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     try:

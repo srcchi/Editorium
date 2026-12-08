@@ -49,12 +49,16 @@ def _image(tok, figs: dict, block: bool) -> str:
     if not block:  # signe ou petit dessin dans la ligne : jamais plus haut que deux lignes
         return rf"\raisebox{{-.15em}}{{\includegraphics[width={w:.2f}cm,height=2em,keepaspectratio]{{{info['file']}}}}}"
     graphic = rf"\includegraphics[width=\figw{{{w:.2f}cm}},height={figs['max_height']}\textheight,keepaspectratio]{{{info['file']}}}"
-    cap = _inline(tok.children or [], {}).strip() if figs.get("caption", "below") == "below" else ""
-    cap = rf"\par\smallskip{{\figcaptionstyle {cap}\par}}" if cap else ""
+    where = figs.get("caption", "above")
+    cap = _inline(tok.children or [], {}).strip() if where != "none" else ""
+    if cap and where == "above":  # titre de la figure : comme celui d'un tableau (centré, gras, corps des tableaux), au-dessus
+        graphic = rf"{{\tablestyle\bfseries {cap}\par}}\smallskip " + graphic
+    elif cap:
+        graphic += rf"\par\smallskip{{\figcaptionstyle {cap}\par}}"
     if figs.get("placement") == "float":  # LaTeX la place en haut d'une page (celle-ci ou une suivante) ; le texte continue
-        return r"\begin{figure}[tbp]\centering " + graphic + cap + r"\end{figure}"
-    # à sa place exacte : image et légende inséparables ; sans la place, elles passent à la page suivante (blanc en bas de page)
-    return r"\par\medskip\noindent\begin{minipage}{\linewidth}\centering " + graphic + cap + r"\end{minipage}\par\medskip"
+        return r"\begin{figure}[tbp]\centering " + graphic + r"\end{figure}"
+    # à sa place exacte : image et texte inséparables ; sans la place, ils passent à la page suivante (blanc en bas de page)
+    return r"\par\medskip\noindent\begin{minipage}{\linewidth}\centering " + graphic + r"\end{minipage}\par\medskip"
 
 
 def _lone_image(kids):

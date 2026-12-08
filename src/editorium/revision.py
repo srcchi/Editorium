@@ -262,6 +262,24 @@ def _lists(name: str, md: str) -> list[Item]:
     return items
 
 
+LONE_IMAGE = re.compile(r"!\[\]\([^)]*\)\s*")  # figure sans texte : image seule sur sa ligne, crochets vides
+_FIG_WORD = re.compile(r"(fig(ure)?|illustration|carte|graphique|planche|sch[ée]ma|photo)\b", re.I)
+
+
+def _figure_caption(lines: list, i: int):
+    """(indice, "dessous" | "dessus") du paragraphe d'une ligne, court, juste sous l'image de la ligne d'indice `i` (sinon juste
+    au-dessus), qui peut être son titre ; None sinon. Une phrase finie (« … la carte suivante : ») n'en est pas un, sauf si elle
+    commence par « Fig. », « Carte »…"""
+    for j, sens in ((i + 2, "dessous"), (i - 2, "dessus")):
+        if not 0 <= j < len(lines) or (j and lines[j - 1].strip()) or (j + 1 < len(lines) and lines[j + 1].strip()):
+            continue
+        c = lines[j].strip()
+        if (c and len(c) <= 120 and not re.match(r"(#|\||<!--|>|\[\^|[-*+] |\d+[.)] |!\[)", c)
+                and (c[-1] not in ".:;,!?…" or _FIG_WORD.match(c))):
+            return j, sens
+    return None
+
+
 def _tables(name: str, md: str) -> list[Item]:
     """Chaque tableau (ou texte en colonnes) est à vérifier ; chaque image ou équation perdue à l'import est signalée à sa place."""
     from .importers.odt import MISSING_RE, TABLE_HEAD
@@ -279,6 +297,11 @@ def _tables(name: str, md: str) -> list[Item]:
                     and not re.match(r"\s*(#|\||<!--|>|\[\^|[-*+] |\d+[.)] )", cand) and not re.sub(r"[\s*]|\[\^[^\]]*\]", "", cand)[-1:] in ".:;,!?…"):
                 items.append(Item("tableaux", "doute", "titre_tableau", _once(seen, _slug(cand)),
                                   f"« {cand.strip()[:60]} », juste au-dessus d'un tableau : titre du tableau ou texte ?", f"{name}:{top - 1}"))
+        if LONE_IMAGE.fullmatch(line) and (cap := _figure_caption(lines, ln - 1)):
+            j, sens = cap
+            items.append(Item("tableaux", "doute", "titre_figure", _once(seen, _slug(lines[j])),
+                              f"« {lines[j].strip()[:60]} », juste {'sous' if sens == 'dessous' else 'au-dessus d'} une image : titre de la figure ou texte ?",
+                              f"{name}:{j + 1}", {"sens": sens}))
         for k, m in enumerate(MISSING_RE.finditer(line)):
             near = (MISSING_RE.sub(" ", line[:m.start()]).strip() or next((l for l in reversed(lines[:ln - 1]) if l.strip()), ""))[-60:]
             items.append(Item("tableaux", "erreur", "image_absente", _once(seen, _slug(near)),
