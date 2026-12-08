@@ -92,8 +92,7 @@ def _table_text(rows: list[str]) -> list[str]:
 
 
 def _state(pub) -> dict:
-    f = Path(pub) / "config" / "revision.yaml"
-    return (yaml.safe_load(f.read_text(encoding="utf-8")) or {}) if f.is_file() else {}
+    return revision.read_state(pub)
 
 
 def _levels(cfg) -> dict:
@@ -919,24 +918,51 @@ def _chapter(pub, index, progress=None):
 
 def import_upload(pub, nom: str, donnees: str, remplacer: bool = False) -> dict:
     """Dépose un fichier (.odt, .docx, .rtf, .txt, .epub, .pdf ; contenu en base64) dans source/ et l'importe en Markdown. Un livre qui a déjà
-    un texte demande `remplacer` ; l'ancien texte et l'ancien fichier sont alors rangés dans source/_anciens/, rien n'est détruit."""
+    un texte demande `remplacer` : l'ancien texte, son fichier, ses images d'origine et ses réponses de relecture (config/revision.yaml) sont
+    rangés ensemble dans source/_anciens/<date heure>/ et la relecture repart de zéro ; rien n'est détruit. Si le nouveau fichier ne s'importe
+    pas, tout est remis en place."""
     import base64
+    import binascii
     import shutil
     from .importers import FORMATS, TOC_FILE, import_text, summary
     nom = Path(nom).name
     if Path(nom).suffix.lower() not in FORMATS:
         raise ValueError(f"Format non pris en charge ({Path(nom).suffix or nom}). Formats acceptés : {', '.join(FORMATS)}.")
-    src = Path(pub) / "source"
+    try:
+        data = base64.b64decode(donnees, validate=True)  # lu avant de toucher au livre
+    except binascii.Error:
+        raise ValueError("Fichier mal transmis : recommencez.") from None
+    pub = Path(pub)
+    src = pub / "source"
     src.mkdir(exist_ok=True)
     old = [p for p in src.iterdir() if p.is_file() and (p.suffix.lower() == ".md" or p.suffix.lower() in FORMATS and p.name != TOC_FILE)]
     if old and not remplacer:
         raise ValueError("Ce livre a déjà un texte : le remplacer ? (l'ancien est rangé dans source/_anciens/)")
+    moved = []  # (d'où, où) : pour tout remettre si l'import échoue
     if old:
-        (src / "_anciens").mkdir(exist_ok=True)
-        for p in old:
-            shutil.move(p, src / "_anciens" / p.name)
-    (src / nom).write_bytes(base64.b64decode(donnees))
-    source, out, stats, warn = import_text(pub)
+        stamp = time.strftime("%Y-%m-%d %H-%M-%S")
+        archive, n = src / "_anciens" / stamp, 1
+        while archive.exists():
+            n += 1
+            archive = src / "_anciens" / f"{stamp} ({n})"
+        archive.mkdir(parents=True)
+        for p in old + [x for x in (src / "originaux", pub / "config" / "revision.yaml") if x.exists()]:
+            shutil.move(str(p), archive / p.name)
+            moved.append((p, archive / p.name))
+    (src / nom).write_bytes(data)
+    try:
+        source, out, stats, warn = import_text(pub)
+    except BaseException as e:
+        (src / nom).unlink(missing_ok=True)
+        shutil.rmtree(src / "originaux", ignore_errors=True)  # images d'un import à moitié fait
+        for p, q in reversed(moved):
+            shutil.move(str(q), p)
+        if moved:
+            moved[0][1].parent.rmdir()
+        if isinstance(e, (SystemExit, ValueError, KeyboardInterrupt)):
+            raise
+        raise ValueError(f"« {nom} » n'a pas pu être lu : fichier abîmé, ou d'un autre format que ne le dit son extension. "
+                         "Le texte du livre n'a pas changé.") from e
     return {"rapport": [f"{source.name} -> {out.name} : {stats}", *warn], "resume": summary(stats, warn)}
 
 
@@ -1076,7 +1102,19 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
             # contre une page web qui viserait ce serveur (DNS rebinding) : seul l'hôte local est accepté
             return self.headers.get("Host") in (f"127.0.0.1:{port_holder[0]}", f"localhost:{port_holder[0]}")
 
+        def _unexpected(self, e: Exception):  # erreur imprévue : un message à la page (sinon elle reste figée), le détail dans le terminal
+            import traceback
+            traceback.print_exc()
+            self._send(500, json.dumps({"erreur": f"Erreur inattendue ({type(e).__name__} : {e}). Le détail est dans la fenêtre "
+                                                  "où tourne Editorium."}, ensure_ascii=False).encode("utf-8"))
+
         def do_GET(self):
+            try:
+                self._get()
+            except Exception as e:
+                self._unexpected(e)
+
+        def _get(self):
             if not self._local():
                 return self._send(403, b"{}")
             if self.path == "/":
@@ -1117,6 +1155,8 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                     answer = actions[self.path](json.loads(body or b"{}"))
             except (KeyError, ValueError, SystemExit, OSError, TypeError, AttributeError) as e:  # OSError : fichier verrouillé par un autre programme
                 return self._send(400, json.dumps({"erreur": str(e).strip("'")}, ensure_ascii=False).encode("utf-8"))
+            except Exception as e:
+                return self._unexpected(e)
             self._send(200, json.dumps(answer or {}, ensure_ascii=False).encode("utf-8"))
 
     return Handler

@@ -204,7 +204,7 @@ async function charger() {
   const r = await fetch('/api/livre');
   if (r.status === 409) { const a = await r.json(); // aucun livre ouvert : la liste des livres
     L = { accueil:true, livres:a.livres, ou:{}, sections:[], points:[], etapes:{}, relu:[], table:{ lignes:[] }, notes:{}, niveaux:{}, modifications:0, titre:'Editorium', auteur:'' }; etape = null; return; }
-  if (!r.ok) return dire('Impossible de lire le livre.');
+  if (!r.ok) return dire((await r.json().catch(() => ({}))).erreur || 'Impossible de lire le livre.');
   L = await r.json(); L.ou = {}; // bloc -> section
   L.sections.forEach((s, i) => s.blocs.forEach(b => L.ou[b.id] = i));
   etape ??= Object.keys(L.etapes).find(e => L.points.some(p => p.etape === e && compte(p) && !fait(p))) || Object.keys(L.etapes)[0];

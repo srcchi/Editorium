@@ -18,6 +18,21 @@ def escape(text: str) -> str:
     return "".join(_ESC.get(c, c) for c in text)
 
 
+def ignored(md: str) -> dict:
+    """Ce que la composition laisse de côté sans le dire : images (`![…](…)`) et balises HTML autres que `<br>` et les repères `<!-- … -->`
+    (leur texte avec elles), comptés pour le contrôle du PDF."""
+    out = {"images": 0, "html": 0}
+    for t in MarkdownIt("commonmark").enable("table").use(footnote_plugin).parse(md):
+        if t.type == "html_block" and not t.content.lstrip().startswith("<!--"):
+            out["html"] += 1
+        for c in t.children or []:
+            if c.type == "image":
+                out["images"] += 1
+            elif c.type == "html_inline" and not c.content.startswith(("<br", "<!--", "</")):
+                out["html"] += 1
+    return out
+
+
 def _inline(tokens, notes: dict) -> str:
     out = []
     for t in tokens:

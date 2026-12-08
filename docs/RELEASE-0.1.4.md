@@ -19,3 +19,10 @@ Pré-version. Installateur Windows non signé : SmartScreen affichera un avertis
 - Réglages : la fenêtre ne se ferme plus quand on choisit une valeur dans une liste (table des matières, en-tête des tableaux…).
 - Plan du livre, « Changer le niveau ou la casse de titres » : case « Tous les titres » pour tout cocher ou tout décocher.
 - Casse des titres : « Première lettre seule en majuscule » garde les noms propres (« Lénine ») et les sigles d'un titre qui a déjà des minuscules.
+
+## Fiabilité et vitesse
+
+- Interface plus rapide sur un livre longuement travaillé (un clic : 1,6 s -> 0,4 s mesuré avec 400 modifications dans l'historique).
+- « Changer le texte » : l'ancien texte et ses réponses de relecture sont rangés ensemble dans `source/_anciens/<date heure>/` (un deuxième remplacement écrasait le premier texte rangé) ; la relecture du nouveau texte repart de zéro ; un fichier illisible est refusé sans toucher au livre.
+- Une erreur imprévue affiche un message au lieu de figer la page.
+- Le contrôle du PDF nomme les caractères absents de la police et signale les images et balises HTML du texte non reprises dans le livre.

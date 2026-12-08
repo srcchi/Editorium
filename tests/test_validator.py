@@ -39,6 +39,18 @@ def test_log_defects():
     assert {"glyphe_manquant", "lignes_trop_larges"} <= _codes(_doc(["a", "b"]), log)
 
 
+def test_missing_characters_are_named():
+    log = "Missing character: There is no ⁂ (U+2042) in font LibertinusSerif!\n" * 2
+    msg = next(i["message"] for i in validate(_doc(["a", "b"]), log, "", load_config(__import__("pathlib").Path(PUB))) if i["code"] == "glyphe_manquant")
+    assert msg.count("⁂ (U+2042)") == 1
+
+
+def test_images_and_html_left_out_are_reported():
+    md = "Texte ![carte](a.png) et <sup>2</sup>.\n\n<!-- tableau: 2 lignes d'en-tête -->\n\n| a<br>b |\n|---|\n| c |\n"
+    assert {"images_ignorees", "html_ignore"} <= _codes(_doc(["Texte", "b"]), md=md)
+    assert not {"images_ignorees", "html_ignore"} & _codes(_doc(["a", "b"]), md="| a<br>b |\n|---|\n| c |\n\n<!-- repère -->\n")
+
+
 def test_headings():
     md = "# Premier\n\n## Sous-titre\n\n# Absent\n"
     codes = _codes(_doc(["Premier", "b", "c", "d"]), md=md)

@@ -325,7 +325,7 @@ def collect(pub) -> list[Item]:
     cfg = load_config(pub)
     sources = sorted((pub / "source").glob("*.md"))
     items = _work(cfg) + _toc_file(pub / "source", [(f.name, f.read_text(encoding="utf-8")) for f in sources])
-    signals = (yaml.safe_load(_file(pub).read_text(encoding="utf-8")) or {}).get("signales", []) if _file(pub).is_file() else []
+    signals = read_state(pub).get("signales", [])
     declared = "top_level" in (yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8")) or {})
     for src in sources:
         md = src.read_text(encoding="utf-8")
@@ -340,9 +340,20 @@ def _file(pub) -> Path:
     return Path(pub) / "config" / "revision.yaml"
 
 
-def accepted(pub) -> dict:
+# revision.yaml grossit à chaque modification (300 ko après un long travail) et se relit à chaque clic de l'interface : lecteur et
+# écrivain en C de PyYAML (8 fois plus rapides), ceux en Python s'ils manquent
+_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_DUMPER = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
+
+
+def read_state(pub) -> dict:
+    """Contenu de config/revision.yaml ({} s'il n'existe pas)."""
     f = _file(pub)
-    return (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("acceptes", {}) if f.is_file() else {}
+    return (yaml.load(f.read_text(encoding="utf-8"), Loader=_LOADER) or {}) if f.is_file() else {}
+
+
+def accepted(pub) -> dict:
+    return read_state(pub).get("acceptes", {})
 
 
 def open_items(pub) -> list[Item]:
@@ -376,8 +387,7 @@ def save(pub, data: dict) -> None:
     """Écrit config/revision.yaml en gardant les clés que `data` ne remplace pas (ex. `relu:` de l'interface)."""
     f = _file(pub)
     f.parent.mkdir(exist_ok=True)
-    old = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}) if f.is_file() else {}
-    f.write_text(yaml.safe_dump({**old, **data}, allow_unicode=True, sort_keys=True), encoding="utf-8", newline="\n")
+    f.write_text(yaml.dump({**read_state(pub), **data}, Dumper=_DUMPER, allow_unicode=True, sort_keys=True), encoding="utf-8", newline="\n")
 
 
 def report(pub) -> str:

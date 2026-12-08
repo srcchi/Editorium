@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from editorium import revision
-from editorium.interface import LOT, book, decide, delete_block, delete_note, edit_block, edit_note, merge_block, next_note, serve, redo_edit, undo, undo_edit
+from editorium.interface import LOT, book, decide, delete_block, delete_note, edit_block, edit_note, merge_block, next_note, serve, redo_edit, set_read, undo, undo_edit
 
 LONG = "Un long paragraphe qui suit et fait bien plus de cent vingt caractères, pour ressembler à du texte courant de livre. " * 2
 MD = ("# Première partie\n\n## Un\n\nTexte avec note[^1].\n\n### C'est pourquoi nous\n\n" + LONG + "\n\n## Deux\n\n"
@@ -357,9 +357,18 @@ def test_new_book_import_and_replacement_keep_the_old_text(tmp_path):
         assert [x["nom"] for x in book(pub)["sections"]] == ["livre"]
         assert _ask(s, "POST", "/api/importer", {"nom": "autre.txt", "donnees": txt("Autre.\n")})[0] == 400  # déjà un texte
         assert _ask(s, "POST", "/api/importer", {"nom": "x.exe", "donnees": txt("x")})[0] == 400
+        set_read(pub, "livre", True)  # une réponse de relecture de l'ancien texte
         assert _ask(s, "POST", "/api/importer", {"nom": "autre.txt", "donnees": txt("Autre.\n"), "remplacer": True})[0] == 200
-        assert sorted(p.name for p in (pub / "source" / "_anciens").iterdir()) == ["livre.md", "livre.txt"]  # rien n'est détruit
-        assert sorted(p.name for p in (pub / "source").glob("*.md")) == ["autre.md"]
+        anciens = lambda: sorted(sorted(p.name for p in d.iterdir()) for d in (pub / "source" / "_anciens").iterdir())
+        assert anciens() == [["livre.md", "livre.txt", "revision.yaml"]]  # rien n'est détruit ; la relecture repart de zéro
+        assert sorted(p.name for p in (pub / "source").glob("*.md")) == ["autre.md"] and book(pub)["relu"] == []
+        # un fichier illisible : refusé, et le texte en place n'a pas bougé
+        status, answer = _ask(s, "POST", "/api/importer", {"nom": "casse.odt", "donnees": txt("pas un odt"), "remplacer": True})
+        assert status == 400 and sorted(p.name for p in (pub / "source").iterdir() if p.is_file()) == ["autre.md", "autre.txt"]
+        assert len(anciens()) == 1
+        assert _ask(s, "POST", "/api/importer", {"nom": "troisieme.txt", "donnees": txt("Trois.\n"), "remplacer": True})[0] == 200
+        assert anciens() == [["autre.md", "autre.txt"], ["livre.md", "livre.txt", "revision.yaml"]] or \
+            anciens() == [["livre.md", "livre.txt", "revision.yaml"], ["autre.md", "autre.txt"]]  # le premier texte rangé est gardé
     finally:
         s.shutdown()
 
@@ -695,3 +704,17 @@ def test_join_leaves_one_space(tmp_path):
     pub = _pub(tmp_path, "# T\n\nTitre en deux (1910) \n\nEn milliards\n", "title: T\nauthor: A\n")
     merge_block(pub, "texte.md:3", "Titre en deux (1910) ")
     assert _text(pub) == "# T\n\nTitre en deux (1910) En milliards\n"
+
+
+def test_unexpected_error_answers_with_a_message(tmp_path, capsys):
+    """Une erreur imprévue (ici un revision.yaml abîmé) répond 500 avec un message, au lieu de couper la connexion (page figée)."""
+    pub = _pub(tmp_path)
+    (pub / "config" / "revision.yaml").write_text("relu: [\n", encoding="utf-8")
+    s = serve(pub, open_browser=False)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        for method, path, body in (("GET", "/api/livre", None), ("POST", "/api/relu", {"section": "x", "relu": True})):
+            status, answer = _ask(s, method, path, body)
+            assert status == 500 and json.loads(answer)["erreur"].startswith("Erreur inattendue")
+    finally:
+        s.shutdown()

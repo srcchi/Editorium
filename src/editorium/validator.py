@@ -64,8 +64,16 @@ def validate(doc, log: str, md: str, cfg: dict) -> list[dict]:
     if inner is not None and inner > q["max_inner_mm"]:
         add("warning", "marge_interieure_large", f"marge intérieure {inner} mm au-delà de {q['max_inner_mm']} mm (usage courant)")
 
-    if "Missing character" in log:
-        add("error", "glyphe_manquant", "caractère absent de la police (voir interieur.log)")
+    if "Missing character" in log:  # « Missing character: There is no ⁂ (U+2042) in font … »
+        chars = dict.fromkeys(f"{c} (U+{u})" for c, u in re.findall(r"Missing character: There is no (.+?) \(U\+([0-9A-Fa-f]+)\)", log))
+        add("error", "glyphe_manquant", "caractère absent de la police" + (f" : {', '.join(list(chars)[:8])}" if chars else "")
+            + " (imprimé en blanc ; voir interieur.log)")
+    from .mdtex import ignored
+    lost = ignored(md)
+    if lost["images"]:
+        add("warning", "images_ignorees", f"{lost['images']} image(s) du texte non reprise(s) dans le livre (pas encore prises en charge)")
+    if lost["html"]:
+        add("warning", "html_ignore", f"{lost['html']} balise(s) HTML du texte non reprise(s) dans le livre, avec leur contenu")
 
     overfull = log.count("Overfull \\hbox")
     limit = q["overfull_per_100_pages"] * n / 100 + q["overfull_slack"]
