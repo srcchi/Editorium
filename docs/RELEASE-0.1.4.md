@@ -6,6 +6,8 @@ Pré-version. Installateur Windows non signé : SmartScreen affichera un avertis
 - **Plusieurs paragraphes à la fois** : changer leur style, les joindre (s'ils se suivent) ou les supprimer, en une seule modification (un seul Ctrl + Z).
 - **Bulles plus courtes** : la question et ses réponses ; l'explication derrière « ? », les choix rares derrière « Autres choix ».
 - **Réglages en onglets** : Charte, Ajuster (un groupe à la fois, avec le nombre de réglages modifiés), Pages de début, Impression et couverture, Texte du livre.
+- **Générer le PDF du livre** : bouton en haut à droite, avec une confirmation (la composition du livre entier prend du temps) ; « Aperçu » (le chapitre en cours) reste dans la barre.
+- **Niveau d'une liste** : ⇥ fait passer les éléments choisis dans une liste intérieure, sous l'élément du dessus ; ⇤ les ressort d'un niveau (pour une liste dans une liste que l'import n'a pas vue).
 - **Vos chartes** : « Enregistrer comme charte » garde la charte du livre et ses ajustements sous un nom, pour tous vos livres (`Documents\Editorium\Chartes`).
 
 ## Tableaux
@@ -19,6 +21,14 @@ Pré-version. Installateur Windows non signé : SmartScreen affichera un avertis
 - Réglages : la fenêtre ne se ferme plus quand on choisit une valeur dans une liste (table des matières, en-tête des tableaux…).
 - Plan du livre, « Changer le niveau ou la casse de titres » : case « Tous les titres » pour tout cocher ou tout décocher.
 - Casse des titres : « Première lettre seule en majuscule » garde les noms propres (« Lénine ») et les sigles d'un titre qui a déjà des minuscules.
+
+## Images
+
+- Les images du texte sont composées : seule dans son paragraphe, une image devient une figure centrée avec sa légende dessous, à sa place dans le texte ; au milieu d'une ligne, elle reste dans la ligne (signes, petits dessins).
+- À l'import (.odt, .docx, .rtf, .epub), les images deviennent des images du livre, à leur largeur dans le document d'origine. Avant, elles étaient remplacées par un repère.
+- « Formule ou image manquante » : nouvelle réponse « Mettre l'image d'origine ».
+- Le contrôle du PDF signale une image introuvable, ou de résolution insuffisante (moins de 300 points par pouce à sa taille dans le livre).
+- Réglages > Ajuster > Images : place des figures, légende, hauteur maximale, seuil de résolution.
 
 ## Fiabilité et vitesse
 

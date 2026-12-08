@@ -75,15 +75,16 @@ def test_odt_lost_image_keeps_its_original(tmp_path):
     from editorium.importers import import_source
     (tmp_path / "source").mkdir()
     cover = '<text:p text:style-name="a"><draw:frame draw:name="c"><draw:image xlink:href="Pictures/couv.png"/></draw:frame></text:p>'
-    xml = (cover + '<text:h text:outline-level="1">T</text:h><text:p text:style-name="a">Soit <draw:frame draw:name="i">'
+    xml = (cover + '<text:h text:outline-level="1">T</text:h><text:p text:style-name="a">Soit <draw:frame draw:name="i" svg:width="6.152cm">'
            '<draw:image xlink:href="Pictures/abc.png"/></draw:frame> ici.</text:p>')
     with zipfile.ZipFile(tmp_path / "source" / "a.odt", "w") as z:
         z.writestr("content.xml", xml)
         z.writestr("Pictures/abc.png", b"PNG")
         z.writestr("Pictures/couv.png", b"PNG")
     import_source(tmp_path)
-    assert "Soit <!-- image ou équation absente : originaux/abc.png --> ici." in (tmp_path / "source" / "a.md").read_text(encoding="utf-8")
-    assert (tmp_path / "source" / "originaux" / "abc.png").read_bytes() == b"PNG"   # montrée par l'interface à côté de la question
+    # une image du document devient une image du livre, à sa largeur d'origine ; celle de la page de titre (écartée) n'est pas gardée
+    assert 'Soit ![](originaux/abc.png "6,2 cm") ici.' in (tmp_path / "source" / "a.md").read_text(encoding="utf-8")
+    assert [p.name for p in (tmp_path / "source" / "originaux").iterdir()] == ["abc.png"]
     assert [f.name for f in (tmp_path / "source" / "originaux").iterdir()] == ["abc.png"]  # couverture (page de titre non importée) : pas gardée
 
 
@@ -102,14 +103,14 @@ def test_docx_rtf_epub_lost_images_keep_their_original(tmp_path):
     images = {}
     md = convert(tmp_path / "a.docx", images)[0]
     # « _ » remplacé (Markdown l'échapperait) ; le .wmf, illisible par un navigateur, reste un repère sans image
-    assert md == "Soit <!-- image ou équation absente : originaux/image-1.png --> ici.\n\n<!-- image ou équation absente -->\n"
+    assert md == "Soit ![](originaux/image-1.png) ici.\n\n<!-- image ou équation absente -->\n"
     assert images == {"originaux/image-1.png": b"PNG"}
 
     rtf = (r"{\rtf1{\stylesheet{\s0 Normal;}{\s18 Titre 1;}}\pard\plain\s18 T\par\pard\plain\s0 Avant {\*\shppict{\pict{\*\blipuid 0a0b}\pngblip\picw10 "
            + b"PNG".hex() + r"}}{\nonshppict{\pict\wmetafile8 0102}} apr\'e8s.\par}")
     (tmp_path / "a.rtf").write_text(rtf, encoding="latin-1")
     images = {}
-    assert convert(tmp_path / "a.rtf", images)[0] == "# T\n\nAvant <!-- image ou équation absente : originaux/rtf-image-1.png --> après.\n"
+    assert convert(tmp_path / "a.rtf", images)[0] == "# T\n\nAvant ![](originaux/rtf-image-1.png) après.\n"
     assert images == {"originaux/rtf-image-1.png": b"PNG"}
 
     with zipfile.ZipFile(tmp_path / "a.epub", "w") as z:
@@ -119,7 +120,7 @@ def test_docx_rtf_epub_lost_images_keep_their_original(tmp_path):
         z.writestr("OEBPS/t/a.xhtml", '<html><body><h1>T</h1><p>Vu <img src="../img/f%201.jpeg"/> là.</p></body></html>')
         z.writestr("OEBPS/img/f 1.jpeg", b"JPG")
     images = {}
-    assert convert(tmp_path / "a.epub", images)[0] == "# T\n\nVu <!-- image ou équation absente : originaux/f-1.jpg --> là.\n"
+    assert convert(tmp_path / "a.epub", images)[0] == "# T\n\nVu ![](originaux/f-1.jpg) là.\n"
     assert images == {"originaux/f-1.jpg": b"JPG"}
 
 

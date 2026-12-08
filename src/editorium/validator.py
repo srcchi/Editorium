@@ -70,8 +70,6 @@ def validate(doc, log: str, md: str, cfg: dict) -> list[dict]:
             + " (imprimé en blanc ; voir interieur.log)")
     from .mdtex import ignored
     lost = ignored(md)
-    if lost["images"]:
-        add("warning", "images_ignorees", f"{lost['images']} image(s) du texte non reprise(s) dans le livre (pas encore prises en charge)")
     if lost["html"]:
         add("warning", "html_ignore", f"{lost['html']} balise(s) HTML du texte non reprise(s) dans le livre, avec leur contenu")
 

@@ -19,8 +19,8 @@ def escape(text: str) -> str:
 
 
 def ignored(md: str) -> dict:
-    """Ce que la composition laisse de côté sans le dire : images (`![…](…)`) et balises HTML autres que `<br>` et les repères `<!-- … -->`
-    (leur texte avec elles), comptés pour le contrôle du PDF."""
+    """Ce que la composition laisse de côté sans le dire : balises HTML autres que `<br>` et les repères `<!-- … -->` (leur texte avec elles),
+    et images (comptées ; le texte courant les compose, pas les titres ni les tableaux), pour le contrôle du PDF."""
     out = {"images": 0, "html": 0}
     for t in MarkdownIt("commonmark").enable("table").use(footnote_plugin).parse(md):
         if t.type == "html_block" and not t.content.lstrip().startswith("<!--"):
@@ -33,7 +33,38 @@ def ignored(md: str) -> dict:
     return out
 
 
-def _inline(tokens, notes: dict) -> str:
+_SIZE = re.compile(r"(\d+(?:[.,]\d+)?)\s*cm")  # taille d'une image donnée par son titre : ![…](x.png "6,2 cm")
+_IMG_TITLE = re.compile(r'\]\(\s*<?[^)\s>]+>?\s+"[^"]*"\s*\)')  # fin d'une image avec titre : ](x.png "6,2 cm")
+
+
+def _image(tok, figs: dict, block: bool) -> str:
+    """Une image : figure centrée (`block`, seule dans son paragraphe) ou dans la ligne. Largeur = celle du titre (taille dans le document
+    d'origine), sinon sa taille naturelle (build) ; une figure ne dépasse ni la largeur du texte ni `max_height` × hauteur du texte."""
+    src = tok.attrs.get("src", "")
+    info = figs["files"].get(src)
+    if not info:
+        return r"\fbox{\footnotesize image introuvable : " + escape(src) + "}"
+    size = _SIZE.search(str(tok.attrs.get("title") or ""))
+    w = float(size[1].replace(",", ".")) if size else info["w_cm"]
+    if not block:  # signe ou petit dessin dans la ligne : jamais plus haut que deux lignes
+        return rf"\raisebox{{-.15em}}{{\includegraphics[width={w:.2f}cm,height=2em,keepaspectratio]{{{info['file']}}}}}"
+    graphic = rf"\includegraphics[width=\figw{{{w:.2f}cm}},height={figs['max_height']}\textheight,keepaspectratio]{{{info['file']}}}"
+    cap = _inline(tok.children or [], {}).strip() if figs.get("caption", "below") == "below" else ""
+    cap = rf"\par\smallskip{{\figcaptionstyle {cap}\par}}" if cap else ""
+    if figs.get("placement") == "float":  # LaTeX la place en haut d'une page (celle-ci ou une suivante) ; le texte continue
+        return r"\begin{figure}[tbp]\centering " + graphic + cap + r"\end{figure}"
+    # à sa place exacte : image et légende inséparables ; sans la place, elles passent à la page suivante (blanc en bas de page)
+    return r"\par\medskip\noindent\begin{minipage}{\linewidth}\centering " + graphic + cap + r"\end{minipage}\par\medskip"
+
+
+def _lone_image(kids):
+    """L'image d'un paragraphe qui ne contient qu'elle (à quelques espaces près), sinon None."""
+    imgs = [k for k in kids if k.type == "image"]
+    rest = [k for k in kids if k.type not in ("image", "softbreak") and not (k.type == "text" and not k.content.strip())]
+    return imgs[0] if len(imgs) == 1 and not rest else None
+
+
+def _inline(tokens, notes: dict, figs: dict | None = None) -> str:
     out = []
     for t in tokens:
         if t.type == "text":
@@ -54,7 +85,9 @@ def _inline(tokens, notes: dict) -> str:
             out.append(r"\texttt{" + escape(t.content) + "}")
         elif t.type == "html_inline" and t.content.startswith("<br"):  # plusieurs alinéas dans une cellule de tableau
             out.append("\\newline ")
-        # shortcut: liens et images ignorés (texte du lien conservé), à traiter quand on en aura besoin
+        elif t.type == "image" and figs is not None:
+            out.append(_image(t, figs, block=False))
+        # shortcut: liens ignorés (texte du lien conservé) ; images ignorées hors du texte courant (titres, tableaux)
     return "".join(out)
 
 
@@ -93,7 +126,12 @@ _AFTER = re.compile(r"(?:[.,;:!?…]|\s*\[\^[^\]]+\])*")  # ponctuation et appel
 
 
 def french_quotes(line: str) -> str:
-    """“ ” et " deviennent « » (LuaLaTeX règle l'espace intérieure) ; dans une citation déjà ouverte, “ ” restent des guillemets intérieurs."""
+    """“ ” et " deviennent « » (LuaLaTeX règle l'espace intérieure) ; dans une citation déjà ouverte, “ ” restent des guillemets intérieurs.
+    Le titre d'une image (`![…](x.png "6,2 cm")`, sa taille) garde ses guillemets droits : sans eux, ce ne serait plus une image."""
+    titles = []
+    line = _IMG_TITLE.sub(lambda m: titles.append(m[0]) or f"\x05{len(titles) - 1}\x05", line)
+    if titles:
+        return re.sub("\x05(\\d+)\x05", lambda m: titles[int(m[1])], french_quotes(line))
     line = _STRAIGHT_OPEN.sub(r"\1“", line).replace('"', "”")
     out, stack = [], []  # pour chaque guillemet ouvert : True s'il est devenu «
     for ch in line:
@@ -279,11 +317,14 @@ def head_case(text: str) -> str:
     return text[:m.start()] + text[m.start()].upper() + text[m.start() + 1:] if m and len(m[0]) > 3 else text
 
 
-def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False, rubrics: dict | None = None, tables: dict | None = None) -> str:
+def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False, rubrics: dict | None = None, tables: dict | None = None,
+              figures: dict | None = None) -> str:
     """`guillemets` : entoure les citations (blocs `>`) de « » quand elles n'en ont pas déjà.
     `rubrics` : {titre normalisé : mode} ; un titre en mode `page` ou `inline` devient une rubrique (voir rubriques.py).
     `tables` : réglages `tables:` de la charte (largeur, chiffres à droite, en-tête harmonisé ; ceux de styles/defaut.yaml si absent),
-    et `line` : signes d'une ligne de tableau (build.table_line ; LINE si absent)."""
+    et `line` : signes d'une ligne de tableau (build.table_line ; LINE si absent).
+    `figures` : réglages `images:` de la charte et `files` ({chemin du Markdown : {"file": fichier pour LuaLaTeX, "w_cm": largeur naturelle}},
+    préparés par build) ; sans lui, les images sont ignorées."""
     rubrics = rubrics or {}
     tables = {"width": "natural", "numbers_right": True, "header": "harmonized"} | (tables or {})
     caption = harmonize = False  # caption : le paragraphe suivant est le titre d'un tableau (TABLE_TITLE)
@@ -361,12 +402,15 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
             out.append("}\n\n")
         elif t.type == "inline":
             kids = t.children
+            if figures is not None and body[idx - 1].type == "paragraph_open" and (img := _lone_image(kids)):
+                out.append(_image(img, figures, block=True))
+                continue
             if harmonize and body[idx - 1].type in ("th_open", "td_open") and row <= head:  # en-tête : gras droit, majuscule initiale
                 kids = [k for k in kids if k.type not in ("em_open", "em_close")]
                 first = next((k for k in kids if k.type == "text" and k.content.strip()), None)
                 if first:
                     first.content = head_case(first.content)
-            text = _inline(kids, notes)
+            text = _inline(kids, notes, figures if body[idx - 1].type == "paragraph_open" else None)
             if body[idx - 1].type in ("th_open", "td_open"):  # « 1 247 » ne se coupe pas dans une colonne étroite
                 text = _THOUSANDS.sub(" ", text)
             if id(t) in quote_ends:  # première / dernière ligne d'une citation : « » si absents

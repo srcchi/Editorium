@@ -143,6 +143,7 @@ headings:
 (`h1_scale`, `h2_scale`, `part_scale` restent les tailles de base du chapitre, de la section et de la partie.)
 
 Plan du livre > « Changer le niveau de plusieurs titres » : cocher des titres (Maj + clic pour une série ; la case « Tous les titres », au-dessus, les coche ou les décoche tous), choisir le niveau, « Appliquer » ; la flèche ↶ en haut à droite (Ctrl+Z) les rétablit ensemble, ↷ (Ctrl+Y) refait. Aide (« ? ») et « ⚙ Réglages » sont aussi en haut à droite. Liste des livres : « Changer le texte » remplace le texte d'un livre (l'ancien texte, son fichier, ses images d'origine et ses réponses de relecture sont rangés ensemble dans `source/_anciens/<date heure>/` ; la relecture repart de zéro ; un fichier illisible est refusé sans toucher au livre), « Retirer de la liste » range son dossier dans `_corbeille/`.
+Barre d'outils, listes : ⇥ fait passer le ou les éléments de liste choisis dans une liste intérieure, sous l'élément de même niveau juste au-dessus (dans le texte : un retrait de la largeur de son numéro, indication `<!-- liste: … -->` comprise) ; ⇤ les remonte d'un niveau. « Générer le PDF du livre » (en haut à droite, après confirmation) compose le livre entier ; « Aperçu » ne compose que la section en cours.
 Dans l'interface, « ⚙ Réglages » > onglet « Ajuster » modifie les plus courants (corps, interligne, alinéa, marges, titres, citations) sans écrire le YAML.
 Pages de début (facultatives, `front:` dans publication.yaml ou panneau « Pages de début ») : `half_title` (faux-titre + verso blanc), `title_page` (page de titre + verso), `legal` (mentions légales au verso, exige `title_page`), puis `subtitle`, `translator`, `publisher`, `copyright`, `isbn`, `legal_deposit`, `printer` (textes écrits tels quels).
 La liste complète des réglages et leurs valeurs permises : `styles/defaut.yaml` et `profiles/defaut.yaml`.
@@ -157,6 +158,19 @@ programme (gardés d'une version à l'autre), et proposés pour tous les livres,
 cette charte. Le même nom met à jour la charte (après confirmation). Pour en supprimer une : effacer son fichier (aucun livre ne doit
 plus l'utiliser).
 **Profils d'impression** : même principe dans `profiles/` (`page_multiple`, fonds perdus, marge de sécurité, papier).
+
+## Images
+Une image s'écrit `![légende](originaux/nom.png "6,2 cm")` (chemin relatif à `source/`, taille facultative). Seule dans son paragraphe, elle
+devient une **figure** : centrée, à la taille indiquée (sinon sa taille naturelle à 300 points par pouce), jamais plus large que la ligne ni
+plus haute que 0,6 × la hauteur du texte, légende en petit italique dessous, **à sa place** dans le texte (s'il n'y a pas la place, elle
+passe à la page suivante : blanc en bas de page). Au milieu d'un paragraphe, elle reste **dans la ligne** (signe, petit dessin). Formats :
+PNG, JPEG, PDF ; GIF et SVG sont convertis à la composition. Réglages `images:` (placement `here` | `float`, `caption` `below` | `none`,
+`max_height`) et `quality.min_image_dpi` (300) ; dans l'interface : Réglages > Ajuster > Images.
+À l'import (.odt, .docx, .rtf, .epub), les images du texte deviennent des images du livre (`source/originaux/`), à leur largeur dans le
+document d'origine (.odt, .docx) ; celles de la page de titre ne sont pas reprises ; les .wmf/.emf de Word restent un repère « image ou
+équation absente ». Dans la relecture, « Formule ou image manquante » propose « Mettre l'image d'origine » quand le document l'avait.
+Le contrôle du PDF signale une image introuvable (erreur) et une image sous 300 points par pouce à sa taille dans le livre (floue à
+l'impression).
 
 ## Impression et couverture
 - **Marge intérieure selon l'épaisseur** (c'est le défaut de la charte par défaut) : `margins_mm: {inner: auto, outer: 13}`. La marge intérieure devient la marge extérieure

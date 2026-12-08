@@ -44,6 +44,10 @@ tables:
   width: natural        # natural : largeur du contenu, centré (toute la largeur si besoin) ; full : toujours toute la largeur du texte
   numbers_right: true   # colonnes de chiffres alignées à droite (en-têtes centrés)
   header: harmonized    # harmonized : en-tête en gras droit, majuscule initiale ; original : tel que dans le fichier (aussi tableau par tableau)
+images:                 # illustrations : `![légende](originaux/x.png "6,2 cm")` ; seule dans son paragraphe = figure centrée, sinon dans la ligne
+  placement: here       # here : à sa place exacte (page suivante s'il n'y a pas la place) | float : peut glisser en haut d'une page suivante
+  max_height: 0.6       # hauteur maximale d'une figure / hauteur du texte
+  caption: below        # légende (texte de l'image) : below (sous la figure) | none
 toc:                    # table des matières (générée par le moteur)
   position: start       # none | start (en début d'ouvrage) | end (en fin d'ouvrage)
   depth: chapter        # chapter (parties + chapitres) | section | subsection
@@ -65,3 +69,4 @@ quality:                # seuils du contrôle qualité (src/editorium/validator.
   min_outer_mm: 10            # marges extérieures, haut et bas : en dessous, avertissement (repère imprimeur : 10 à 20 mm)
   min_inner_mm: 15            # marge intérieure (dos carré collé) : en dessous, avertissement
   max_inner_mm: 20            # au-delà : avertissement (usage courant jusqu'à 20 mm, même pour un livre épais)
+  min_image_dpi: 300          # résolution d'une image à sa taille dans le livre : en dessous, avertissement (norme d'impression : 300) ; taille naturelle d'une image sans taille indiquée

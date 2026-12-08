@@ -13,6 +13,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 from markdown_it import MarkdownIt
@@ -208,7 +209,8 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  detail=f"Sa place est en orange dans le texte, après « …{near.group(1) if near else ''} ». "
                  + ("Ci-dessous, telle qu'elle est dans le document d'origine." if image else "Retrouvez-la dans le document d'origine (Ctrl+F sur ces mots)."),
                  champ={"libelle": "Formule ou texte", "valeur": ""}, rang=item.data.get("rang", 0), symboles=[[n, s.split()] for n, s in SYMBOLES],
-                 choix=[{"cle": "inserer", "libelle": "Insérer"}, {"cle": "retirer", "libelle": "Rien ne manque"}])
+                 choix=[{"cle": "inserer", "libelle": "Insérer"}] + ([{"cle": "image", "libelle": "Mettre l'image d'origine"}] if image else [])
+                 + [{"cle": "retirer", "libelle": "Rien ne manque"}])
     elif c == "page_courte":
         d.update(question="Page courte", detail=f"Dans le dernier PDF, la page {item.data.get('page')} finit une ligne plus haut que les autres, "
                  "pour ne pas laisser une ligne seule en haut ou en bas de page. Pour la remplir, resserrez ou allongez un peu un paragraphe de cette "
@@ -266,7 +268,11 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
         lines[ln - 1] = "#" * int(choice[7:]) + " " + title
     elif choice == "texte":
         lines[ln - 1] = _escape_text(title)
-    elif choice in ("inserer", "retirer"):
+    elif choice in ("inserer", "retirer", "image"):
+        if choice == "image":  # l'image d'origine à la place du repère : figure si elle est seule dans son paragraphe, sinon dans la ligne
+            if not item.data.get("image"):
+                raise ValueError("Cette formule n'a pas d'image d'origine.")
+            choice, value = "inserer", f"![]({item.data['image']})"
         if choice == "inserer" and not value.strip():
             raise ValueError("Écrivez d'abord la formule ou le texte.")
         marks = list(MISSING_RE.finditer(line))
@@ -570,7 +576,48 @@ def set_style(pub, bloc: str, ancien: str, style: str) -> None:
     _commit(Path(pub), f, md, new, quoi="Changé en titre de tableau")
 
 
+_ITEM = re.compile(r"^( *)(?:\d+[.)]|[-*+])( +|$)")  # élément de liste Markdown : (décalage, numéro ou puce, espaces)
+
+
+def list_level(pub, bloc: str, ancien: str, delta: int) -> None:
+    """Descend (`delta` = 1 : liste dans la liste, sous l'élément de même niveau qui le précède) ou remonte (-1 : au niveau de la liste qui
+    le contient) un élément de liste. En Markdown, le niveau est le décalage des lignes : aucune ligne n'est ajoutée ni retirée, les
+    identifiants (fichier:ligne) ne bougent pas. Ses sous-éléments ne suivent pas : les choisir avec lui."""
+    f, md, start = _locate(pub, bloc, ancien)
+    lines, first = md.split("\n"), md[:start].count("\n")  # 1re ligne du texte (l'identifiant vise l'indication qui le précède, s'il y en a)
+    top = first
+    while top and lines[top - 1].lstrip().startswith("<!--"):  # indication « liste: 1) » juste au-dessus : décalée avec sa liste
+        top -= 1
+    block, ln = range(top, first + ancien.count("\n") + 1), top + 1
+    m = _ITEM.match(lines[first])
+    if not m:
+        raise ValueError("Ce paragraphe n'est pas un élément de liste. Une numérotation tapée à la main (« 1) », « a) ») devient une liste "
+                         "à l'étape « Listes ».")
+    cur, above = len(m[1]), []
+    for line in reversed(lines[:ln - 1]):  # les éléments au-dessus, jusqu'au texte courant qui ferme la liste
+        if (x := _ITEM.match(line)):
+            above.append((len(x[1]), len(x[0])))
+        elif line.strip() and not line.startswith(" ") and not line.lstrip().startswith("<!--"):
+            break
+    if delta > 0:
+        parent = next((w for d, w in above if d == cur), None)
+        if parent is None:
+            raise ValueError("Pour descendre d'un niveau, il faut juste au-dessus un élément du même niveau, qui l'accueille.")
+        new = parent
+    else:
+        if cur == 0:
+            raise ValueError("Cet élément est déjà au premier niveau de la liste.")
+        new = next((d for d, w in above if d < cur), 0)
+    shift = new - cur
+    for i in block:
+        if lines[i].strip():
+            lines[i] = " " * shift + lines[i] if shift > 0 else lines[i][min(-shift, len(lines[i]) - len(lines[i].lstrip(" "))):]
+    _commit(Path(pub), f, md, "\n".join(lines), quoi="Liste : un niveau plus bas" if delta > 0 else "Liste : un niveau plus haut")
+
+
 _MANY = {"supprimer": (lambda pub, b, a, **k: delete_block(pub, b, a), "{n} paragraphes supprimés"),
+         "niveau-plus": (lambda pub, b, a, **k: list_level(pub, b, a, 1), "Liste : {n} élément(s) un niveau plus bas"),
+         "niveau-moins": (lambda pub, b, a, **k: list_level(pub, b, a, -1), "Liste : {n} élément(s) un niveau plus haut"),
          "fusionner": (lambda pub, b, a, **k: merge_block(pub, b, a), "{n} paragraphes joints en un"),
          "style": (lambda pub, b, a, style="": set_style(pub, b, a, style), "Style de {n} paragraphes changé")}
 
@@ -784,6 +831,10 @@ def book(pub) -> dict:
             shown = citations(text, cfg["quotes"]["block_lines"] * LINE_CHARS, cfg["quotes"]["inline_italic"])  # comme dans le livre
             html = _MD.render(_NOTE_REF.sub(r'<sup class="note" data-n="\1" tabindex="0">\1</sup>', shown))
             html = html.replace(EM_OPEN, "<em>").replace(EM_CLOSE, "</em>").replace(NOINDENT, "")
+            if "<img" in html:  # images de source/ servies par /original/ ; seule dans son paragraphe : figure et sa légende, comme dans le livre
+                html = re.sub(r'<img src="(?![a-z]+:|/)', '<img src="/original/', html)
+                html = re.sub(r'<p>(<img [^>]*?alt="([^"]*)"[^>]*>)</p>', lambda m: f'<figure>{m[1]}'
+                              + (f"<figcaption>{m[2]}</figcaption>" if m[2] and cfg["images"]["caption"] == "below" else "") + "</figure>", html)
             if kind and kind != "1":
                 html = html.replace("<ol", f'<ol type="{kind}"', 1)
             if text.startswith("|"):
@@ -1135,10 +1186,12 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(200, (pub / "output" / name).read_bytes(), kind)
             if self.path == "/api/livre":
                 return self._send(200, json.dumps({**book(pub), "bibliotheque": library is not None}, ensure_ascii=False).encode("utf-8"))
-            original = re.fullmatch(r"/original/originaux/([\w-]+\.(png|jpe?g|gif|svg))", self.path.split("?")[0])  # image d'origine d'une formule perdue
-            if original and (pub / "source" / "originaux" / original[1]).is_file():
-                kind = {"png": "image/png", "gif": "image/gif", "svg": "image/svg+xml"}.get(original[2], "image/jpeg")
-                return self._send(200, (pub / "source" / "originaux" / original[1]).read_bytes(), kind)
+            # image du livre ou d'une formule perdue : un fichier image de source/ (sous-dossiers permis, jamais au-dessus)
+            original = re.fullmatch(r"/original/((?:[\w-]+/)*[\w.-]+\.(png|jpe?g|gif|svg))", unquote(self.path.split("?")[0]))
+            image = (pub / "source" / original[1]).resolve() if original and ".." not in original[1] else None
+            if image and image.is_file() and (pub / "source").resolve() in image.parents:
+                kind = {"png": "image/png", "gif": "image/gif", "svg": "image/svg+xml"}.get(original[2].lower(), "image/jpeg")
+                return self._send(200, image.read_bytes(), kind)
             self._send(404, b"{}")
 
         def do_POST(self):

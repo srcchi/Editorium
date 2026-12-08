@@ -8,6 +8,9 @@
 \usepackage{fancyhdr}
 \usepackage{titlesec}
 \usepackage{array,longtable}
+\usepackage{graphicx}
+\newcommand\figw[1]{\ifdim#1>\linewidth\linewidth\else#1\fi} % largeur d'une figure : jamais plus que la ligne
+\newcommand\figcaptionstyle{\small\itshape} % légende d'une figure
 \fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
 \pagestyle{plain}
 <<JUSTIFY>><<PARINDENT>>

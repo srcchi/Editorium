@@ -41,7 +41,7 @@ def _odt(path: Path, images=None):
         if lead := list(itertools.takewhile(lambda p: not p.startswith("\x01"), paras)):
             warn = [f"page de titre non importée ({len(lead)} lignes avant le premier titre) : " + " / ".join(p[:60] for p in lead[:8])]
     else:
-        md, stats, warn = _from_paras(list(odt.paragraphs(path, notes)), path)
+        md, stats, warn = _from_paras(list(odt.paragraphs(path, notes, images=images)), path)
     if notes:
         md += "\n" + "\n".join(f"[^{i}]: {odt.md_escape(t)}" for i, t in enumerate(notes, 1)) + "\n"
         stats["notes"] = len(notes)
@@ -128,7 +128,8 @@ def import_text(pub, force: bool = False) -> tuple[Path, Path, dict, list[str]]:
         old.unlink()
     for old in (src / "originaux").glob("*") if (src / "originaux").is_dir() else []:  # images de l'import précédent
         old.unlink()
-    cited = set(odt.MISSING_RE.findall(md))  # une image de la page de titre (non importée) n'a plus de repère
+    # une image de la page de titre (non importée) n'est plus citée : ni repère ni image Markdown
+    cited = set(odt.MISSING_RE.findall(md)) | set(re.findall(r"!\[[^\]]*\]\((originaux/[\w.-]+)", md))
     for name, data in images.items():  # images d'origine des formules perdues, montrées par l'interface
         if name not in cited:
             continue

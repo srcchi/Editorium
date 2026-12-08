@@ -107,6 +107,33 @@ def test_missing_formula_shows_its_original_image(tmp_path):
     assert "Soit √−1 ici." in _text(pub)
 
 
+def test_original_image_replaces_the_marker_and_is_shown(tmp_path):
+    """« Mettre l'image d'origine » : l'image remplace le repère ; seule dans son paragraphe, elle s'affiche en figure avec sa légende."""
+    md = "# Un\n\nSoit <!-- image ou équation absente : originaux/f-1.png --> ici.\n\n<!-- image ou équation absente : originaux/g.png -->\n"
+    pub = _pub(tmp_path, md, CFG.replace("top_level: part\n", "top_level: chapter\n"))
+    (pub / "source" / "originaux").mkdir()
+    for name in ("f-1.png", "g.png"):
+        (pub / "source" / "originaux" / name).write_bytes(b"\x89PNG")
+    points = [p for p in book(pub)["points"] if p["id"].startswith("tableaux:image_absente")]
+    assert all("image" in [c["cle"] for c in p["choix"]] for p in points)
+    for _ in points:  # l'identifiant d'une question dépend du texte qui précède : relu après chaque réponse, comme l'interface
+        decide(pub, next(p for p in book(pub)["points"] if p["id"].startswith("tableaux:image_absente"))["id"], "image")
+    assert "Soit ![](originaux/f-1.png) ici." in _text(pub) and "\n![](originaux/g.png)\n" in _text(pub)
+    html = "".join(b["html"] for s in book(pub)["sections"] for b in s["blocs"])
+    assert '<img src="/original/originaux/f-1.png"' in html and '<figure><img src="/original/originaux/g.png"' in html
+    (pub / "source" / "texte.md").write_text("# Un\n\n![Une carte](images/c.png)\n", encoding="utf-8")
+    (pub / "source" / "images").mkdir()
+    (pub / "source" / "images" / "c.png").write_bytes(b"\x89PNG")
+    assert "<figcaption>Une carte</figcaption>" in "".join(b["html"] for s in book(pub)["sections"] for b in s["blocs"])
+    s = serve(pub, open_browser=False)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        assert _ask(s, "GET", "/original/images/c.png") == (200, b"\x89PNG")  # toute image de source/
+        assert _ask(s, "GET", "/original/images/../../config/x.png")[0] == 404
+    finally:
+        s.shutdown()
+
+
 def test_config_decisions(tmp_path):
     pub = _pub(tmp_path, cfg="printing: {interior: {caliper_mm: 0.1}}\n")
     decide(pub, "structure:niveau_superieur:top", "top:chapter")
@@ -718,3 +745,39 @@ def test_unexpected_error_answers_with_a_message(tmp_path, capsys):
             assert status == 500 and json.loads(answer)["erreur"].startswith("Erreur inattendue")
     finally:
         s.shutdown()
+
+
+def test_list_items_go_down_or_up_one_level(tmp_path):
+    """Barre d'outils ⇥ / ⇤ : un élément de liste passe dans une liste intérieure (sous l'élément de même niveau au-dessus) ou en
+    ressort ; seul le décalage change (mêmes lignes), un seul Ctrl+Z ; refus clairs sinon."""
+    from editorium.interface import apply_many
+    md = "# T\n\nDeux groupes :\n\n1. Le premier, en trois :\n\n2. Allemand,\n\n3. Anglais.\n\nSuite du texte.\n"
+    pub = _pub(tmp_path, md, "title: T\nauthor: A\n")
+    blocs = lambda *ts: [{"bloc": b["id"], "ancien": b["md"]} for s in book(pub)["sections"] for b in s["blocs"]
+                         if b["md"].strip() in ts]
+    apply_many(pub, "niveau-plus", blocs("2. Allemand,", "3. Anglais."))
+    assert _text(pub) == "# T\n\nDeux groupes :\n\n1. Le premier, en trois :\n\n   2. Allemand,\n\n   3. Anglais.\n\nSuite du texte.\n"
+    html = "".join(b["html"] for s in book(pub)["sections"] for b in s["blocs"])
+    assert book(pub)["historique"][0]["quoi"] == "Liste : 2 élément(s) un niveau plus bas"
+    from editorium.mdtex import md_to_tex
+    tex = md_to_tex(_text(pub))
+    assert r"\item Le premier, en trois :" in tex and r"\begin{liste}{B}{1}{\arabic{listeB}.}" in tex  # liste dans la liste (commence à 2)
+    assert "<li>Le premier, en trois :" in html or "Le premier" in html
+    apply_many(pub, "niveau-moins", blocs("3. Anglais."))
+    assert "\n   2. Allemand,\n\n3. Anglais.\n" in _text(pub)
+    undo_edit(pub)
+    undo_edit(pub)
+    assert _text(pub) == md  # un Ctrl+Z par action
+    with pytest.raises(ValueError, match="du même niveau"):
+        apply_many(pub, "niveau-plus", blocs("1. Le premier, en trois :"))  # rien au-dessus pour l'accueillir
+    with pytest.raises(ValueError, match="pas un élément de liste"):
+        apply_many(pub, "niveau-plus", blocs("Suite du texte."))
+    with pytest.raises(ValueError, match="premier niveau"):
+        apply_many(pub, "niveau-moins", blocs("2. Allemand,"))
+    assert _text(pub) == md and html
+    # Liste précédée d'une indication (« liste: 1) ») : l'identifiant du bloc vise l'indication ; elle suit les éléments.
+    md2 = "# T\n\n<!-- liste: a) -->\n1. Les unes ;\n\n2. celles-ci :\n\n<!-- liste: 1) -->\n1. allemande,\n\n2. anglaise.\n"
+    pub2 = _pub(tmp_path / "b", md2, "title: T\nauthor: A\n")
+    pub = pub2
+    apply_many(pub2, "niveau-plus", blocs("1. allemande,", "2. anglaise."))
+    assert "\n\n   <!-- liste: 1) -->\n   1. allemande,\n\n   2. anglaise.\n" in _text(pub2)

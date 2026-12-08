@@ -268,11 +268,74 @@ def table_line(cfg: dict) -> float:
     return 75 * width / 120 * (11 * 0.85) / (cfg["font"]["size_pt"] * cfg["tables"]["size_scale"])
 
 
-def _body(cfg: dict, texts: list[str]) -> str:
+_IMAGE = re.compile(r'!\[(?:[^\]\\]|\\.)*\]\(\s*<?([^)\s>]+)>?(?:\s+"([^"]*)")?\s*\)')  # ![légende](chemin "6,2 cm")
+_CM = re.compile(r"(\d+(?:[.,]\d+)?)\s*cm")
+
+
+def prepare_images(pub, out: Path, texts: list[str], dpi: float) -> dict:
+    """Copie dans `out/images/` les images citées par le texte (chemins relatifs à source/), sous des noms sans espace ni accent ;
+    GIF et autres formats que LuaLaTeX ne lit pas -> PNG, SVG -> PDF (PyMuPDF). Renvoie {chemin du Markdown : {"file", "w_cm", "px"}} :
+    largeur naturelle = pixels à `dpi`, ou taille du dessin (SVG, PDF). Une image absente ou illisible n'y est pas (mdtex la signale)."""
+    import pymupdf
+    files, dest = {}, out / "images"
+    shutil.rmtree(dest, ignore_errors=True)
+    base = (Path(pub) / "source").resolve()
+    for src in dict.fromkeys(m[1] for t in texts for m in _IMAGE.finditer(t)):
+        path = (base / src).resolve()
+        if not path.is_file() or base not in path.parents:
+            continue
+        dest.mkdir(parents=True, exist_ok=True)
+        name, ext = f"{len(files) + 1}-" + re.sub(r"[^A-Za-z0-9-]", "-", path.stem), path.suffix.lower()
+        try:
+            if ext in (".svg", ".pdf"):  # dessin : sa taille est celle de sa page
+                with pymupdf.open(path) as d:
+                    w_cm, px = d[0].rect.width / 72 * 2.54, None
+                    (dest / (name + ".pdf")).write_bytes(d.convert_to_pdf() if ext == ".svg" else path.read_bytes())
+                file = name + ".pdf"
+            else:
+                pix = pymupdf.Pixmap(str(path))
+                w_cm, px = pix.width / dpi * 2.54, pix.width
+                if ext in (".png", ".jpg", ".jpeg"):
+                    file = name + ext
+                    shutil.copyfile(path, dest / file)
+                else:
+                    file = name + ".png"
+                    (pix if pix.colorspace and pix.colorspace.n in (1, 3) else pymupdf.Pixmap(pymupdf.csRGB, pix)).save(dest / file)
+        except Exception:  # fichier abîmé ou format inconnu : comme une image absente
+            continue
+        files[src] = {"file": "images/" + file, "w_cm": w_cm, "px": px}
+    return files
+
+
+def image_issues(texts: list[str], files: dict, text_cm: float, min_dpi: float) -> list[dict]:
+    """Contrôle des images : introuvables (erreur) ; résolution à leur taille dans le livre sous `min_dpi` (avertissement)."""
+    missing, low = [], []
+    for t in texts:
+        for m in _IMAGE.finditer(t):
+            info = files.get(m[1])
+            if not info:
+                missing.append(m[1])
+                continue
+            size = _CM.search(m[2] or "")
+            w = min(float(size[1].replace(",", ".")) if size else info["w_cm"], text_cm)
+            if info["px"] and info["px"] / (w / 2.54) < min_dpi - 0.5:
+                low.append(f"{m[1]} ({info['px'] / (w / 2.54):.0f})")
+    out = []
+    if missing:
+        out.append({"level": "error", "code": "image_introuvable", "message": f"{len(missing)} image(s) introuvable(s) dans source/ : {', '.join(dict.fromkeys(missing))}"})
+    if low:
+        low = list(dict.fromkeys(low))
+        out.append({"level": "warning", "code": "image_basse_resolution", "message": f"{len(low)} image(s) sous {min_dpi:.0f} points par pouce à leur taille "
+                    f"dans le livre (floues à l'impression) : {', '.join(low[:6])}{' …' if len(low) > 6 else ''}"})
+    return out
+
+
+def _body(cfg: dict, texts: list[str], files: dict | None = None) -> str:
     q = cfg["quotes"]
     tables = {**cfg["tables"], "line": table_line(cfg)}
+    figures = {**cfg["images"], "files": files or {}}
     return "\n".join(md_to_tex(citations(t, q["block_lines"] * LINE_CHARS, q["inline_italic"]), cfg["top_level"],
-                               q["guillemets"] == "auto", answers(cfg["rubrics"]), tables) for t in texts)
+                               q["guillemets"] == "auto", answers(cfg["rubrics"]), tables, figures) for t in texts)
 
 
 def preview(pub, md: str, progress=None) -> tuple[Path, int]:
@@ -288,7 +351,8 @@ def preview(pub, md: str, progress=None) -> tuple[Path, int]:
     out = pub / "output" / "apercu"
     out.mkdir(parents=True, exist_ok=True)
     tex = out / "interieur.tex"
-    tex.write_text(render_tex({**cfg, "toc": {**cfg["toc"], "position": "none"}}, _body(cfg, [md])), encoding="utf-8")
+    files = prepare_images(pub, out, [md], cfg["quality"]["min_image_dpi"])
+    tex.write_text(render_tex({**cfg, "toc": {**cfg["toc"], "position": "none"}}, _body(cfg, [md], files)), encoding="utf-8")
     _compile(out, tex, _Bar(progress, _guess_pages(md), 1).page)
     with pymupdf.open(out / "interieur.pdf") as doc:
         return out / "interieur.pdf", len(doc)
@@ -301,9 +365,10 @@ def build(pub, style: str | None = None, profile: str | None = None, progress=No
     pub = Path(pub).resolve()
     cfg = load_config(pub, style, profile)
     sources = [p.read_text(encoding="utf-8") for p in sorted((pub / "source").glob("*.md"))]
-    body = _body(cfg, sources)
     out = pub / "output"
     out.mkdir(exist_ok=True)
+    files = prepare_images(pub, out, sources, cfg["quality"]["min_image_dpi"])
+    body = _body(cfg, sources, files)
     tex, pdf = out / "interieur.tex", out / "interieur.pdf"
     papers = _yaml(ROOT / "profiles" / "papiers.yaml")
     m = cfg["margins_mm"]
@@ -337,6 +402,7 @@ def build(pub, style: str | None = None, profile: str | None = None, progress=No
         issues = validate(doc, (out / "interieur.log").read_text(encoding="utf-8", errors="replace"),
                           "\n".join(sources), cfg)
         short = short_pages(doc, cfg) if cfg["ragged_bottom"] else []  # questions de la relecture (revision._short_pages)
+    issues += image_issues(sources, files, (cfg["page"]["width_mm"] - m["inner"] - m["outer"]) / 10, cfg["quality"]["min_image_dpi"])
     (out / "pages_courtes.yaml").write_text(yaml.safe_dump(short, allow_unicode=True, sort_keys=False), encoding="utf-8")
     page = cfg["page"]
     cover = cover_dimensions(pages, page["width_mm"], page["height_mm"], cfg["printing"], papers)

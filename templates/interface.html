@@ -63,6 +63,9 @@ nav small { color:var(--doux); font-weight:400; margin-left:5px; font-variant-nu
 .bloc.vise { background:var(--surligne); }
 .bloc > :first-child { margin-top:.4em; } .bloc > :last-child { margin-bottom:.4em; }
 .bloc h1, .bloc h2 { font-size:24px; line-height:1.3; } .bloc h3 { font-size:20px; } .bloc h4, .bloc h5, .bloc h6 { font:600 17px/1.4 system-ui, sans-serif; }
+.bloc img { height:1.15em; vertical-align:-.2em; } /* signe dans la ligne */
+.bloc figure { margin:.6em 0; text-align:center; } .bloc figure img { height:auto; max-width:100%; max-height:50vh; }
+.bloc figcaption { font-size:.85em; font-style:italic; color:var(--doux); margin-top:.3em; }
 .bloc blockquote { margin:0 0 0 30px; font-style:italic; }
 .bloc table { border-collapse:collapse; font-size:.86em; margin:0 auto; } .bloc td, .bloc th { text-align:left; padding:3px 8px 3px 0; vertical-align:top; border-bottom:1px solid var(--trait); }
 .bloc th { text-align:center; } .bloc p.titre-tableau { text-align:center; font-weight:600; font-size:.86em; text-indent:0; }
@@ -172,7 +175,8 @@ details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font
   <span class="jauge">Questions traitées <progress id="j1" max="100"></progress><b id="j1b"></b></span>
   <span class="jauge">Texte relu <progress id="j2" max="100"></progress><b id="j2b"></b></span>
   <span class="outils" id="outils"><button class="icone" data-act="annmodif" aria-label="Annuler">↶</button><button class="icone" data-act="retablir" aria-label="Rétablir">↷</button>
-    <button data-act="historique" title="Voir les modifications du texte et en annuler une">Historique</button><button data-act="reglages">⚙ Réglages</button>
+    <button data-act="historique" title="Voir les modifications du texte et en annuler une">Historique</button>
+    <button data-act="pdf-livre" title="Compose le livre entier (une à quelques minutes)">Générer le PDF du livre</button><button data-act="reglages">⚙ Réglages</button>
     <button class="rond" data-act="aide" aria-label="Aide" title="Aide">?</button></span></header>
 <nav id="etapes" aria-label="Étapes"></nav>
 <div id="bandeau"></div>
@@ -235,6 +239,7 @@ function rendre() {
   $('#outils').hidden = !!L.accueil;
   const h = L.historique?.[0], r = L.retablir?.[0], [ann, ret] = $$('#outils .icone');
   ann.disabled = $('#outils [data-act=historique]').disabled = !h; ret.disabled = !r;
+  $('#outils [data-act=pdf-livre]').disabled = !L.sections?.length;
   ann.title = h ? `Annuler (Ctrl+Z) : ${sansNote(resume(h))}` : 'Rien à annuler';
   ret.title = r ? `Rétablir (Ctrl+Y) : ${sansNote(resume(r))}` : 'Rien à rétablir';
   if (L.accueil) return accueil();
@@ -262,7 +267,7 @@ function bandeau() { // barre d'outils : à gauche, ce qui agit sur les paragrap
     + (etape === 'titres' && lot ? `<button data-act="comparer" ${fait(lot) ? '' : 'class="fort"'}>${fait(lot) ? 'Revoir' : 'Valider'} les titres</button>` : '')
     + (caches && !pistes ? `<button data-act="pistes" title="Questions peu probables, non comptées">+ ${caches} peu probables</button>` : '')
     + (l.length ? `<button data-act="prec" ${o < 1 ? 'disabled' : ''} aria-label="Question précédente" title="Question précédente">←</button><span class="compte">${o < 0 ? '–' : o + 1} / ${l.length}</span><button data-act="suiv" ${o === l.length - 1 || !reste ? 'disabled' : ''} aria-label="Question suivante" title="Question suivante">→</button>` : '')
-    + `<span class="sep"></span><button data-act="apercu" title="Mise en page du chapitre affiché, en quelques secondes">Aperçu</button><button data-act="apercu-livre" title="Compose le livre entier (une à quelques minutes), même avant la fin de la relecture">PDF</button>`
+    + `<span class="sep"></span><button data-act="apercu" title="Mise en page du chapitre affiché, en quelques secondes">Aperçu</button>`
     + (Object.keys(L.etapes).indexOf(etape) < Object.keys(L.etapes).length - 1 ? `<button ${reste ? 'title="Les questions restantes pourront être traitées plus tard"' : 'class="fort"'} data-act="etape-suiv">Étape suivante →</button>` : '')
     + '</div>';
 }
@@ -279,8 +284,11 @@ function outils() { // grisé ce qui ne s'applique pas : rien de choisi, plusieu
     style = (meme ? '' : '<option value="" selected>Style : divers</option>') + [['texte', 'Texte'], ['citation', 'Citation'], ...Object.entries(L.niveaux).map(([k, nom]) => ['niveau:' + k, 'Titre : ' + nom.toLowerCase()])]
       .map(([k, nom]) => `<option value="${k}" ${meme && k === c0 ? 'selected' : ''}>${ech(nom)}</option>`).join('');
   }
+  const liste = n && !ed && S.every(b => /^(?:[ \t]*<!--.*-->\n)*( *)(\d+[.)]|[-*+])( |$)/.test(b.md)); // éléments de liste seulement
+  const niv = (a, signe, aide) => `<button data-act="plusieurs" data-action="${a}" ${no(liste)} title="${liste ? aide : 'Pour un élément de liste (Maj+clic : avec ses sous-éléments)'}" aria-label="${aide}">${signe}</button>`;
   return '<div class="outils-p">'
-    + `<select id="style-sel" aria-label="Style du paragraphe" ${no(n && !ed)} title="${n ? 'Style du ou des paragraphes choisis' : 'Cliquez un paragraphe (Maj+clic : une série ; Ctrl+clic : plusieurs)'}">${style}</select><span class="sep"></span>`
+    + `<select id="style-sel" aria-label="Style du paragraphe" ${no(n && !ed)} title="${n ? 'Style du ou des paragraphes choisis' : 'Cliquez un paragraphe (Maj+clic : une série ; Ctrl+clic : plusieurs)'}">${style}</select>`
+    + niv('niveau-moins', '⇤', 'Liste : remonter d’un niveau') + niv('niveau-plus', '⇥', 'Liste : descendre d’un niveau (liste dans la liste, sous l’élément du dessus)') + '<span class="sep"></span>'
     + `<button data-mise="*" ${no(ed)} title="Italique : sélectionnez des mots dans le texte en cours de modification"><i>I</i></button>`
     + `<button data-mise="**" ${no(ed)} title="Gras : sélectionnez des mots dans le texte en cours de modification"><b>G</b></button>`
     + `<button data-act="note-ajouter" ${no(ed)} title="Note de bas de page, à l'endroit du curseur, dans le texte en cours de modification">+ Note</button>`
@@ -461,6 +469,7 @@ async function reglages() { // en onglets ; les travaux longs (comparaison, nomb
 const VALEURS = { left:'à gauche', center:'centrés', serif:'avec empattement', sans:'sans empattement', none:'aucune', chapters:'chapitres',
   sections:'chapitres et intertitres', right:'page de droite', any:'n’importe quelle page',
   start:'en début d’ouvrage', end:'en fin d’ouvrage', chapter:'parties et chapitres', section:'jusqu’aux intertitres', subsection:'jusqu’aux sous-intertitres',
+  here:'à sa place dans le texte', float:'en haut d’une page (le texte continue)', below:'sous la figure',
   natural:'largeur du contenu, centrés', full:'toute la largeur du texte', harmonized:'gras droit, majuscule initiale', original:'tel que dans le fichier' }; // valeurs de la configuration, en clair
 function champ(f) { // un réglage de la charte : saisie selon le type, repère « modifié » et retour à la valeur de la charte
   const v = f.valeur, id = `data-champ="${ech(f.chemin)}"`, nom = x => x === true ? 'oui' : x === false ? 'non' : VALEURS[x] || String(x).replace('.', ',');
@@ -528,9 +537,11 @@ document.addEventListener('click', async e => {
   if (d.act === 'plusieurs') { // plusieurs paragraphes : une seule modification (un seul Ctrl+Z)
     const S = blocsSel(), n = S.length, envoi = d.action === 'fusionner' ? S.slice(0, -1) : S;
     if (d.action === 'supprimer' && !confirm(`Supprimer ces ${n} paragraphes ? (Ctrl+Z pour annuler)`)) return;
+    const niveau = d.action.startsWith('niveau');
     if (await poster('/api/plusieurs', { action:d.action, blocs:envoi.map(x => ({ bloc:x.id, ancien:x.md })) }))
-      dire(d.action === 'supprimer' ? `${n} paragraphes supprimés (Ctrl+Z pour annuler).` : `${n} paragraphes joints en un (Ctrl+Z pour annuler).`);
-    sel = d.action === 'fusionner' ? [S[0].id] : []; return rendre();
+      dire(niveau ? `Liste : ${n > 1 ? n + ' éléments' : 'élément'} un niveau plus ${d.action === 'niveau-plus' ? 'bas' : 'haut'} (Ctrl+Z pour annuler).`
+        : d.action === 'supprimer' ? `${n} paragraphes supprimés (Ctrl+Z pour annuler).` : `${n} paragraphes joints en un (Ctrl+Z pour annuler).`);
+    sel = d.action === 'fusionner' ? [S[0].id] : niveau ? sel : []; return rendre(); // niveau : mêmes lignes, le choix reste
   }
   if (d.etape) { etape = d.etape; actif = null; pistes = false; rendre(); suivant(); if (etape === 'titres' && !fait(L.points.find(p => p.id === LOT) || { choisi:1 })) comparer(); return; }
   if (d.sym) { // insère le signe là où est le curseur dans le champ de la même bulle
@@ -614,6 +625,14 @@ document.addEventListener('click', async e => {
     if (await poster('/api/retablir-modification', {})) montrer(r, `Rétabli : ${resume(r)}.`); else rendre(); return; }
   if (d.onglet) { const c = b.closest('.symboles');
     $$('[role=tab]', c).forEach((x, i) => x.setAttribute('aria-selected', i === Number(d.onglet))); $$('.signes', c).forEach((x, i) => x.hidden = i !== Number(d.onglet)); return; }
+  if (d.act === 'pdf-livre') { // composition du livre entier : longue, donc confirmée d'abord
+    const ouverts = L.points.filter(p => compte(p) && !fait(p)).length, lu = $('#j2').value, dlg = $('#dlg'); dlg.className = '';
+    dlg.innerHTML = `<h2>Générer le PDF du livre ?</h2><p>Le livre entier est composé : cela prend d'une à quelques minutes, pendant lesquelles l'interface reste utilisable.</p>`
+      + (ouverts || lu < 100 ? `<p class="detail">Ce sera un PDF provisoire : ${ouverts} question${ouverts > 1 ? 's' : ''} ouverte${ouverts > 1 ? 's' : ''}, texte relu à ${lu} %.</p>` : '')
+      + `<p class="detail">Pour voir seulement le chapitre affiché, en quelques secondes : « Aperçu ».</p>`
+      + `<div class="actions"><button class="fort" data-act="apercu-livre" autofocus>Générer</button><button data-act="fermer">Annuler</button></div>`;
+    return dlg.open || dlg.showModal();
+  }
   if (d.act === 'apercu' || d.act === 'apercu-livre') return apercu(d.act === 'apercu-livre');
   if (d.ouvrir) { if (await poster('/api/ouvrir', { nom:d.ouvrir })) { etape = null; sec = 0; actif = null; rendre(); suivant(); } return; }
   if (d.act === 'nouveau') { if (await poster('/api/nouveau', { nom:$('#nouveau').value })) { etape = null; sec = 0; actif = null; rendre(); } return; }
@@ -622,7 +641,7 @@ document.addEventListener('click', async e => {
     <ol><li><b>Relire</b> : répondez aux questions de chaque étape (onglets en haut), dans les bulles à droite du texte. Rien ne change sans votre réponse.</li>
     <li><b>Corriger</b> : cliquez un paragraphe (Maj+clic : une série ; Ctrl+clic : plusieurs ; Échap : aucun), puis la barre d’outils en haut : style (texte, citation, titre, titre du tableau voisin ; un titre de tableau coupé en deux : « Titre du tableau » sur la ligne du dessus l’y ajoute), modifier (ou double-clic ; italique, gras et note pendant la modification), joindre au suivant, ajouter un titre avant, supprimer. Plusieurs paragraphes : style, joindre ou supprimer en une fois. Cliquez un appel de note pour l'ouvrir. ↶ ↷ (Ctrl+Z, Ctrl+Y) annulent et rétablissent.</li>
     <li><b>Bulles</b> : « ? » montre pourquoi la question est posée ; « Autres choix » déplie les réponses plus rares.</li>
-    <li><b>Voir</b> : « Aperçu du chapitre » (rapide) ou « PDF du livre » (complet, même avant la fin de la relecture).</li>
+    <li><b>Voir</b> : « Aperçu » dans la barre (le chapitre affiché, en quelques secondes) ou « Générer le PDF du livre » en haut à droite (le livre entier, une à quelques minutes, même avant la fin de la relecture).</li>
     <li><b>Régler</b> : charte, papier, couverture et changement de texte dans ⚙ Réglages.</li></ol>
     <p class="detail">Tout reste sur votre ordinateur : le texte est le fichier source/*.md du livre.</p><div class="actions"><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
   if (d.act === 'reglages') return reglages();

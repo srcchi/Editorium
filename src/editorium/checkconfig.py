@@ -15,10 +15,12 @@ CHOICES = {
     ("printing", "binding"): ("perfect",),
     ("tables", "width"): ("natural", "full"),
     ("tables", "header"): ("harmonized", "original"),
+    ("images", "placement"): ("here", "float"),
+    ("images", "caption"): ("below", "none"),
 }
 BOOLS = [("justify",), ("even_pages",), ("ragged_bottom",), ("front", "half_title"), ("front", "title_page"), ("front", "legal"), ("quotes", "italic"), ("quotes", "inline_italic"), ("tables", "numbers_right")]
 POSITIVE = [("page", "width_mm"), ("page", "height_mm"), ("font", "size_pt"), ("headings", "h1_scale"), ("headings", "part_scale"), ("lists", "indent_mm"),
-            ("headings", "h2_scale"), ("footnotes", "size_scale"), ("tables", "size_scale"), ("tables", "head_scale"),
+            ("headings", "h2_scale"), ("footnotes", "size_scale"), ("tables", "size_scale"), ("tables", "head_scale"), ("images", "max_height"), ("quality", "min_image_dpi"),
             ("printing", "page_multiple")]
 NON_NEGATIVE = [("printing", "gutter", "min_inner_mm"), ("quality", "min_outer_mm"), ("quality", "min_inner_mm"),
                 ("quality", "max_inner_mm"), ("printing", "gutter", "base_mm"), ("printing", "gutter", "per_spine_mm"), ("quotes", "indent_mm"), ("quotes", "space_pt"), ("quotes", "block_lines"), ("lists", "label_sep_mm"), ("lists", "item_gap_pt"),

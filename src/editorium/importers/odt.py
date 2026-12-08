@@ -86,16 +86,24 @@ def missing(image=None):
     return MISSING.replace(" -->", f" : {image} -->") if image else MISSING
 
 
-def keep_image(images, name, data):
-    """Repère d'une image perdue ; son original est ajouté à `images` (si fourni) quand un navigateur sait l'afficher
-    (png, jpeg, gif, svg : pas les .wmf/.emf de Word, qui restent un repère sans image)."""
+def keep_image(images, name, data, width_cm: float | None = None):
+    """Une image du document : son original est ajouté à `images` (si fourni) et elle devient une image Markdown
+    `![](originaux/<nom> "6,2 cm")` (largeur dans le document d'origine, si connue). Un format qu'un navigateur ne sait pas afficher
+    (.wmf/.emf de Word) ou une image illisible reste un repère « image ou équation absente », signalé par la relecture."""
     stem, _, ext = name.rsplit("/", 1)[-1].rpartition(".")
     ext = ext.lower().replace("jpeg", "jpg")
-    if images is None or not stem or ext not in ("png", "jpg", "gif", "svg"):
+    if images is None or not stem or ext not in ("png", "jpg", "gif", "svg") or not data:
         return MISSING
-    key = "originaux/" + re.sub(r"[^\w-]|_", "-", stem) + "." + ext  # « _ » serait échappé en Markdown (\_), cassant le repère
+    key = "originaux/" + re.sub(r"[^\w-]|_", "-", stem) + "." + ext  # « _ » serait échappé en Markdown (\_), cassant le chemin
     images[key] = data
-    return missing(key)
+    size = f' "{width_cm:.1f} cm"'.replace(".", ",") if width_cm else ""
+    return f"![]({key}{size})"
+
+
+def length_cm(value: str | None) -> float | None:
+    """« 6.152cm », « 2.4in », « 61mm », « 170pt » -> centimètres (None si illisible)."""
+    m = re.fullmatch(r"\s*([\d.]+)\s*(cm|mm|in|pt)\s*", value or "")
+    return float(m[1]) * {"cm": 1, "mm": 0.1, "in": 2.54, "pt": 2.54 / 72}[m[2]] if m else None
 
 
 MERGED = "<"  # cellule fusionnée avec celle de gauche (une cellule qui ne contiendrait que « < » serait lue ainsi)
@@ -179,14 +187,16 @@ def paragraphs(path, notes=None, native=False, images=None):
         return f"[^{len(notes)}]"
 
     xml = re.sub(r"<text:note [^>]*>.*?</text:note>", take_note, xml, flags=re.S)
+
+    def frame(m):  # image d'un cadre (pas une zone de texte) : image Markdown, ou repère si elle manque
+        href = re.search(r'xlink:href="(Pictures/[^"]+\.(?:png|jpe?g|gif|svg))"', m[0])
+        if images is None or not href or href[1] not in z.namelist():
+            return html.escape(MISSING)
+        width = re.search(r'\bsvg:width="([^"]+)"', m[0][:m[0].index(">")])  # taille du cadre dans le document
+        return html.escape(keep_image(images, href[1], z.read(href[1]), length_cm(width[1]) if width else None))
+    xml = re.sub(r"<draw:frame\b(?:(?!<draw:text-box).)*?</draw:frame>", frame, xml, flags=re.S)  # avec ou sans titres natifs
     if native:  # titres natifs : « \x01<niveau> » devant le texte ; table des matières intégrée ignorée
         xml = re.sub(r"<text:table-of-content .*?</text:table-of-content>", "", xml, flags=re.S)
-        def frame(m):
-            href = re.search(r'xlink:href="(Pictures/[^"]+\.(?:png|jpe?g|gif|svg))"', m[0])
-            if images is None or not href or href[1] not in z.namelist():
-                return html.escape(MISSING)
-            return html.escape(keep_image(images, href[1], z.read(href[1])))
-        xml = re.sub(r"<draw:frame\b(?:(?!<draw:text-box).)*?</draw:frame>", frame, xml, flags=re.S)
         xml = _encode_tables(xml)
         last = 0  # niveau du dernier vrai titre
         for tag, attrs, p in re.findall(r"<text:(p|h)\b([^>]*?)(?<!/)>(.*?)</text:\1>", xml, re.S):

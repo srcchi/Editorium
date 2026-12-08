@@ -45,10 +45,10 @@ def test_missing_characters_are_named():
     assert msg.count("⁂ (U+2042)") == 1
 
 
-def test_images_and_html_left_out_are_reported():
+def test_html_left_out_is_reported():
     md = "Texte ![carte](a.png) et <sup>2</sup>.\n\n<!-- tableau: 2 lignes d'en-tête -->\n\n| a<br>b |\n|---|\n| c |\n"
-    assert {"images_ignorees", "html_ignore"} <= _codes(_doc(["Texte", "b"]), md=md)
-    assert not {"images_ignorees", "html_ignore"} & _codes(_doc(["a", "b"]), md="| a<br>b |\n|---|\n| c |\n\n<!-- repère -->\n")
+    assert "html_ignore" in _codes(_doc(["Texte", "b"]), md=md)
+    assert "html_ignore" not in _codes(_doc(["a", "b"]), md="| a<br>b |\n|---|\n| c |\n\n<!-- repère -->\n")
 
 
 def test_headings():

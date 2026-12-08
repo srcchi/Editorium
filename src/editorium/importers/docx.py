@@ -20,6 +20,7 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 PICS = ("{http://schemas.openxmlformats.org/drawingml/2006/main}blip", "{urn:schemas-microsoft-com:vml}imagedata")
+EXTENT = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}extent"  # taille d'un dessin (cx : largeur en EMU)
 
 
 def _on(el) -> bool:
@@ -70,7 +71,9 @@ def _segments(p, notes, footnotes, pic=None):
             segs.append(("".join(out), it, bd))
         if any(next(r.iter(W + t), None) is not None for t in ("drawing", "pict", "object")) and next(r.iter(W + "txbxContent"), None) is None:
             rid = next((e.get(R + "embed") or e.get(R + "id") for e in r.iter() if e.tag in PICS), None)
-            segs.append((pic(rid) if pic else MISSING, False, False))
+            ext = next(r.iter(EXTENT), None)
+            cm = int(ext.get("cx")) / 360000 if ext is not None and (ext.get("cx") or "").isdigit() else None  # 360 000 EMU par cm
+            segs.append((pic(rid, cm) if pic else MISSING, False, False))
     if next(p.iter(M + "oMath"), None) is not None:
         segs.append((" " + MISSING, False, False))
     return segs
@@ -115,9 +118,9 @@ def convert(path, offset=0, forced=None, images=None):
     rels = {e.get("Id"): e.get("Target") for e in ET.fromstring(z.read("word/_rels/document.xml.rels"))} \
         if "word/_rels/document.xml.rels" in z.namelist() else {}
 
-    def pic(rid):  # image du document (word/media/…) ; une image liée (fichier externe) reste un repère sans image
+    def pic(rid, cm=None):  # image du document (word/media/…) ; une image liée (fichier externe) reste un repère sans image
         name = posixpath.normpath(posixpath.join("word", rels[rid])) if rels.get(rid) else ""
-        return keep_image(images, name, z.read(name)) if name in z.namelist() else MISSING
+        return keep_image(images, name, z.read(name), cm) if name in z.namelist() else MISSING
 
     nums = _numbering(z)
     footnotes = {}
