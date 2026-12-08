@@ -600,12 +600,50 @@ def test_table_title_from_a_neighbour_paragraph_and_from_the_first_row(tmp_path)
     b = next(b for s in book(pub)["sections"] for b in s["blocs"] if b["md"] == "Source : Riesser.")
     set_style(pub, b["id"], b["md"], "titre-tableau")   # juste après le tableau : remonte au-dessus de lui
     assert "<!-- titre du tableau -->\nSource : Riesser.\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nTexte." in _text(pub)
-    with pytest.raises(ValueError, match="ni juste avant ni juste après"):
-        set_style(pub, "texte.md:3", "Groupements dans l'industrie", "titre-tableau")   # le tableau suivant a maintenant son titre
     p = next(p for p in book(pub)["points"] if p["id"].startswith("tableaux:tableau:possessions"))
     assert "titre-ligne1" in [c["cle"] for c in p["choix"]]
     decide(pub, p["id"], "titre-ligne1")
     assert "<!-- titre du tableau -->\nPossessions\n\n| km | hab. |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n" in _text(pub)
+
+
+def test_table_title_on_two_lines(tmp_path):
+    """Titre de tableau coupé en deux paragraphes : « Oui, avec la ligne du dessus » dans la bulle ; après « Oui » sur la 2e ligne,
+    la 1re peut encore y être ajoutée (menu de style ou « Joindre au paragraphe suivant ») ; un paragraphe sur plusieurs lignes aussi."""
+    from editorium.interface import set_style
+    table = "\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n"
+    md = "# T\n\nTexte.\n\n*Possessions coloniales*\n\n(en millions de km²)" + table
+    pub = _pub(tmp_path, md, "title: T\nauthor: A\n")
+    p = next(p for p in book(pub)["points"] if p["id"].startswith("tableaux:titre_tableau"))
+    assert [c["cle"] for c in p["choix"]] == ["titre-tableau", "titre-tableau-2", "accepter"]
+    assert "(« Possessions coloniales »)" in p["detail"]
+    decide(pub, p["id"], "titre-tableau-2")
+    assert _text(pub) == "# T\n\nTexte.\n\n<!-- titre du tableau -->\n*Possessions coloniales* (en millions de km²)" + table
+    undo(pub, p["id"])
+    decide(pub, p["id"], "titre-tableau")   # seulement la 2e ligne : la 1re reste à part
+    blocs = {b["md"]: b for s in book(pub)["sections"] for b in s["blocs"]}
+    blocs["Possessions coloniales"] = blocs["*Possessions coloniales*"]
+    assert blocs["Possessions coloniales"]["tableau_voisin"] and not blocs["Texte."].get("tableau_voisin")
+    with pytest.raises(ValueError, match="ni juste avant ni juste après"):
+        set_style(pub, blocs["Texte."]["id"], "Texte.", "titre-tableau")
+    set_style(pub, blocs["Possessions coloniales"]["id"], "*Possessions coloniales*", "titre-tableau")
+    assert _text(pub) == "# T\n\nTexte.\n\n<!-- titre du tableau -->\n*Possessions coloniales* (en millions de km²)" + table
+    undo_edit(pub)
+    merge_block(pub, blocs["Possessions coloniales"]["id"], "*Possessions coloniales*")   # même résultat par « Joindre »
+    assert _text(pub) == "# T\n\nTexte.\n\n<!-- titre du tableau -->\n*Possessions coloniales* (en millions de km²)" + table
+    pub = _pub(tmp_path / "b", "# T\n\nPossessions coloniales\n(en millions)" + table, "title: T\nauthor: A\n")
+    b = next(b for s in book(pub)["sections"] for b in s["blocs"] if b["md"].startswith("Possessions"))
+    set_style(pub, b["id"], b["md"], "titre-tableau")
+    assert _text(pub) == "# T\n\n<!-- titre du tableau -->\nPossessions coloniales (en millions)" + table
+
+
+def test_section_text_keeps_the_directives(tmp_path):
+    """Aperçu d'un chapitre : le texte garde les indications du fichier (lignes d'en-tête, titre du tableau, type de liste) ;
+    sans elles, un en-tête de 2 lignes à cases fusionnées était composé plus large que la page."""
+    from editorium.interface import section_md
+    md = ("# T\n\n<!-- titre du tableau -->\nDépôts\n\n<!-- tableau: 2 lignes d'en-tête -->\n| A | < |\n| --- | --- |\n| b | c |\n| 1 | 2 |\n\n"
+          "<!-- liste: a) -->\n1. un\n2. deux[^1]\n\n[^1]: Note.\n")
+    pub = _pub(tmp_path, md, "title: T\nauthor: A\n")
+    assert section_md(pub, 0).startswith(md.split("\n\n[^1]")[0]) and section_md(pub, 0).endswith("[^1]: Note.\n")
 
 
 def test_insert_a_missing_title(tmp_path):

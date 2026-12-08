@@ -39,7 +39,8 @@ lists:                  # énumérations (puces, 1. 1) a) A. i) I.)
 footnotes:
   size_scale: 0.85      # corps des notes de bas de page / corps du texte (numérotation : recommence à chaque chapitre)
 tables:
-  size_scale: 0.85      # corps des tableaux / corps du texte
+  size_scale: 0.8       # corps des tableaux / corps du texte
+  head_scale: 0.75      # en-tête d'un tableau trop large (ses mots les plus longs ne tiennent pas) / corps du tableau ; 1 = jamais réduit
   width: natural        # natural : largeur du contenu, centré (toute la largeur si besoin) ; full : toujours toute la largeur du texte
   numbers_right: true   # colonnes de chiffres alignées à droite (en-têtes centrés)
   header: harmonized    # harmonized : en-tête en gras droit, majuscule initiale ; original : tel que dans le fichier (aussi tableau par tableau)

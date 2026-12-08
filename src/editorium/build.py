@@ -16,6 +16,21 @@ from .rubriques import answers
 from .validator import short_pages, validate
 
 ROOT = Path(__file__).resolve().parents[2]  # shortcut: suppose une install editable (styles/ et templates/ à la racine)
+# Chartes créées par l'utilisateur (interface : « Enregistrer comme nouvelle charte ») : hors du programme, gardées d'une version à l'autre
+USER_STYLES = Path.home() / "Documents" / "Editorium" / "Chartes"
+
+
+def style_file(name: str) -> Path:
+    """Fichier d'une charte : celles du programme (styles/), sinon celles de l'utilisateur (USER_STYLES)."""
+    own = ROOT / "styles" / f"{name}.yaml"
+    return own if own.is_file() else USER_STYLES / f"{name}.yaml"
+
+
+def style_names() -> list[str]:
+    """Les chartes : `defaut`, celles du programme, puis celles de l'utilisateur (un nom du programme l'emporte)."""
+    names = sorted((p.stem for p in (ROOT / "styles").glob("*.yaml")), key=lambda n: (n != "defaut", n))
+    mine = sorted(p.stem for p in USER_STYLES.glob("*.yaml")) if USER_STYLES.is_dir() else []
+    return names + [n for n in mine if n not in names]
 
 
 def _merge(base: dict, over: dict) -> dict:
@@ -46,10 +61,9 @@ def load_config(pub: Path, style: str | None = None, profile: str | None = None)
     cfg = _yaml(ROOT / "styles" / "defaut.yaml")
     reference = _yaml(ROOT / "styles" / "defaut.yaml") | {"printing": _yaml(ROOT / "profiles" / "defaut.yaml")["printing"]}
     if style != "defaut":
-        path = ROOT / "styles" / f"{style}.yaml"
+        path = style_file(style)
         if not path.is_file():
-            known = sorted(p.stem for p in (ROOT / "styles").glob("*.yaml"))
-            raise SystemExit(f"Style inconnu : {style!r}. Styles disponibles : {', '.join(known)}")
+            raise SystemExit(f"Style inconnu : {style!r}. Styles disponibles : {', '.join(style_names())}")
         cfg = _merge(cfg, _yaml(path))
     profile = profile or own.get("profile", "defaut")
     cfg["printing"] = _load_printing(profile)
@@ -169,6 +183,8 @@ def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
             "LIST_ITEMSEP": cfg["lists"]["item_gap_pt"], "LIST_SPACE": cfg["lists"]["space_pt"],
             "LIST_BULLET": escape(cfg["lists"]["bullet"]),
             "TABSIZE": round(s * cfg["tables"]["size_scale"], 2), "TABLEAD": round(s * cfg["tables"]["size_scale"] * 1.2, 2),
+            "TABHEADSIZE": round(s * cfg["tables"]["size_scale"] * cfg["tables"]["head_scale"], 2),
+            "TABHEADLEAD": round(s * cfg["tables"]["size_scale"] * cfg["tables"]["head_scale"] * 1.2, 2),
             "FOOTSIZE": round(s * cfg["footnotes"]["size_scale"], 2),
             "FOOTLEAD": round(s * cfg["footnotes"]["size_scale"] * f["leading"], 3), "LEADING": round(f["size_pt"] * f["leading"], 3),
             "JUSTIFY": "" if cfg["justify"] else "\\raggedright",
@@ -244,10 +260,19 @@ def _compile_book(out: Path, tex: Path, cfg: dict, bar: _Bar | None = None) -> N
             bar.end_pass(_pdf_pages(out / "interieur.pdf"))
 
 
+def table_line(cfg: dict) -> float:
+    """Signes d'une ligne de tableau : 75 pour la charte par défaut au corps 0,85 (120 mm de texte, 11 pt), proportionnel à la largeur du
+    texte et inverse du corps des tableaux. Marge intérieure `auto` comptée à son plancher (15 mm) : la tranche n'est pas encore connue."""
+    m = cfg["margins_mm"]
+    width = cfg["page"]["width_mm"] - m["outer"] - (m["inner"] if isinstance(m["inner"], (int, float)) else 15)
+    return 75 * width / 120 * (11 * 0.85) / (cfg["font"]["size_pt"] * cfg["tables"]["size_scale"])
+
+
 def _body(cfg: dict, texts: list[str]) -> str:
     q = cfg["quotes"]
+    tables = {**cfg["tables"], "line": table_line(cfg)}
     return "\n".join(md_to_tex(citations(t, q["block_lines"] * LINE_CHARS, q["inline_italic"]), cfg["top_level"],
-                               q["guillemets"] == "auto", answers(cfg["rubrics"]), cfg["tables"]) for t in texts)
+                               q["guillemets"] == "auto", answers(cfg["rubrics"]), tables) for t in texts)
 
 
 def preview(pub, md: str, progress=None) -> tuple[Path, int]:

@@ -59,6 +59,10 @@ et il est centré ; `full` : toujours toute la largeur), `numbers_right: true` (
 `header: harmonized` (en-tête en gras droit, majuscule initiale ; `original` : tel que dans le fichier ; pour un seul tableau :
 `<!-- tableau: en-tête d'origine -->` avant lui). Un paragraphe précédé de `<!-- titre du tableau -->` est le titre du tableau qui
 suit : première ligne du tableau, centrée, en gras, répétée en haut de chaque page du tableau.
+Corps des tableaux : `size_scale: 0.8` (× corps du texte). Tableau trop large pour la page (ses mots les plus longs ne tiennent pas
+côte à côte, ex. 9 colonnes en A5) : son en-tête seul passe à `head_scale: 0.75` (× corps du tableau), pour éviter les mots coupés ;
+`1` : jamais réduit. Un retour à la ligne dans une case (`<br>`) devient une espace quand la phrase
+continue (suite en minuscule ou entre parenthèses, après une virgule) ; il est gardé entre deux noms, deux chiffres ou devant un nombre.
 **Bas de page** : une page raccourcie pour ne pas laisser une ligne isolée (veuve ou orpheline) garde le blanc en bas
 (`ragged_bottom: true`) ; `false` : l'espace est réparti entre les paragraphes de la page.
 
@@ -147,6 +151,11 @@ Une clé inconnue ou une valeur invalide arrête le build avec un message clair.
 **Charte par défaut** (`styles/defaut.yaml`) : A5, corps 11 pt, interligne 1,45, alinéa 5 mm, justifié, marges 13 mm extérieure / 18 haut / 20 bas /
 intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes fournies (toutes justifiées) : `compact` (1,2 ; 4 mm), `compromis` (1,35 ; 6 mm), `aeree` (1,55 ; 5 mm) ; elles ne surchargent que ce qui change.
 **Chartes** : copier `styles/compact.yaml` en `styles/macharte.yaml`, ne garder que ce qui change, puis `style: macharte`.
+**Vos chartes** (interface : « ⚙ Réglages » > « Ajuster la charte pour ce livre » > « Enregistrer comme charte ») : la charte du livre et ses
+ajustements (sauf les pages de début, propres au livre) sont enregistrés sous un nom dans `Documents/Editorium/Chartes/<nom>.yaml`, hors du
+programme (gardés d'une version à l'autre), et proposés pour tous les livres, en ligne de commande aussi (`--style <nom>`). Le livre passe sur
+cette charte. Le même nom met à jour la charte (après confirmation). Pour en supprimer une : effacer son fichier (aucun livre ne doit
+plus l'utiliser).
 **Profils d'impression** : même principe dans `profiles/` (`page_multiple`, fonds perdus, marge de sécurité, papier).
 
 ## Impression et couverture

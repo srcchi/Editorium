@@ -59,10 +59,10 @@ def test_footnote_in_a_title_stays_out_of_the_table_of_contents():
 
 
 def test_table():
-    t = md_to_tex("| Un | Deux[^1] |\n| --- | --- |\n| a<br>b | 5 % |\n\n[^1]: N.\n")
+    t = md_to_tex("| Un | Deux[^1] |\n| --- | --- |\n| a<br>B | 5 % |\n\n[^1]: N.\n")
     assert t.count("}p{\\dimexpr") == 4 and "{\\textbf{Un}} & \\multicolumn{1}{>{\\centering" in t   # en-tête centré
     assert "{\\textbf{Deux\\footnote{N.}}}\\tabularnewline" in t
-    assert "a\\newline b & 5 \\%\\tabularnewline" in t and "\\endhead" not in t  # en-tête avec note : pas répété à chaque page
+    assert "a\\newline B & 5 \\%\\tabularnewline" in t and "\\endhead" not in t  # en-tête avec note : pas répété à chaque page
     assert "\\endhead" in md_to_tex("| Un | Deux |\n| --- | --- |\n| a | b |\n")
 
 
@@ -137,3 +137,35 @@ def test_number_column_with_dashes_and_question_marks_is_right_aligned():
     t = md_to_tex("| Pays | 1876 |\n| --- | --- |\n| Russie | \\- |\n| Japon | ? |\n| France | \\- |\n| Total | 12,5 |\n")
     spec = re.search(r"longtable\}\{(.*)", t).group(1)
     assert spec.count("raggedleft") == 1 and spec.index("raggedright") < spec.index("raggedleft")
+
+
+def test_breaks_in_table_cells_joined_when_the_sentence_goes_on():
+    """`<br>` d'une case : une espace si la suite commence par une minuscule, une parenthèse, ou après une virgule ; gardé sinon."""
+    from editorium.mdtex import join_breaks
+    assert join_breaks("| *Régions* <br> *du* <br>*monde* |") == "| *Régions* *du* *monde* |"
+    assert join_breaks("| *Saint-Pétersbourg*, <br> *Azov-Don* |") == "| *Saint-Pétersbourg*, *Azov-Don* |"
+    assert join_breaks("| puissances<br>(*en millions*) |") == "| puissances (*en millions*) |"
+    for kept in ("| Siemens & Halske<br>Schuckert |", "| 1870<br>1890 |", "| participent à<br>34 autres |"):
+        assert join_breaks(kept) == kept
+    tex = md_to_tex("| A | B |\n| --- | --- |\n| Régions<br>du monde | Halske<br>Schuckert |\n")
+    assert "Régions du monde" in tex and "Halske\\newline Schuckert" in tex
+
+
+def test_table_line_follows_the_text_width_and_the_table_size():
+    """Signes d'une ligne de tableau : 75 au corps 0,85 de la charte par défaut, plus quand le corps des tableaux diminue."""
+    from editorium.build import table_line
+    cfg = {"page": {"width_mm": 148}, "margins_mm": {"outer": 13, "inner": "auto"}, "font": {"size_pt": 11}, "tables": {"size_scale": 0.85}}
+    assert table_line(cfg) == pytest.approx(75)
+    assert table_line({**cfg, "tables": {"size_scale": 0.8}}) == pytest.approx(75 * 0.85 / 0.8)
+    assert table_line({**cfg, "margins_mm": {"outer": 13, "inner": 27}}) == pytest.approx(75 * 108 / 120)
+
+
+def test_header_of_a_too_wide_table_is_smaller():
+    """En-tête réduit (`tables.head_scale`) seulement quand les mots les plus longs ne tiennent pas dans la ligne ; 1 : jamais."""
+    words = ["Superficie", "Population", "Importations", "Marchande", "Cotonnière", "Principales", "Exportations", "Production", "Superficies"]
+    wide = "| " + " | ".join(words) + " |\n|" + " --- |" * 9 + "\n|" + " 1 |" * 9 + "\n"
+    narrow = "| Année | Total |\n| --- | --- |\n| 1870 | 4 |\n"
+    reduced = md_to_tex(wide, tables={"head_scale": 0.75})
+    assert reduced.count("{\\tableheadstyle\\bfseries ") == 9 and "{\\tableheadstyle\\bfseries Superficie\\par}}" in reduced
+    assert "tableheadstyle" not in md_to_tex(narrow, tables={"head_scale": 0.75})
+    assert "tableheadstyle" not in md_to_tex(wide, tables={"head_scale": 1})

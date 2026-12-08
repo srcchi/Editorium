@@ -9,7 +9,7 @@ from pathlib import Path
 import pymupdf
 import yaml
 
-from .build import ROOT, build, load_config
+from .build import ROOT, build, load_config, style_names
 from .validator import _headings, _norm
 
 _NAMES = {"part": ("Partie", "Chapitre", "Section", "Sous-section"),
@@ -18,7 +18,7 @@ _CELL_W, _GAP, _HEAD = 260, 12, 34  # largeur d'une page miniature (pt), espace,
 
 
 def available_styles() -> list[str]:
-    return sorted(p.stem for p in (ROOT / "styles").glob("*.yaml"))
+    return style_names()
 
 
 def _has_heading(raw: str, title: str) -> bool:

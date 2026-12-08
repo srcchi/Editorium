@@ -354,6 +354,9 @@ async function reglages() { // charte, papier et couverture ; les travaux longs 
     <details class="carte" ${R.champs.some(g => g.champs.some(f => f.modifie)) ? 'open' : ''}><summary>Ajuster la charte pour ce livre</summary>
     <p class="detail">« rétablir » remet la valeur de la charte.</p>
     ${R.champs.map(g => `<h3 style="margin-top:14px">${ech(g.nom)}</h3><div class="reg">${g.champs.map(f => champ(f)).join('')}</div>`).join('')}
+    <h3 style="margin-top:14px">Votre charte</h3>
+    <p class="detail">Enregistrez la charte « ${ech((R.chartes[R.charte] || R.charte).split(' :')[0])} » avec les ajustements ci-dessus sous un nom : elle s’ajoute au tableau des chartes, pour tous vos livres (hors pages de début, propres à chaque livre).</p>
+    <div class="actions"><input id="r-nouvelle" class="champ" placeholder="Nom de la charte" value="${R.perso.includes(R.charte) ? ech((R.chartes[R.charte] || '').split(' :')[0]) : ''}"><button data-act="nouvelle-charte">Enregistrer comme charte</button></div>
     <div class="actions"><button data-act="pages" ${enCours ? 'disabled' : ''}>Compter les pages</button>${t.tache === 'pages' && t.etat === 'pret' ? `<span><b>${t.pages} pages</b>, ${t.problemes ? t.problemes + ' problème' + (t.problemes > 1 ? 's' : '') + ' de mise en page' : 'aucun problème de mise en page'}</span>` : ''}</div></details></section>
     <section class="carte"><h3>2. Papier et impression</h3><div class="reg">
     <label class="ligne2">Papier <select id="r-papier">${Object.entries(R.papiers).map(([k, p]) => `<option value="${ech(k)}" ${k === R.papier ? 'selected' : ''}>${ech(k)} (${p.grammage} g)</option>`).join('')}</select></label>
@@ -521,12 +524,19 @@ document.addEventListener('click', async e => {
   if (d.act === 'accueil') { await poster('/api/accueil', {}); edition = null; return rendre(); }
   if (d.act === 'aide') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Aide</h2>
     <ol><li><b>Relire</b> : répondez aux questions de chaque étape (onglets en haut), dans les bulles à droite du texte. Rien ne change sans votre réponse.</li>
-    <li><b>Corriger</b> : survolez un paragraphe pour le modifier, changer son style (texte, citation, titre, titre du tableau voisin), le joindre au suivant, le supprimer ou ajouter un titre avant lui. Cliquez un appel de note pour l'ouvrir. ↶ ↷ (Ctrl+Z, Ctrl+Y) annulent et rétablissent.</li>
+    <li><b>Corriger</b> : survolez un paragraphe pour le modifier, changer son style (texte, citation, titre, titre du tableau voisin ; un titre de tableau coupé en deux : « Titre du tableau » sur la ligne du dessus l'y ajoute), le joindre au suivant, le supprimer ou ajouter un titre avant lui. Cliquez un appel de note pour l'ouvrir. ↶ ↷ (Ctrl+Z, Ctrl+Y) annulent et rétablissent.</li>
     <li><b>Voir</b> : « Aperçu du chapitre » (rapide) ou « PDF du livre » (complet, même avant la fin de la relecture).</li>
     <li><b>Régler</b> : charte, papier, couverture et changement de texte dans ⚙ Réglages.</li></ol>
     <p class="detail">Tout reste sur votre ordinateur : le texte est le fichier source/*.md du livre.</p><div class="actions"><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
   if (d.act === 'reglages') return reglages();
   if (d.rev) { if (await poster('/api/charte', { chemin: d.rev, valeur: '' })) dire('Valeur de la charte rétablie.'); return reglages(); }
+  if (d.act === 'nouvelle-charte') { // une charte de l'utilisateur du même nom : remplacée seulement après confirmation
+    const nom = $('#r-nouvelle').value.trim(), envoi = remplacer => fetch('/api/nouvelle-charte', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ nom, remplacer }) });
+    let r = await envoi(false), err = r.ok ? '' : (await r.json().catch(() => ({}))).erreur || 'Action refusée.';
+    if (err.startsWith('Vous avez déjà') && confirm(err + ' La remplacer par ces réglages ?')) { r = await envoi(true); err = r.ok ? '' : (await r.json().catch(() => ({}))).erreur || 'Action refusée.'; }
+    else if (err.startsWith('Vous avez déjà')) return;
+    dire(err || `Charte « ${nom} » enregistrée ; ce livre l’utilise.`); await charger(); return reglages();
+  }
   if (d.act === 'comparer-chartes' || d.act === 'couverture' || d.act === 'pages') { if (await poster({ couverture: '/api/couverture', pages: '/api/pages' }[d.act] || '/api/comparer-chartes', {})) return reglages(); return; }
   if (d.act === 'comparer') return comparer();
   if (d.act === 'valider') { await poster('/api/titres', {}); $('#dlg').close(); dire('Titres validés.', LOT); return suivant(); }

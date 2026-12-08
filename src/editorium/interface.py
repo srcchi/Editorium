@@ -195,9 +195,13 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                      {"cle": "entete-origine", "libelle": "En-tête tel que dans le fichier"}] if harmonized else [])
                  + [{"cle": "pas-tableau", "libelle": "Ce n'est pas un tableau : en faire du texte"}])
     elif c == "titre_tableau":
+        above = _caption_above(read(path).split("\n"), ln) if path and path.is_file() and ln else ""
         d.update(question="Titre du tableau ?", detail="Cette ligne, juste au-dessus du tableau, en est-elle le titre ? "
-                 "Un titre de tableau est centré, en gras, et ne se sépare jamais de son tableau.",
-                 choix=[{"cle": "titre-tableau", "libelle": "Oui, c'est son titre"}, {"cle": "accepter", "libelle": "Non, c'est du texte"}])
+                 "Un titre de tableau est centré, en gras, et ne se sépare jamais de son tableau."
+                 + (f" Si le titre commence à la ligne du dessus (« {_short(above)} »), choisissez « Oui, avec la ligne du dessus »." if above else ""),
+                 choix=[{"cle": "titre-tableau", "libelle": "Oui, c'est son titre"}]
+                 + ([{"cle": "titre-tableau-2", "libelle": "Oui, avec la ligne du dessus"}] if above else [])
+                 + [{"cle": "accepter", "libelle": "Non, c'est du texte"}])
     elif c == "image_absente":
         near = re.search(r"après « …(.*) » :", item.message)
         image = item.data.get("image")
@@ -226,6 +230,22 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
 def _escape_text(text: str) -> str:
     """Un ancien titre devenu paragraphe ne doit pas devenir une liste (« 1. Titre ») ni une puce."""
     return re.sub(r"^(\d+)([.)] )", r"\1\\\2", re.sub(r"^([-*+] )", r"\\\1", text))
+
+
+def _short(text: str, n: int = 60) -> str:
+    """Un passage cité dans une bulle : sans marques Markdown (*, _, \\), coupé à un mot, « … » s'il est coupé."""
+    plain = " ".join(re.sub(r"[*_\\]", "", text).split())
+    return plain if len(plain) <= n else plain[:n].rsplit(" ", 1)[0] + "…"
+
+
+def _caption_above(lines: list, ln: int) -> str:
+    """Le paragraphe d'une ligne, court, de texte, juste au-dessus de la ligne `ln` (1re ligne = 1) : début possible d'un titre de tableau
+    coupé en deux à l'import ; "" sinon."""
+    if ln < 3 or lines[ln - 2].strip() or (ln > 3 and lines[ln - 4].strip()):
+        return ""
+    above = lines[ln - 3].strip()
+    ok = above and len(above) <= 120 and not _PLAIN.match(above) and above[-1] not in ".:;,!?…"  # une phrase n'est pas un début de titre
+    return above if ok else ""
 
 
 def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
@@ -284,6 +304,11 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
             lines[start:ln - 1] = table_directive(head, choice == "entete-origine")
     elif choice == "titre-tableau":
         lines[ln - 1:ln] = [TABLE_TITLE, line]
+    elif choice == "titre-tableau-2":
+        above = _caption_above(lines, ln)
+        if not above:
+            raise ValueError("La ligne du dessus a changé : rechargez la page.")
+        lines[ln - 3:ln] = [TABLE_TITLE, above + " " + line.strip()]
     else:
         raise ValueError(f"Choix inconnu : {choice}")
     return path, "\n".join(lines)
@@ -467,6 +492,11 @@ def merge_block(pub, bloc: str, ancien: str) -> None:
     f, md, start = _locate(pub, bloc, ancien)
     end = start + len(ancien)
     nxt = next((t for l, t in _blocks(md) if l == md.count("\n", 0, end + 2) + 1), None) if md[end:end + 2] == "\n\n" else None
+    tag = TABLE_TITLE + "\n"
+    if nxt and nxt.startswith(tag) and not _PLAIN.match(ancien) and md[max(0, start - len(tag)):start] != tag:
+        # le suivant est le titre d'un tableau : ce paragraphe en devient le début (titre sur 2 lignes)
+        return _commit(Path(pub), f, md, md[:start] + tag + " ".join(ancien.split()) + " " + md[end + 2 + len(tag):],
+                       quoi="Ajouté au titre du tableau")
     if nxt is None or _PLAIN.match(ancien) or _PLAIN.match(nxt):
         raise ValueError("Ce paragraphe ne peut être joint qu'à un paragraphe de texte qui le suit directement.")
     _commit(Path(pub), f, md, md[:end] + " " + md[end + 2:], quoi="Paragraphe joint au suivant")
@@ -518,9 +548,13 @@ def set_style(pub, bloc: str, ancien: str, style: str) -> None:
         new = md[:start] + restyle(ancien, style) + md[start + len(ancien):]
         return _commit(Path(pub), f, f.read_text(encoding="utf-8"), new,
                        quoi={"texte": "Mis en texte courant", "citation": "Mis en citation"}.get(style, "Changé en titre"))
-    if "\n" in ancien or _PLAIN.match(ancien):
-        raise ValueError("Seul un paragraphe de texte d'une ligne peut devenir le titre d'un tableau.")
-    title, end = re.sub(r"\s*:\s*$", "", ancien.strip()), start + len(ancien)  # « Groupements dans l'industrie : » -> sans deux-points
+    if _PLAIN.match(ancien):
+        raise ValueError("Seul un paragraphe de texte peut devenir le titre d'un tableau.")
+    # sur plusieurs lignes : réunies en une ; « Groupements dans l'industrie : » -> sans deux-points
+    title, end = re.sub(r"\s*:\s*$", "", " ".join(ancien.split())), start + len(ancien)
+    if md[end:].startswith("\n\n" + tag):  # le tableau a déjà un titre juste en dessous : ce paragraphe en devient le début (titre sur 2 lignes)
+        new = md[:start] + tag + title + " " + md[end + 2 + len(tag):]
+        return _commit(Path(pub), f, md, new, quoi="Ajouté au titre du tableau")
     if _is_table(md[end:].lstrip("\n")):  # le tableau suit
         new = md[:start] + tag + title + md[end:]
     else:  # le tableau précède : le titre passe au-dessus de lui
@@ -722,8 +756,8 @@ def book(pub) -> dict:
                                           "texte": _NOTE_REF.sub("", text[h.end():]).replace("\\", "").strip() if h else "", "html": html,
                                           "titre_tableau": caption})
     flat = [b for s in sections for b in s["blocs"]]
-    for a, b in zip(flat, flat[1:]):  # paragraphe juste avant ou après un tableau : peut devenir son titre (menu de style)
-        a["tableau_voisin"] = a.get("tableau_voisin") or b["md"].startswith("|")
+    for a, b in zip(flat, flat[1:]):  # paragraphe juste avant ou après un tableau (ou juste avant son titre) : peut devenir son titre
+        a["tableau_voisin"] = a.get("tableau_voisin") or b["md"].startswith("|") or b["titre_tableau"]
         b["tableau_voisin"] = a["md"].startswith("|")
     starts = {}
     for s in sections:
@@ -766,9 +800,16 @@ def book(pub) -> dict:
 
 
 def section_md(pub, index: int) -> str:
-    """Le texte (Markdown) d'une section affichée, avec les définitions des notes qu'elle appelle."""
-    b = book(pub)
-    md = "\n\n".join(x["md"] for x in b["sections"][index]["blocs"])
+    """Le texte (Markdown) d'une section affichée, avec les définitions des notes qu'elle appelle. Les blocs sont repris du fichier, avec
+    leurs indications (`<!-- tableau: 2 lignes d'en-tête -->`, titre du tableau, type de liste), que le bloc affiché n'a plus :
+    sans elles, l'aperçu composait autrement que le livre (en-têtes fusionnés pris pour des lignes : tableau plus large que la page)."""
+    b, files = book(pub), {}
+    def source(bid):
+        name, ln = bid.rsplit(":", 1)
+        if name not in files:
+            files[name] = dict(_blocks((Path(pub) / "source" / name).read_text(encoding="utf-8")))
+        return files[name][int(ln)]
+    md = "\n\n".join(source(x["id"]) for x in b["sections"][index]["blocs"])
     return md + "\n\n" + "\n".join(f"[^{n}]: {t}" for n, t in b["notes"].items() if f"[^{n}]" in md) + "\n"
 
 
@@ -959,6 +1000,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                                               livre=bool(q.get("livre"))),
                "/api/reglage": lambda q: regle(lambda: reglages.set_setting(pub, str(q["cle"]), q["valeur"])),
                "/api/charte": lambda q: regle(lambda: reglages.set_champ(pub, str(q["chemin"]), q.get("valeur"))),
+               "/api/nouvelle-charte": lambda q: regle(lambda: reglages.save_style(pub, str(q.get("nom", "")), bool(q.get("remplacer")))),
                "/api/pages": lambda q: lance(calcul, _whole_book, tache="pages"),
                "/api/comparer-chartes": lambda q: lance(calcul, _compare_styles, tache="chartes"),
                "/api/couverture": lambda q: lance(calcul, _whole_book, tache="couverture"),

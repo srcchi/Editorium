@@ -92,3 +92,33 @@ def test_compare_table_reads_each_chart_over_a_fresh_default():
     t = compare_table()
     assert t["compact"]["Interligne"] == "1,2" and t["compact"]["Titres de chapitre"] == "à gauche, sans empattement"
     assert t["compromis"]["Titres de chapitre"] == "centrés, avec empattement"  # rien d'hérité de la charte lue avant
+
+
+def test_save_the_adjusted_style_under_a_name(tmp_path):
+    """« Enregistrer comme charte » : charte du livre + ajustements (hors pages de début) dans USER_STYLES, livre passé sur elle,
+    proposée aux autres livres ; nom d'une charte fournie refusé ; même nom remplacé seulement sur demande."""
+    from editorium import build
+    from editorium.reglages import save_style, styles
+    pub = tmp_path / "livre"
+    (pub / "config").mkdir(parents=True)
+    (pub / "config" / "publication.yaml").write_text("title: Impérialisme\nstyle: compact\ntables:\n  size_scale: 0.75\nfront:\n  isbn: \"123\"\n",
+                                                     encoding="utf-8")
+    assert save_style(pub, "  Ma charte  Lénine ") == "ma-charte-lenine"
+    f = build.USER_STYLES / "ma-charte-lenine.yaml"
+    assert f.read_text(encoding="utf-8").startswith("# Ma charte Lénine : charte personnelle, d'après « Compact », ajustée sur « Impérialisme ».")
+    assert (pub / "config" / "publication.yaml").read_text(encoding="utf-8") == "title: Impérialisme\nstyle: ma-charte-lenine\nfront:\n  isbn: \"123\"\n"
+    cfg = build.load_config(pub)
+    assert cfg["tables"]["size_scale"] == 0.75 and cfg["font"]["leading"] == 1.2 and "isbn" not in build._yaml(f).get("front", {})
+    assert list(styles())[-1] == "ma-charte-lenine" and styles()["ma-charte-lenine"].startswith("Ma charte Lénine :")
+    other = tmp_path / "autre"
+    (other / "config").mkdir(parents=True)
+    (other / "config" / "publication.yaml").write_text("style: ma-charte-lenine\n", encoding="utf-8")
+    assert build.load_config(other)["tables"]["size_scale"] == 0.75
+    with pytest.raises(ValueError, match="fournie avec Editorium"):
+        save_style(pub, "Compact")
+    with pytest.raises(ValueError, match="déjà une charte"):
+        save_style(pub, "Ma charte Lénine")
+    (pub / "config" / "publication.yaml").write_text("style: ma-charte-lenine\nfont:\n  size_pt: 10\n", encoding="utf-8")
+    save_style(pub, "Ma charte Lénine", remplacer=True)   # mise à jour de sa propre charte
+    assert build.load_config(other)["font"]["size_pt"] == 10 and build.load_config(other)["tables"]["size_scale"] == 0.75
+    assert f.read_text(encoding="utf-8").startswith("# Ma charte Lénine : charte personnelle, d'après « Compact »")   # origine gardée

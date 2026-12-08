@@ -8,18 +8,19 @@ from pathlib import Path
 
 import yaml
 
-from .build import ROOT, _merge, _yaml, load_config
+from . import build as _build
+from .build import ROOT, _merge, _yaml, load_config, style_file, style_names
 
 KEYS = {"style": ["style"], "papier": ["printing", "interior", "paper"], "epaisseur": ["printing", "interior", "caliper_mm"],
         "multiple": ["printing", "page_multiple"]}
 
 
 def styles() -> dict:
-    """{nom de charte : première ligne de commentaire de son fichier}."""
+    """{nom de charte : première ligne de commentaire de son fichier}, la charte par défaut d'abord, celles de l'utilisateur à la fin."""
     out = {}
-    for f in sorted((ROOT / "styles").glob("*.yaml"), key=lambda f: (f.stem != "defaut", f.stem)):  # la charte par défaut d'abord
-        first = f.read_text(encoding="utf-8").split("\n", 1)[0]
-        out[f.stem] = first.lstrip("# ").strip() if first.startswith("#") else ""
+    for name in style_names():
+        first = style_file(name).read_text(encoding="utf-8").split("\n", 1)[0]
+        out[name] = first.lstrip("# ").strip() if first.startswith("#") else ""
     return out
 
 
@@ -27,7 +28,7 @@ def compare_table() -> dict:
     """{charte : {ligne du tableau comparatif : valeur en clair}}, telle que fournie (sans les retouches du livre)."""
     out = {}
     for name in styles():  # _merge modifie sa base : défaut relu pour chaque charte
-        s = _merge(_yaml(ROOT / "styles" / "defaut.yaml"), {} if name == "defaut" else _yaml(ROOT / "styles" / f"{name}.yaml"))
+        s = _merge(_yaml(ROOT / "styles" / "defaut.yaml"), {} if name == "defaut" else _yaml(style_file(name)))
         h, m = s["headings"], s["margins_mm"]
         chap = h.get("levels", {}).get("chapter", {})
         num = lambda x: str(x).replace(".", ",")
@@ -142,7 +143,8 @@ CHAMPS = [
     ("Tableaux", [("tables.width", "Largeur des tableaux", "choix", ["natural", "full"]),
                   ("tables.numbers_right", "Chiffres alignés à droite", "bool", None),
                   ("tables.header", "En-tête des tableaux", "choix", ["harmonized", "original"]),
-                  ("tables.size_scale", "Taille du texte des tableaux (× texte)", "num", (0.6, 1.0))]),
+                  ("tables.size_scale", "Taille du texte des tableaux (× texte)", "num", (0.6, 1.0)),
+                  ("tables.head_scale", "En-tête d'un tableau trop large pour la page (× texte du tableau ; 1 = jamais réduit)", "num", (0.6, 1.0))]),
     ("Table des matières", [("toc.position", "Table des matières", "choix", ["none", "start", "end"]),
                             ("toc.depth", "Titres dans la table", "choix", ["chapter", "section", "subsection"])]),
     ("Pages de début", [("front.half_title", "Faux-titre (+ verso blanc)", "bool", None), ("front.title_page", "Page de titre (+ verso)", "bool", None),
@@ -166,7 +168,7 @@ def _base(pub) -> dict:
     own = _yaml(Path(pub) / "config" / "publication.yaml")
     style = own.get("style", "defaut")
     cfg = _yaml(ROOT / "styles" / "defaut.yaml")
-    return cfg if style == "defaut" else _merge(cfg, _yaml(ROOT / "styles" / f"{style}.yaml"))
+    return cfg if style == "defaut" else _merge(cfg, _yaml(style_file(style)))
 
 
 def champs(pub) -> list:
@@ -251,6 +253,59 @@ def set_champ(pub, chemin: str, valeur) -> None:
         raise ValueError(str(e)) from None
 
 
+def _slug(nom: str) -> str:
+    """« Ma charte Lénine » -> « ma-charte-lenine » : nom du fichier de la charte."""
+    import unicodedata
+    plain = unicodedata.normalize("NFKD", nom).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")[:40]
+
+
+def save_style(pub, nom: str, remplacer: bool = False) -> str:
+    """« Enregistrer comme nouvelle charte » : la charte du livre ET ses réglages ajustés (panneau, hors pages de début, propres au livre)
+    deviennent une charte de l'utilisateur, dans USER_STYLES ; le livre passe sur elle et ses lignes ajustées sont retirées.
+    Refuse le nom d'une charte du programme ; une charte de l'utilisateur du même nom n'est remplacée qu'avec `remplacer` (ainsi, un livre
+    sur sa propre charte personnelle la met à jour). Renvoie son nom (celui du fichier)."""
+    pub, nom = Path(pub), " ".join(str(nom).split())
+    slug = _slug(nom)
+    if not slug:
+        raise ValueError("Donnez un nom à la charte (des lettres ou des chiffres).")
+    if (ROOT / "styles" / f"{slug}.yaml").is_file():
+        raise ValueError(f"« {nom} » est le nom d'une charte fournie avec Editorium : choisissez-en un autre.")
+    target = _build.USER_STYLES / f"{slug}.yaml"
+    if target.is_file() and not remplacer:
+        raise ValueError(f"Vous avez déjà une charte « {nom} ».")
+    f = pub / "config" / "publication.yaml"
+    old = f.read_text(encoding="utf-8") if f.is_file() else ""
+    own, style = _yaml(f) if f.is_file() else {}, load_config(pub)["style"]
+    data = {} if style == "defaut" else _yaml(style_file(style))
+    moved = [p for p in _SPEC if not p.startswith("front.") and _get(own, p) is not None]
+    for p in moved:
+        node = data
+        for k in p.split(".")[:-1]:
+            node = node.setdefault(k, {})
+        node[p.split(".")[-1]] = _get(own, p)
+    base = styles().get(style, style).split(" :")[0]
+    head = f"# {nom} : charte personnelle, d'après « {base} »" + (f", ajustée sur « {own['title']} »" if own.get("title") else "") + ".\n"
+    previous = target.read_text(encoding="utf-8") if target.is_file() else None
+    if previous is not None and style == slug and previous.startswith("# "):  # mise à jour de sa propre charte : son origine est gardée
+        head = previous.split("\n", 1)[0] + "\n"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(head + yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=10**6), encoding="utf-8", newline="\n")
+    new = old
+    for p in moved:
+        new = _remove_lines(new, p.split(".")) or _rewrite(new, p.split("."), remove=True)
+    new = set_yaml_value(new, ["style"], slug)
+    f.parent.mkdir(exist_ok=True)
+    f.write_text(new, encoding="utf-8", newline="\n")
+    try:
+        load_config(pub)
+    except SystemExit as e:  # refusé par le contrôle de la configuration : rien n'est gardé
+        f.write_text(old, encoding="utf-8", newline="\n")
+        target.write_text(previous, encoding="utf-8", newline="\n") if previous is not None else target.unlink()
+        raise ValueError(str(e)) from None
+    return slug
+
+
 def read(pub) -> dict:
     """Ce que la page affiche : charte, papier, épaisseur (déclarée ou estimée), couverture déjà calculée."""
     pub = Path(pub)
@@ -258,7 +313,8 @@ def read(pub) -> dict:
     papers = _yaml(ROOT / "profiles" / "papiers.yaml")
     inner = cfg["printing"]["interior"]
     cover = pub / "output" / "couverture.yaml"
-    return {"chartes": styles(), "tableau": compare_table(), "charte": cfg["style"],"papiers": papers, "papier": inner["paper"], "epaisseur": inner.get("caliper_mm"),
+    return {"chartes": styles(), "perso": [n for n in style_names() if not (ROOT / "styles" / f"{n}.yaml").is_file()],
+            "tableau": compare_table(), "charte": cfg["style"],"papiers": papers, "papier": inner["paper"], "epaisseur": inner.get("caliper_mm"),
             "multiple": cfg["printing"]["page_multiple"],
             "couverture": (yaml.safe_load(cover.read_text(encoding="utf-8")) or {}) if cover.is_file() else None,
             "couverture_perimee": cover.is_file() and (pub / "config" / "publication.yaml").is_file() and (pub / "config" / "publication.yaml").stat().st_mtime > cover.stat().st_mtime}
