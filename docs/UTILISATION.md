@@ -44,8 +44,9 @@ commence à 1 (ou a, A, I) et progresse sans saut ; « I. Kant » ou « 1914. La
 `output/<fichier>.propose.md` (suites converties en vraies listes, avec la directive `<!-- liste: a) -->` si besoin) sans toucher
 `source/` : relire la différence, puis remplacer le fichier. Les titres numérotés sont signalés, jamais convertis. Une suite
 qui saute ou répète un numéro n'est pas convertie ; le contrôle qualité la signale (`numerotation_incoherente`).
-**Table des matières** : `toc: {position: end, depth: chapter, title: Sommaire}` dans `publication.yaml` (défaut : aucune). Elle est
-générée par le moteur en fin d'ouvrage, sur une page de droite, avec points de conduite et numéros de page exacts (le livre est
+**Table des matières** : `toc: {position: start, depth: chapter, title: Sommaire}` dans `publication.yaml` (défaut : `start`, en début
+d'ouvrage après les pages de début ; `end` : en fin d'ouvrage ; `none` : aucune ; aussi dans l'interface, « Ajuster la charte >
+Table des matières »). Elle est générée par le moteur sur une page de droite, avec points de conduite et numéros de page exacts (le livre est
 compilé deux fois). `depth` : `chapter` (parties et chapitres), `section`, `subsection`. Les rubriques (« Lecture »…) n'y figurent pas.
 Elle ajoute quelques pages (le livre reste pair, la tranche et la marge intérieure en tiennent compte). Une « Table des matières »
 déjà écrite dans le texte est signalée par la relecture (`table_presente`) : la retirer pour éviter un doublon.
@@ -53,6 +54,13 @@ déjà écrite dans le texte est signalée par la relecture (`table_presente`) :
 être des nombres ou des mots ; la numérotation imprimée est automatique et recommence à chaque chapitre).
 Page de partie (`top_level: part`) : titre centré au milieu exact de la page de droite, sans folio, suivi d'une page blanche ; taille : `headings.part_scale`.
 Corps de la note réglable (`footnotes.size_scale`). Limite : pas de note dans un titre.
+**Tableaux** (`tables:` de la charte, aussi dans « Ajuster la charte > Tableaux ») : `width: natural` (un petit tableau garde sa largeur
+et il est centré ; `full` : toujours toute la largeur), `numbers_right: true` (colonnes de chiffres à droite, en-têtes centrés),
+`header: harmonized` (en-tête en gras droit, majuscule initiale ; `original` : tel que dans le fichier ; pour un seul tableau :
+`<!-- tableau: en-tête d'origine -->` avant lui). Un paragraphe précédé de `<!-- titre du tableau -->` est le titre du tableau qui
+suit : première ligne du tableau, centrée, en gras, répétée en haut de chaque page du tableau.
+**Bas de page** : une page raccourcie pour ne pas laisser une ligne isolée (veuve ou orpheline) garde le blanc en bas
+(`ragged_bottom: true`) ; `false` : l'espace est réparti entre les paragraphes de la page.
 
 ## Compiler
 ```
@@ -67,11 +75,13 @@ explicitement : `python main.py revision <dossier> --accepter ID [ID…] --motif
 (écrit `config/revision.yaml`, à versionner avec le livre). Rien n'est jamais corrigé en silence.
 
 La même relecture s'ouvre dans le navigateur : `python main.py interface chemin/MaPublication` (serveur local, sans internet ;
-Ctrl+C pour l'arrêter). Plan du livre, texte section par section, points en bulles, en cinq étapes : Titres (dont la
-comparaison avec la table des matières), Phrases isolées, Listes, Tableaux et formules, Livre. Chaque réponse s'applique
+Ctrl+C pour l'arrêter). Plan du livre, texte section par section, points en bulles, en six étapes : Titres (dont la
+comparaison avec la table des matières), Titres oubliés, Listes, Tableaux et formules (dont « Titre du tableau ? »), Infos du livre,
+Pages courtes (après la génération du PDF du livre : pages qui finissent une ligne plus haut ; elles ne bloquent pas la
+génération). Chaque paragraphe se modifie (✎), change de style (texte, citation, titre, titre du tableau voisin), se joint au
+suivant, se supprime, ou reçoit un titre avant lui (« ＋ Titre avant »). Le plan change le niveau ou la casse de plusieurs titres. Chaque réponse s'applique
 au texte (`source/*.md`) ou à `config/publication.yaml` et reste annulable seule (« Annuler » après la décision, ou un
 autre choix dans la bulle) ; elle est gardée sous `decisions:` dans `config/revision.yaml`. « J'ai relu » marque une section.
-Modifier le texte librement se fait encore dans `source/*.md`.
 
 Résultats dans `output/` :
 
