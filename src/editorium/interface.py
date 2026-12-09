@@ -1077,9 +1077,9 @@ def import_upload(pub, nom: str, donnees: str, remplacer: bool = False) -> dict:
 
 
 def _compare_styles(pub, progress=None):
-    """Compose le livre avec chaque charte (planche) : nombre de pages et problèmes de chacune ; `output/planche/planche.pdf` les met côte à côte."""
+    """Compose le livre avec chaque charte (planche) : nombre de pages et problèmes de chacune ; `output/planche/planche.pdf` les met côte à côte, `epreuve.pdf` montre les mêmes pages en double page à taille réelle."""
     from .planche import planche
-    out, results = planche(pub, progress=progress)
+    out, results = planche(pub, with_epreuve=True, progress=progress)
     return out, {"resultats": [{"charte": x["style"], "ok": x["ok"], "pages": x["pages"], "problemes": x["issues"]} for x in results]}
 
 
@@ -1239,7 +1239,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(200, Path(apercu.result).read_bytes(), "application/pdf")
             if self.path == "/api/reglages":
                 return self._send(200, json.dumps({**reglages.read(pub), "champs": reglages.champs(pub), "travail": calcul.state}, ensure_ascii=False).encode("utf-8"))
-            files = {"/planche.pdf": ("planche/planche.pdf", "application/pdf"), "/couverture.pdf": ("couverture.pdf", "application/pdf"),
+            files = {"/planche.pdf": ("planche/planche.pdf", "application/pdf"), "/epreuve.pdf": ("planche/epreuve.pdf", "application/pdf"), "/couverture.pdf": ("couverture.pdf", "application/pdf"),
                      "/couverture.svg": ("couverture.svg", "image/svg+xml")}
             if self.path.split("?")[0] in files and (pub / "output" / files[self.path.split("?")[0]][0]).is_file():
                 name, kind = files[self.path.split("?")[0]]
