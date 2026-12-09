@@ -57,6 +57,31 @@ def test_odt_citation_style_becomes_blockquote(tmp_path):
     assert md == "# T\n\nTexte.\n\n> Une citation.\n\n> Autre.\n" and stats["citations"] == 2
 
 
+def test_odt_lists_and_indented_quotes_without_styles(tmp_path):
+    """Un .odt sans titres natifs ni style « Citation » : les listes gardent leurs numéros / puces, les paragraphes en retrait presque
+    tout en italique deviennent des citations, un titre numéroté par la liste du plan reste un titre."""
+    xml = ('<style:style style:name="Q" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-left="0.39in"/></style:style>'
+           '<style:style style:name="I" style:family="text"><style:text-properties fo:font-style="italic"/></style:style>'
+           '<style:style style:name="H" style:family="paragraph" style:parent-style-name="Heading_20_3" style:list-style-name="N"/>'
+           '<text:list-style style:name="N"><text:list-level-style-number text:level="1" style:num-suffix=")" style:num-format="1"/></text:list-style>'
+           '<text:list-style style:name="B"><text:list-level-style-bullet text:level="1"/>'
+           '<text:list-level-style-number text:level="2" style:num-suffix="." style:num-format="a"/></text:list-style>'
+           '<text:p text:style-name="Standard">Intro :</text:p>'
+           '<text:list text:style-name="N"><text:list-item><text:p text:style-name="Standard">Un</text:p></text:list-item>'
+           '<text:list-item><text:p text:style-name="Standard">Deux</text:p></text:list-item></text:list>'
+           '<text:list text:style-name="B"><text:list-item><text:p text:style-name="Standard">Puce</text:p>'
+           '<text:list><text:list-item><text:p text:style-name="Standard">Sous</text:p></text:list-item></text:list></text:list-item></text:list>'
+           '<text:list text:style-name="N"><text:list-item><text:p text:style-name="H">Titre du plan</text:p></text:list-item></text:list>'
+           '<text:p text:style-name="Q"><text:span text:style-name="I">Une citation.</text:span></text:p>'
+           '<text:p text:style-name="Q">Retrait mais pas italique.</text:p>')
+    path = tmp_path / "a.odt"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("content.xml", xml)
+    md, stats = odt2md.convert(list(odt2md.paragraphs(path, [])))
+    assert md == ("Intro :\n\n1) Un\n2) Deux\n\n- Puce\n    1. Sous\n\nTitre du plan\n\n> Une citation.\n\nRetrait mais pas italique.\n")
+    assert stats["citations"] == 1 and stats["listes"] == 2
+
+
 def test_odt_tables_and_missing_images(tmp_path):
     cell = lambda *ps: "<table:table-cell>" + "".join(f'<text:p text:style-name="a">{p}</text:p>' for p in ps) + "</table:table-cell>"
     row = lambda *cs: "<table:table-row>" + "".join(cs) + "</table:table-row>"

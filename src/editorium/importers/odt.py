@@ -25,10 +25,14 @@ def _clean(p):
     return re.sub(r"[ \t\n]+", " ", p).strip()  # garde l'espace insécable \xa0 (utile en français)
 
 
-def _mark_italics(xml, styles):
+def _italic_names(xml, styles):
+    return {"Emphasis"} | {m[1] for m in re.finditer(r'<style:style style:name="([^"]+)"[^>]*(?<!/)>(.*?)</style:style>', styles + xml, re.S)
+                           if 'fo:font-style="italic"' in m[2]}
+
+
+def _mark_italics(xml, styles, italic=None):
     """Passages en italique entourés de \\x02 … \\x03 (convertis en `*…*` par md_escape)."""
-    italic = {"Emphasis"} | {m[1] for m in re.finditer(r'<style:style style:name="([^"]+)"[^>]*(?<!/)>(.*?)</style:style>', styles + xml, re.S)
-                             if 'fo:font-style="italic"' in m[2]}
+    italic = italic or _italic_names(xml, styles)
     stack = []
 
     def tag(m):
@@ -74,6 +78,105 @@ def _number_headings(xml, styles):
         return m[0]
 
     return re.sub(r"<text:list-item\b[^>]*>\s*(<text:h\b[^>]*>)?|<text:list(?=[ >])[^>]*>|</text:list>", tag, xml)
+
+
+LIST_OPEN, LIST_SEP, LIST_NEW = "\x15", "\x16", "\x17"  # liste : « \x15 étiquette \x16 texte » ; \x17 en tête de l'étiquette = premier élément d'une liste
+QUOTE_MARGIN_CM = 0.88  # citation = paragraphe en retrait d'au moins 0,88 cm (500 twips : même seuil que l'import .docx), presque tout en italique
+
+
+def _paragraph_styles(xml, styles):
+    """{style de paragraphe: (parent, retrait gauche en cm, retrait de 1re ligne en cm)}, hors héritage."""
+    out = {}
+    for m in re.finditer(r'<style:style style:name="([^"]+)"[^>]*?style:family="paragraph"([^>]*?)(?:/>|>(.*?)</style:style>)', xml + styles, re.S):
+        parent = re.search(r'style:parent-style-name="([^"]*)"', m[2])
+        prop = lambda a: length_cm((re.search(rf'fo:{a}="([^"]*)"', m[3] or "") or [0, None])[1])
+        out[m[1]] = (parent[1] if parent else None, prop("margin-left"), prop("text-indent"))
+    return out
+
+
+def _list_labels(xml, styles):
+    """{style de liste: {niveau: (type d'étiquette, délimiteur)}} : type « - » (puce), « 1 », « a », « A », « i » ou « I »."""
+    out = {}
+    for m in re.finditer(r'<text:list-style style:name="([^"]+)"[^>]*>(.*?)</text:list-style>', xml + styles, re.S):
+        out[m[1]] = {}
+        for lv in re.finditer(r'<text:list-level-style-(bullet|number)\b([^>]*)>', m[2]):
+            level = re.search(r'text:level="(\d+)"', lv[2])
+            fmt = re.search(r'style:num-format="([^"]*)"', lv[2])
+            suffix = re.search(r'style:num-suffix="([^"]*)"', lv[2])
+            kind = "-" if lv[1] == "bullet" else fmt[1] if fmt and fmt[1] in ("1", "a", "A", "i", "I") else "1" if not fmt or not fmt[1] else "-"
+            if level:
+                out[m[1]][int(level[1])] = (kind, ")" if suffix and ")" in suffix[1] else ".")
+    return out
+
+
+def _mark_blocks(xml, styles):
+    """Marque dans le texte les éléments de liste (étiquette lue dans le style de liste du document : numéros, lettres, puces) et les
+    citations (paragraphe en retrait, presque tout en italique, hors liste et hors tableau). Texte nu : rien n'est deviné ailleurs."""
+    para, labels, italic = _paragraph_styles(xml, styles), _list_labels(xml, styles), _italic_names(xml, styles)
+
+    def left(name):
+        while name in para:
+            parent, margin, _ = para[name]
+            if margin is not None:
+                return margin
+            name = parent
+        return 0.0
+
+    def hanging(name):  # retrait négatif de 1re ligne (puces, numéros écrits à la main) : pas une citation
+        while name in para:
+            parent, _, first = para[name]
+            if first is not None:
+                return first < 0
+            name = parent
+        return False
+
+    def heading(name):
+        while name:
+            if name.startswith("Heading"):
+                return True
+            name = para.get(name, (None,))[0]
+        return False
+
+    stack, last, pending, skip = [], {}, [False], [0]  # listes ouvertes [style, nombre d'éléments] ; dernier compte par liste ; tableaux/table des matières ouverts
+
+    def tag(m):
+        s = m[0]
+        if s.startswith("<text:list-item"):
+            pending[0] = True
+            if stack:
+                stack[-1][1] += 1
+                last[(len(stack), stack[-1][0])] = stack[-1][1]
+        elif s == "</text:list>":
+            stack.pop()
+        elif s.startswith("<text:list"):
+            name = (re.search(r'text:style-name="([^"]+)"', s) or [0, stack[-1][0] if stack else ""])[1]  # une sous-liste sans style prend celui de sa liste
+            cont = 'continue-numbering="true"' in s or 'continue-list' in s
+            stack.append([name, last.get((len(stack) + 1, name), 0) if cont else 0])
+        elif s.startswith("<text:h"):
+            pending[0] = False
+        elif s.startswith("<table:table") or s.startswith("<text:table-of-content"):
+            skip[0] += 1
+        elif s.startswith("</table:table") or s.startswith("</text:table-of-content"):
+            skip[0] -= 1
+        else:
+            open_tag, body = m[1], m[2]
+            text = re.sub(r"<[^>]+>", "", body).strip()
+            first, pending[0] = pending[0], False
+            name = (re.search(r'text:style-name="([^"]+)"', open_tag) or [0, ""])[1]
+            if not text or skip[0]:
+                return s
+            if stack and first and not heading(name):  # premier paragraphe d'un élément de liste (un titre numéroté par la liste du plan n'en est pas un)
+                kind, delim = labels.get(stack[-1][0], {}).get(len(stack), ("-", "."))
+                new = LIST_NEW if stack[-1][1] == 1 and len(stack) == 1 else ""
+                return f"{open_tag}{new}{LIST_OPEN}{len(stack)};{kind};{delim};{stack[-1][1]}{LIST_SEP}{body}</text:p>"
+            if not stack and left(name) >= QUOTE_MARGIN_CM and not hanging(name) and not heading(name):
+                marked = re.sub(r"<[^>]+>", "", _mark_italics(body, styles, italic))
+                if marked.count("\x02") and sum(len(x) for x in re.findall("\x02(.*?)\x03", marked, re.S)) >= 0.7 * len(re.sub("[\x02\x03]", "", marked).strip()):
+                    return f"{open_tag}\x08{body}</text:p>"
+        return s
+
+    return re.sub(r"<text:list-item\b[^>]*>|</text:list>|<text:list(?=[ >])[^>]*>|<text:h\b[^>]*>|</?table:table(?=[ >])[^>]*>|"
+                  r"<text:table-of-content[ >][^>]*>|</text:table-of-content>|(<text:p\b[^>]*(?<!/)>)(.*?)</text:p>", tag, xml, flags=re.S)
 
 
 MISSING = "<!-- image ou équation absente -->"  # repère laissé dans le texte, signalé par la relecture, jamais imprimé
@@ -203,6 +306,7 @@ def paragraphs(path, notes=None, native=False, images=None):
         width = re.search(r'\bsvg:width="([^"]+)"', m[0][:m[0].index(">")])  # taille du cadre dans le document
         return html.escape(keep_image(images, href[1], z.read(href[1]), length_cm(width[1]) if width else None))
     xml = re.sub(r"<draw:frame\b(?:(?!<draw:text-box).)*?</draw:frame>", frame, xml, flags=re.S)  # avec ou sans titres natifs
+    xml = _mark_blocks(xml, styles)  # listes et citations en retrait
     if native:  # titres natifs : « \x01<niveau> » devant le texte ; table des matières intégrée ignorée
         xml = re.sub(r"<text:table-of-content .*?</text:table-of-content>", "", xml, flags=re.S)
         xml = _encode_tables(xml)
@@ -215,6 +319,9 @@ def paragraphs(path, notes=None, native=False, images=None):
             if level:
                 last = int(level.group(1))
             style = re.search(r'style-name="([^"]+)"', attrs)
+            if tag == "p" and p[:1] in (LIST_NEW, LIST_OPEN, "\x08"):  # liste ou citation en retrait, repérées par _mark_blocks
+                yield p
+                continue
             if tag == "p" and style and (style[1] in quote or _is_quote(style[1])):  # style « Citation » : paragraphe en citation (`>`)
                 yield "\x08" + p
                 continue
@@ -293,6 +400,23 @@ def _toc_level(toc):
     return level, deepest + 1
 
 
+def list_item(out, p, stats):
+    """Ajoute à `out` un élément de liste repéré par `_mark_blocks` : les éléments d'une même liste se suivent à la ligne (liste serrée)."""
+    new = p.startswith(LIST_NEW)
+    label, text = p.lstrip(LIST_NEW).lstrip(LIST_OPEN).split(LIST_SEP, 1)
+    depth, kind, delim, count = label.split(";")
+    marker = "- " if kind == "-" else f"{count}{delim if kind == '1' else '.'} "
+    item = "    " * (int(depth) - 1) + marker + md_escape(text)
+    if new and kind not in ("-", "1"):  # étiquette sans équivalent Markdown (a, A, i, I) : indiquée avant le premier élément
+        item = f"<!-- liste: {kind}{delim} -->\n" + item
+    if not new and out and out[-1][:1] == LIST_OPEN:
+        out[-1] += "\n" + item
+    else:
+        out.append(LIST_OPEN + item)
+        stats["listes"] = stats.get("listes", 0) + 1
+    return out
+
+
 def convert(paras, skip=0, toc=None):
     """Titres devinés. Avec `toc` (titres de la table des matières), ceux-ci sont retrouvés DANS L'ORDRE et font foi (motifs lexicaux
     désactivés : ils prendraient les mini-sommaires du corps) ; les autres titres devinés passent un niveau sous la structure."""
@@ -309,6 +433,9 @@ def convert(paras, skip=0, toc=None):
             continue
         if p.startswith("\x04"):  # tableau encodé par l'importeur
             out.append(table_para(p, stats))
+            continue
+        if p[:1] in (LIST_NEW, LIST_OPEN):
+            list_item(out, p, stats)
             continue
         prev = paras[i - 1] if i else "."
         nxt = paras[i + 1] if i + 1 < len(paras) else ""
@@ -352,7 +479,7 @@ def convert(paras, skip=0, toc=None):
             out.append(md_escape(p))
     if toc:
         stats["introuvables"] = [t for k, t in enumerate(toc) if k not in found]
-    return "\n\n".join(out) + "\n", stats
+    return "\n\n".join(out).replace(LIST_OPEN, "") + "\n", stats
 
 
 def convert_with_toc(paras, toc):
@@ -375,9 +502,11 @@ def convert_native(paras, skip=0):
             out.append("* * *")
         elif p.startswith("\x04"):
             out.append(table_para(p, stats))
+        elif p[:1] in (LIST_NEW, LIST_OPEN):
+            list_item(out, p, stats)
         else:
             out.append(md_escape(p))
-    return "\n\n".join(out) + "\n", stats
+    return "\n\n".join(out).replace(LIST_OPEN, "") + "\n", stats
 
 
 def _key(t):
