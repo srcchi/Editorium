@@ -52,6 +52,7 @@ def _entries(doc, start):
     return out
 
 
+@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
 def test_toc_at_the_end_with_exact_page_numbers(tmp_path):
     pub = _pub(tmp_path)
     doc = pymupdf.open(build(pub))
@@ -66,6 +67,7 @@ def test_toc_at_the_end_with_exact_page_numbers(tmp_path):
     assert not any("section" in t for t, _ in entries)
 
 
+@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
 def test_toc_depth_title_and_none(tmp_path):
     doc = pymupdf.open(build(_pub(tmp_path, "toc: {position: end, depth: section, title: Sommaire}\n")))
     assert any(p.get_text().strip().startswith("Sommaire") for p in doc)
@@ -75,6 +77,7 @@ def test_toc_depth_title_and_none(tmp_path):
     assert not any("Table des matières" in p.get_text() for p in doc2)
 
 
+@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
 def test_toc_adds_pages_and_book_stays_even(tmp_path):
     n_none = len(pymupdf.open(build(_pub(tmp_path / "a", "toc: {position: none}\n"))))
     n_end = len(pymupdf.open(build(_pub(tmp_path / "b"))))

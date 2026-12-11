@@ -25,6 +25,7 @@ def _long_publication(tmp_path):
     return pub
 
 
+@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
 def test_pick_pages_one_page_per_level(tmp_path):
     from editorium.build import build
     pub = _long_publication(tmp_path)
@@ -37,6 +38,7 @@ def test_pick_pages_one_page_per_level(tmp_path):
         assert "Sous-section" in doc[pages[2]].get_text()
 
 
+@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
 def test_planche_two_styles(tmp_path):
     pub = tmp_path / "p"
     shutil.copytree(DEMO, pub, ignore=shutil.ignore_patterns("output"))
@@ -55,6 +57,7 @@ def test_unknown_style_and_default_all_styles(tmp_path):
     assert {"defaut", "aeree", "compact"} <= set(available_styles())
 
 
+@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
 def test_failing_style_is_reported_and_the_others_continue(tmp_path, capsys):
     from editorium.build import ROOT
     bad = ROOT / "styles" / "zz_police_inexistante.yaml"
@@ -67,6 +70,7 @@ def test_failing_style_is_reported_and_the_others_continue(tmp_path, capsys):
     assert pdf.exists() and "[zz_police_inexistante] échec" in capsys.readouterr().out
 
 
+@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
 def test_pick_pages_ignores_the_table_of_contents(tmp_path):
     from editorium.build import build
     pub = _long_publication(tmp_path)
@@ -79,6 +83,7 @@ def test_pick_pages_ignores_the_table_of_contents(tmp_path):
     assert all(i < toc for _, i in picks)      # aucune page-type dans la table (elle contient pourtant « Chapitre 1 », « Section 1.1 »…)
 
 
+@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
 def test_epreuve_spreads_are_verso_recto_at_real_size(tmp_path):
     pub = _long_publication(tmp_path)
     out = tmp_path / "sortie"
@@ -95,6 +100,7 @@ def test_epreuve_spreads_are_verso_recto_at_real_size(tmp_path):
             assert right == left + 1 and left % 2 == 0                           # verso (pair) à gauche, recto (impair) à droite
 
 
+@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
 def test_epreuve_can_be_limited_to_some_page_types(tmp_path):
     pub = _long_publication(tmp_path)
     out = tmp_path / "sortie"

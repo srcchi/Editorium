@@ -72,6 +72,7 @@ def _pub(tmp_path, rubrics):
 
 
 @pytest.mark.skipif(not shutil.which("lualatex"), reason="lualatex absent")
+@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
 def test_page_mode_starts_a_new_page_and_report_counts_pages(tmp_path):
     pub = _pub(tmp_path, {"Lecture": "page"})
     with pymupdf.open(build(pub)) as doc:
