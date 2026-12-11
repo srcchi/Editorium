@@ -91,6 +91,11 @@ def test_table_layout_header_and_title():
     assert abs(sum(widths) - 1) < 0.01 and "\\raggedleft" not in full and "\\emph{année}" in full
 
 
+def test_bold_list_title_kept_with_its_text():
+    t = md_to_tex("1. **Titre.**\n\n   corps\n2. **Seul.**\n3. **A** et **B**\n\n   corps\n\n**Hors liste.**\n\ntexte\n")
+    assert t.count(r"\nopagebreak") == 1 and t.index(r"\nopagebreak") < t.index("corps")
+
+
 def test_lists_types_nesting_and_start():
     tex = md_to_tex("<!-- liste: a) -->\n3. Un\n4. Deux\n   - sous\n\n1) Num\n\n- puce\n")
     assert "\\begin{liste}{A}{2}{\\alph{listeA})}" in tex            # lettrée, commence à c

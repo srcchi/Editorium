@@ -96,6 +96,31 @@ def test_odt_tables_and_missing_images(tmp_path):
                   "Soit <!-- image ou équation absente --> ici.\n") and stats["tableaux"] == 1
 
 
+def test_odt_frames_captions_sheets_and_lists(tmp_path):
+    seq = lambda n: f'<text:sequence text:name="X">{n}</text:sequence>'
+    cell = lambda t: f"<table:table-cell><text:p>{t}</text:p></table:table-cell>"
+    table = lambda *rows, pad="": "<table:table>" + "".join("<table:table-row>" + "".join(map(cell, r)) + pad + "</table:table-row>" for r in rows) + "</table:table>"
+    calc = lambda *rows: table(*rows, pad='<table:table-cell table:number-columns-repeated="3"/>')  # feuille sans bornes
+    sheet = lambda name: f'<draw:frame draw:name="{name}"><draw:object xlink:href="./{name}"/><draw:image xlink:href="./ObjectReplacements/{name}"/></draw:frame>'
+    box = lambda inner: f'<draw:frame draw:name="c"><draw:text-box>{inner}</draw:text-box></draw:frame>'
+    xml = ('<text:list-style style:name="L1"><text:list-level-style-bullet text:level="1"/></text:list-style>'
+           '<text:h text:outline-level="1">T</text:h>'
+           '<text:h text:outline-level="2">' + box('<text:p><draw:frame svg:width="5cm"><draw:image xlink:href="Pictures/f.png"/></draw:frame>Figura ' + seq(1) + ': Carte</text:p>') + 'Section</text:h>'
+           '<text:list text:style-name="L1"><text:list-item><text:p>Un￹</text:p></text:list-item><text:list-item><text:p>Deux</text:p></text:list-item></text:list>'
+           + table(["A", "B"], ["1", "2"]) + '<text:p>Tablèu ' + seq(1) + ': Premier</text:p>'
+           '<text:p>' + box('<text:p>' + sheet("Object 1") + '</text:p><text:p>' + sheet("Object 2") + 'Tablèu ' + seq(2) + ': Second</text:p>') + 'Suite.</text:p>')
+    path = tmp_path / "a.odt"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("content.xml", xml)
+        z.writestr("Pictures/f.png", b"PNG")
+        z.writestr("Object 1/content.xml", calc(["", "V"], ["a", "1"]))
+        z.writestr("Object 2/content.xml", calc(["", "V"], ["b", "1"]))  # version corrigée, posée sur la première
+    md, stats = odt2md.convert_native(list(odt2md.paragraphs(path, [], native=True, images={})))
+    assert md == ('# T\n\n![Figura 1: Carte](originaux/f.png "5,0 cm")\n\n## Section\n\n- Un\n- Deux\n\n'
+                  "<!-- titre du tableau -->\nTablèu 1: Premier\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
+                  "<!-- titre du tableau -->\nTablèu 2: Second\n\n|  | V |\n| --- | --- |\n| b | 1 |\n\nSuite.\n")
+
+
 def test_odt_lost_image_keeps_its_original(tmp_path):
     from editorium.importers import import_source
     (tmp_path / "source").mkdir()

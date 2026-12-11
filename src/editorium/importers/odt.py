@@ -21,7 +21,7 @@ QUOTE = "«“\"—-"
 
 def _clean(p):
     p = re.sub(r"<text:s[^>]*/>", " ", p).replace("<text:tab/>", " ").replace("<text:line-break/>", " ")
-    p = html.unescape(re.sub(r"<[^>]+>", "", p)).replace("­", "")
+    p = re.sub("[­￹-￻]", "", html.unescape(re.sub(r"<[^>]+>", "", p)))  # césure invisible ; ancres d'annotation (restes d'index LibreOffice)
     return re.sub(r"[ \t\n]+", " ", p).strip()  # garde l'espace insécable \xa0 (utile en français)
 
 
@@ -53,6 +53,9 @@ def _quote_styles(xml):
              for m in re.finditer(r'<style:style style:name="([^"]+)"[^>]*>', xml)}
     is_q = lambda n: bool(re.match(r"(citation|quotations?)(_20_|$)", n, re.I))
     return {n for n, parent in names.items() if _is_quote(n) or _is_quote(parent)}
+
+
+CAPTION = "\x11"  # devant une légende LibreOffice (« Tablèu 4: … », champ de numérotation) hors d'un cadre
 
 
 def _number_headings(xml, styles):
@@ -94,6 +97,15 @@ def _paragraph_styles(xml, styles):
     return out
 
 
+def _is_heading(name, para):
+    """Style de paragraphe dérivé d'un style de titre (« Heading… », ex. « Annexe 2 » de parent « Heading »)."""
+    while name:
+        if name.startswith("Heading"):
+            return True
+        name = para.get(name, (None,))[0]
+    return False
+
+
 def _list_labels(xml, styles):
     """{style de liste: {niveau: (type d'étiquette, délimiteur)}} : type « - » (puce), « 1 », « a », « A », « i » ou « I »."""
     out = {}
@@ -130,12 +142,7 @@ def _mark_blocks(xml, styles):
             name = parent
         return False
 
-    def heading(name):
-        while name:
-            if name.startswith("Heading"):
-                return True
-            name = para.get(name, (None,))[0]
-        return False
+    heading = lambda name: _is_heading(name, para)
 
     stack, last, pending, skip = [], {}, [False], [0]  # listes ouvertes [style, nombre d'éléments] ; dernier compte par liste ; tableaux/table des matières ouverts
 
@@ -254,8 +261,9 @@ def table_para(p: str, stats: dict) -> str:
     return table_md([[MERGED if c == "\x0e" else "<br>".join(map(md_escape, c.split("\x07"))) for c in r.split("\x06")] for r in p[1:].split("\x05")])
 
 
-def _encode_tables(xml):
-    """Vrais tableaux -> un seul paragraphe « \\x04 » : lignes \\x05, cellules \\x06, alinéas \\x07.
+def _encode_tables(xml, sheet=False):
+    """Vrais tableaux -> un seul paragraphe « \\x04 » : lignes \\x05, cellules \\x06, alinéas \\x07. `sheet` : feuille Calc
+    (sans bornes : cases vides en fin de ligne et lignes vides retirées).
     shortcut: une cellule fusionnée en hauteur reste vide dessous (pas de \\multirow) ; à revoir si un livre l'exige."""
     def encode(m):
         rows = []
@@ -272,7 +280,10 @@ def _encode_tables(xml):
                     else:  # couverte : à gauche par une fusion en largeur, sinon par une fusion en hauteur (vide)
                         cells.append("\x0e" if left else "")
                         left = max(left - 1, 0)
-            rows.append(cells)
+            while sheet and cells and not _clean(cells[-1]):
+                cells.pop()
+            if cells or not sheet:
+                rows.append(cells)
         if not is_table(rows):
             return m[0]
         return "<text:p>\x04" + "\x05".join("\x06".join(r) for r in rows) + "</text:p>"
@@ -305,15 +316,51 @@ def paragraphs(path, notes=None, native=False, images=None):
             return html.escape(MISSING)
         width = re.search(r'\bsvg:width="([^"]+)"', m[0][:m[0].index(">")])  # taille du cadre dans le document
         return html.escape(keep_image(images, href[1], z.read(href[1]), length_cm(width[1]) if width else None))
+    boxes = []  # zones de texte (image et sa légende…) et feuilles Calc : rendues avant le paragraphe ou le titre qui les ancre
+
+    def sheet(m):  # feuille Calc incorporée : son contenu en tableau (son aperçu est au format interne de LibreOffice, illisible ici)
+        name = m[1] + "/content.xml"
+        tables = re.findall("<text:p>(\x04.*?)</text:p>", _encode_tables(z.read(name).decode("utf8"), sheet=True), re.S) if name in z.namelist() else []
+        if not tables:
+            return m[0]
+        boxes.append([_clean(t) for t in tables])
+        return f"\x10{len(boxes) - 1}\x10"
+    xml = re.sub(r'<draw:frame\b[^>]*>\s*<draw:object xlink:href="\./([^"]+)".*?</draw:frame>', sheet, xml, flags=re.S)
     xml = re.sub(r"<draw:frame\b(?:(?!<draw:text-box).)*?</draw:frame>", frame, xml, flags=re.S)  # avec ou sans titres natifs
-    xml = _mark_blocks(xml, styles)  # listes et citations en retrait
+
+    def box(m):  # « ![](image)Figura 3: … » -> image titrée ; autre légende (« Tablèu 35: … ») marquée CAPTION
+        paras = []
+        for q in re.findall(r"<text:[ph]\b[^>]*?(?<!/)>(.*?)</text:[ph]>", m[1], re.S):
+            p = re.sub(r"^!\[\]\(([^)]*)\)\s*([^\[\]\x10]+)$", r"![\2](\1)", _clean(q))
+            paras.append(CAPTION + p if "<text:sequence " in q and not p.startswith("!") else p)
+        boxes.append(paras)
+        return f"\x10{len(boxes) - 1}\x10"
+    xml = re.sub(r"<draw:frame\b[^>]*>\s*<draw:text-box\b[^>]*>(.*?)</draw:text-box>\s*</draw:frame>", box, xml, flags=re.S)
+
+    def unbox(p):  # (paragraphes des zones de texte de p, dépliées, p sans elles)
+        inner = []
+        for n in re.findall("\x10(\\d+)\x10", p):
+            for q in boxes[int(n)]:
+                sub, q = unbox(q)
+                for r in sub + ([q] if q.strip(CAPTION) else []):
+                    shape = lambda t: (t.split("\x05")[0], t.count("\x05")) if t.startswith("\x04") else None
+                    if inner and shape(r) and shape(inner[-1]) == shape(r):  # deux versions superposées d'un tableau : seule celle du dessus se voit
+                        inner[-1] = r
+                    else:
+                        inner.append(r)
+        return inner, re.sub("\x10\\d+\x10", "", p).strip()
+    xml = _mark_blocks(xml, styles)  # listes et citations en retrait (après les cadres : leurs paragraphes n'y sont plus imbriqués)
     if native:  # titres natifs : « \x01<niveau> » devant le texte ; table des matières intégrée ignorée
-        xml = re.sub(r"<text:table-of-content .*?</text:table-of-content>", "", xml, flags=re.S)
+        xml = re.sub(r"<text:(table-of-content|illustration-index|table-index|alphabetical-index|object-index|user-index) .*?</text:\1>", "", xml, flags=re.S)
         xml = _encode_tables(xml)
-        last = 0  # niveau du dernier vrai titre
-        for tag, attrs, p in re.findall(r"<text:(p|h)\b([^>]*?)(?<!/)>(.*?)</text:\1>", xml, re.S):
-            p = _clean(p)
+        last, para = 0, _paragraph_styles(xml, styles)  # niveau du dernier vrai titre ; styles de paragraphe
+        for tag, attrs, raw in re.findall(r"<text:(p|h)\b([^>]*?)(?<!/)>(.*?)</text:\1>", xml, re.S):
+            inner, p = unbox(_clean(raw))
+            yield from inner
             if not p.strip("\x02\x03 "):
+                continue
+            if tag == "p" and "<text:sequence " in raw and not p.startswith("\x04"):
+                yield CAPTION + p
                 continue
             level = re.search(r'outline-level="(\d+)"', attrs) if tag == "h" else None
             if level:
@@ -325,14 +372,15 @@ def paragraphs(path, notes=None, native=False, images=None):
             if tag == "p" and style and (style[1] in quote or _is_quote(style[1])):  # style « Citation » : paragraphe en citation (`>`)
                 yield "\x08" + p
                 continue
-            sub = last and tag == "p" and re.search(r'style-name="Heading_20_\d"', attrs)  # style de titre sans niveau : un cran dessous
+            sub = last and tag == "p" and style and _is_heading(style[1], para)  # style de titre sans niveau : un cran dessous
             if level or sub:
-                yield f"\x01{last if level else last + 1} " + re.sub("[\x02\x03]", "", p)
+                yield f"\x01{last if level else last + 1} " + re.sub("[\x02\x03]", "", p).strip()
             else:
                 yield p
         return
     for p in re.findall(r"<text:p [^>]*>(.*?)</text:p>", xml, re.S):
-        p = _clean(p)
+        inner, p = unbox(_clean(p))
+        yield from inner
         if p:
             yield p
 
@@ -490,11 +538,20 @@ def convert_native(paras, skip=0):
     paras = paras[skip:]
     first = next(i for i, p in enumerate(paras) if p.startswith("\x01"))
     out, stats = [], {}
-    for p in paras[first:]:
+    paras = paras[first:]
+    for i, p in enumerate(paras):
         if p.startswith("\x01"):
             level, text = p[1:].split(" ", 1)
             stats[f"h{level}"] = stats.get(f"h{level}", 0) + 1
             out.append("#" * int(level) + " " + md_escape(text))
+        elif p.startswith(CAPTION):  # légende collée à un tableau (dessous ou dessus) : son titre, au-dessus de lui
+            title = [TABLE_TITLE + "\n" + md_escape(p[1:])]  # collé, comme l'écrit l'interface (la relecture le reconnaît)
+            if out and paras[i - 1].startswith("\x04"):
+                out[-1:-1] = title
+            elif i + 1 < len(paras) and paras[i + 1].startswith("\x04"):
+                out += title
+            else:
+                out.append(md_escape(p[1:]))
         elif p.startswith("\x08"):
             stats["citations"] = stats.get("citations", 0) + 1
             out.append("> " + md_escape(p[1:]))

@@ -477,6 +477,11 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
             out.append("\\tabularnewline\n" + ("\\hline" + ("\\endhead" if repeat else "") + "\n" if row == head else ""))
         elif t.type == "table_close":
             out.append("\\hline\n\\end{longtable}}\n\n")
+        elif (t.type == "paragraph_close" and depth and body[idx + 1].type != "list_item_close"
+              and (kids := [k.type for k in body[idx - 1].children if k.type != "text" or k.content.strip()])
+              and kids[0] == "strong_open" and kids[-1] == "strong_close"
+              and kids.count("strong_open") == 1):
+            out.append("\n\n\\nopagebreak\n")  # titre en gras d'un élément de liste : jamais seul en bas de page
         elif t.type == "fence":
             out.append("\\begin{verbatim}\n" + t.content + "\\end{verbatim}\n\n")
         elif t.type in _SIMPLE:
