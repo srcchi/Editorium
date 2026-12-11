@@ -80,3 +80,13 @@ def test_bindings_without_spine_and_recto_only():
     assert saddle["spine_mm"] == 0 and saddle["cover_width_mm"] == 302 and any("agrafée" in w for w in saddle["warnings"])
     recto = cover_dimensions(30, 210, 297, {**p, "binding": "spiral", "recto_only": True}, PAPERS)
     assert (recto["sheets"], recto["thickness_mm"], recto["spine_mm"]) == (30, 3, 0) and any("spirale" in w for w in recto["warnings"])
+
+
+def test_binding_suggested_from_page_count():
+    from editorium.cover import suggest_binding
+    perfect, saddle = {"binding": "perfect", "min_pages": 40}, {"binding": "saddle", "max_pages": 64}
+    assert suggest_binding(24, perfect)[0] == "saddle" and suggest_binding(40, perfect) is None
+    assert suggest_binding(64, saddle) is None and suggest_binding(68, saddle)[0] == "perfect"
+    assert suggest_binding(24, {"binding": "spiral"}) is None  # spirale, sans reliure : choix délibéré, rien de conseillé
+    c = cover_dimensions(24, 148, 210, {**PRINTING, **perfect}, PAPERS)
+    assert c["suggestion"] == "saddle" and c["suggestion_reason"] in c["warnings"]

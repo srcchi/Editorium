@@ -32,6 +32,17 @@ def inner_margin_mm(pages: int, outer: float, printing: dict, papers: dict) -> f
     return round(max(outer + gutter_mm(pages, printing, papers), printing["gutter"]["min_inner_mm"]), 1)
 
 
+def suggest_binding(pages: int, printing: dict) -> tuple[str, str] | None:
+    """Reliure conseillée d'après le nombre de pages du PDF compilé : (reliure, raison), ou None si celle choisie convient.
+    Seuils : `printing.min_pages` / `max_pages` de la reliure choisie (profiles/defaut.yaml, `bindings`)."""
+    b, low, high = printing.get("binding", "perfect"), printing.get("min_pages"), printing.get("max_pages")
+    if b == "perfect" and low and pages < low:
+        return "saddle", f"{pages} pages : sous {low}, le dos d'un livre collé est trop mince pour bien tenir ; une brochure agrafée convient mieux."
+    if b == "saddle" and high and pages > high:
+        return "perfect", f"{pages} pages : au-delà de {high}, une brochure agrafée ferme mal ; un dos carré collé convient mieux."
+    return None
+
+
 def cover_dimensions(pages: int, trim_w: float, trim_h: float, printing: dict, papers: dict) -> dict:
     inner = printing["interior"]
     paper = papers.get(inner["paper"])
@@ -46,8 +57,9 @@ def cover_dimensions(pages: int, trim_w: float, trim_h: float, printing: dict, p
     if pages % 2 and not printing.get("recto_only"):
         warnings.append(f"Nombre de pages impair ({pages}) : une feuille est comptée en plus.")
     binding = printing.get("binding", "perfect")
-    if printing.get("max_pages") and pages > printing["max_pages"]:
-        warnings.append(f"{pages} pages : au-delà de {printing['max_pages']}, une brochure agrafée ferme mal (préférer un dos carré collé).")
+    suggestion = suggest_binding(pages, printing)
+    if suggestion:
+        warnings.append(suggestion[1])
     if binding == "spiral":
         warnings.append("Reliure à spirale : la 1re et la 4e de couverture s'impriment séparément (pas de dos).")
     elif binding == "none":
@@ -59,7 +71,8 @@ def cover_dimensions(pages: int, trim_w: float, trim_h: float, printing: dict, p
     spine = n * caliper if binding == "perfect" else 0  # agrafé, spirale, feuilles : pas de dos
     bleed = printing["bleed_mm"]
     return {
-        "pages": pages, "sheets": n, "binding": binding, "thickness_mm": round(n * caliper, 3),
+        "pages": pages, "sheets": n, "binding": binding, "suggestion": suggestion[0] if suggestion else None,
+        "suggestion_reason": suggestion[1] if suggestion else None, "thickness_mm": round(n * caliper, 3),
         "caliper_mm": caliper, "caliper_source": "declared" if declared else "estimated",
         "spine_mm": round(spine, 3),
         "cover_width_mm": round(2 * trim_w + spine + 2 * bleed, 3),

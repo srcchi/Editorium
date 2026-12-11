@@ -135,9 +135,10 @@ printing:
   interior: {paper: standard_90, caliper_mm: 0.105}
 ```
 **Reliures** : seul le dos carré collé a une tranche (couverture 1re + dos + 4e, marge intérieure `auto` selon l'épaisseur). Agrafé :
-pages par multiple de 4, avertissement au-delà de 64 pages, marge intérieure `auto` = extérieure + 2 mm (12 mm au moins). Spirale :
+pages par multiple de 4, marge intérieure `auto` = extérieure + 2 mm (12 mm au moins). Spirale :
 marge intérieure `auto` de 20 mm au moins, 1re et 4e de couverture séparées. Sans reliure : marge intérieure `auto` = extérieure, pas
 de couverture. Ces valeurs sont dans `profiles/defaut.yaml` (`printing.bindings`) ; les réglages `printing:` du livre passent après.
+**Conseil de reliure** : d'après le nombre de pages du PDF, un dos carré collé de moins de 40 pages fait proposer l'agrafé, un agrafé de plus de 64 pages le dos carré collé (avertissement de `build`, et bouton « Passer en … » dans Réglages > Impression et couverture). Seuils : `printing.bindings.perfect.min_pages`, `printing.bindings.saddle.max_pages`.
 **Typographie par niveau** (pour comparer des maquettes) : `headings.levels.<niveau>` avec `part`, `chapter`, `section`,
 `subsection`, `subsubsection` ; chacun accepte `family` (`serif`, `sans` ou le nom d'une police installée, ex.
 `"Libertinus Sans"`), `scale` (taille / corps), `align` (`left`, `center`, `right`, `justify`), `bold`, `italic`. Seuls les

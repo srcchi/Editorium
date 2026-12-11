@@ -112,8 +112,8 @@ def check_config(cfg: dict, reference: dict) -> None:
         pr = cfg["printing"]
         if pr["recto_only"] is True and pr["binding"] in ("perfect", "saddle"):
             errs.append("printing.recto_only : une reliure collée ou agrafée s'imprime recto verso (recto seul : binding spiral ou none)")
-        if pr["max_pages"] is not None and not (_number(pr["max_pages"]) and pr["max_pages"] > 0):
-            errs.append("printing.max_pages doit être un nombre > 0 ou null")
+        errs += [f"printing.{k} doit être un nombre > 0 ou null" for k in ("max_pages", "min_pages")
+                 if pr[k] is not None and not (_number(pr[k]) and pr[k] > 0)]
         if cfg["front"]["legal"] and not cfg["front"]["title_page"]:
             errs.append("front.legal : les mentions légales vont au verso de la page de titre (activer front.title_page)")
         errs += _levels(cfg["headings"].get("levels")) + _rubrics(cfg.get("rubrics"))

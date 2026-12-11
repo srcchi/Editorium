@@ -998,9 +998,11 @@ def _whole_book(pub, progress=None):
     from .build import build
     with _BUILD:
         pdf = build(pub, progress=progress)  # la vraie chaîne : marge intérieure calculée, pages blanches de l'imprimeur
-    ctl = Path(pub) / "output" / "controle.yaml"
+    ctl, cov = Path(pub) / "output" / "controle.yaml", Path(pub) / "output" / "couverture.yaml"
+    c = (yaml.safe_load(cov.read_text(encoding="utf-8")) or {}) if cov.is_file() else {}
     with pymupdf.open(pdf) as doc:
-        return pdf, {"pages": len(doc), "problemes": len(yaml.safe_load(ctl.read_text(encoding="utf-8")) or []) if ctl.is_file() else 0}
+        return pdf, {"pages": len(doc), "problemes": len(yaml.safe_load(ctl.read_text(encoding="utf-8")) or []) if ctl.is_file() else 0,
+                     "suggestion": c.get("suggestion"), "raison": c.get("suggestion_reason")}
 
 
 def _page_of(pdf, md: str):

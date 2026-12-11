@@ -3,9 +3,10 @@
 printing:
   binding: perfect          # perfect (dos carré collé) | saddle (agrafé, piqûre à cheval) | spiral (spirale, anneaux) | none (feuilles, impression maison)
   recto_only: false         # true : impression recto seul (spiral ou none) : une feuille par page, marges non inversées, pas de page blanche ajoutée
-  max_pages: null           # au-delà : avertissement (reliure agrafée : la brochure ne ferme plus bien)
+  max_pages: null           # au-delà : autre reliure conseillée (agrafée : la brochure ne ferme plus bien)
+  min_pages: null           # en deçà : autre reliure conseillée (dos carré collé : dos trop mince pour bien tenir)
   bindings:                 # ce que chaque reliure change au reste de `printing:` (les réglages `printing:` du livre passent après)
-    perfect: {}
+    perfect: {min_pages: 40}  # moins de 40 pages : brochure agrafée conseillée (dos de ~2 mm)
     saddle: {page_multiple: 4, max_pages: 64, gutter: {base_mm: 2, per_spine_mm: 0, min_inner_mm: 12}}  # pas de dos : marge intérieure fixe
     spiral: {gutter: {base_mm: 0, per_spine_mm: 0, min_inner_mm: 20}}   # perforations : marge intérieure d'au moins 20 mm
     none: {gutter: {base_mm: 0, per_spine_mm: 0, min_inner_mm: 0}}      # marge intérieure = extérieure

@@ -467,7 +467,8 @@ async function reglages() { // en onglets ; les travaux longs (comparaison, nomb
   const g = groupes.find(x => x.nom === groupeReg);
   const onglets = [['charte', 'Charte'], ['ajuster', 'Ajuster' + nb(groupes.reduce((n, x) => n + modif(x), 0))], ['debut', 'Pages de début' + nb(modif(debut))],
     ['impression', 'Impression et couverture'], ['texte', 'Texte du livre']];
-  const pages = `<div class="actions"><button data-act="pages" ${enCours ? 'disabled' : ''}>Compter les pages</button>${t.tache === 'pages' && t.etat === 'pret' ? `<span><b>${t.pages} pages</b>, ${t.problemes ? t.problemes + ' problème' + (t.problemes > 1 ? 's' : '') + ' de mise en page' : 'aucun problème de mise en page'}</span>` : ''}</div>`;
+  const conseil = (s, raison) => s && s !== R.reliure ? `<p class="detail">Conseil : ${ech(raison || '')} <button data-act="reliure-conseil" data-reliure="${ech(s)}">Passer en ${ech(((R.reliures.find(x => x[0] === s) || [, s])[1]).split(' (')[0].toLowerCase())}</button></p>` : ''; // reliure conseillée d'après les pages du PDF
+  const pages = `<div class="actions"><button data-act="pages" ${enCours ? 'disabled' : ''}>Compter les pages</button>${t.tache === 'pages' && t.etat === 'pret' ? `<span><b>${t.pages} pages</b>, ${t.problemes ? t.problemes + ' problème' + (t.problemes > 1 ? 's' : '') + ' de mise en page' : 'aucun problème de mise en page'}</span>` : ''}</div>${t.tache === 'pages' && t.etat === 'pret' ? conseil(t.suggestion, t.raison) : ''}`;
   const panneau = {
     charte: `<p class="detail">L’aspect du livre. La charte choisie est teintée ; « Ajuster » la modifie pour ce livre seulement.</p>${tableChartes(R, res)}
       <div class="actions"><button data-act="comparer-chartes" ${enCours ? 'disabled' : ''} title="Compose le livre avec chaque charte (plusieurs minutes)">Compter les pages de chaque charte</button>${t.resultats ? '<a href="/planche.pdf" target="_blank">Voir les chartes côte à côte (PDF)</a>' : ''}</div>`,
@@ -488,7 +489,7 @@ async function reglages() { // en onglets ; les travaux longs (comparaison, nomb
       <h3 style="margin-top:18px">Couverture</h3>
       ${R.couverture_perimee ? '<p class="detail">⚠ Réglages changés depuis le calcul : recalculez.</p>' : ''}
       ${c ? `<p>${c.pages} pages. ${c.spine_mm ? `Tranche : <b>${mm(c.spine_mm)} mm</b>` : `${c.sheets} feuilles, pas de dos`}. Couverture à plat : ${mm(c.cover_width_mm)} × ${mm(c.cover_height_mm)} mm (fonds perdus : ${c.bleed_mm} mm).</p>`
-        + (c.warnings || []).map(w => `<p class="detail">⚠ ${ech(w)}</p>`).join('') + '<p>Télécharger le gabarit : <a href="/couverture.svg" download="couverture.svg">SVG</a> · <a href="/couverture.pdf" download="couverture.pdf">PDF</a></p>'
+        + (c.warnings || []).filter(w => w !== c.suggestion_reason).map(w => `<p class="detail">⚠ ${ech(w)}</p>`).join('') + conseil(c.suggestion, c.suggestion_reason) + '<p>Télécharger le gabarit : <a href="/couverture.svg" download="couverture.svg">SVG</a> · <a href="/couverture.pdf" download="couverture.pdf">PDF</a></p>'
         : '<p class="detail">Pas encore calculée.</p>'}
       <div class="actions"><button data-act="couverture" ${enCours ? 'disabled' : ''} title="Compose le livre entier pour connaître l’épaisseur du dos">${c ? 'Recalculer' : 'Calculer'} la couverture</button></div>`,
     texte: `<p class="detail">Remplacer le texte par un autre fichier (l’ancien est conservé).</p><div class="reg"><input type="file" id="fichier" accept=".odt,.docx,.rtf,.txt,.epub,.pdf"></div>`,
@@ -711,6 +712,7 @@ document.addEventListener('click', async e => {
   if (d.ouvrir) { if (await poster('/api/ouvrir', { nom:d.ouvrir })) { etape = null; sec = 0; actif = null; rendre(); suivant(); } return; }
   if (d.act === 'nouveau') { if (await poster('/api/nouveau', { nom:$('#nouveau').value })) { etape = null; sec = 0; actif = null; rendre(); preparer(true); } return; }
   if (d.act === 'preparer') return preparer(false);
+  if (d.act === 'reliure-conseil') return regler('reliure', d.reliure);
   if (d.act === 'preparer-ok') { if (await poster('/api/preparer', { format:$('#p-format').value, reliure:$('#p-reliure').value, recto:$('#p-recto').checked,
       papier:$('#p-papier').value, charte:$('#p-charte').value })) { $('#dlg').close(); dire('Préparation enregistrée.'); rendre(); } return; }
   if (d.act === 'accueil') { await poster('/api/accueil', {}); edition = null; return rendre(); }

@@ -11,3 +11,6 @@ dev = ["pytest"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.pyright]  # Pylance : ignorer la version portable (dist/, ~7 000 fichiers) et les sorties des livres ; les deux derniers = défauts de Pylance
+exclude = ["dist", "**/output", "**/__pycache__", "**/.*"]
