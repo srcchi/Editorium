@@ -103,24 +103,31 @@ def test_odt_frames_captions_sheets_and_lists(tmp_path):
     cell = lambda t: f"<table:table-cell><text:p>{t}</text:p></table:table-cell>"
     table = lambda *rows, pad="": "<table:table>" + "".join("<table:table-row>" + "".join(map(cell, r)) + pad + "</table:table-row>" for r in rows) + "</table:table>"
     calc = lambda *rows: table(*rows, pad='<table:table-cell table:number-columns-repeated="3"/>')  # feuille sans bornes
-    sheet = lambda name: f'<draw:frame draw:name="{name}"><draw:object xlink:href="./{name}"/><draw:image xlink:href="./ObjectReplacements/{name}"/></draw:frame>'
+    sheet = lambda name, at="": f'<draw:frame draw:name="{name}" {at}><draw:object xlink:href="./{name}"/><draw:image xlink:href="./ObjectReplacements/{name}"/></draw:frame>'
     box = lambda inner: f'<draw:frame draw:name="c"><draw:text-box>{inner}</draw:text-box></draw:frame>'
     xml = ('<text:list-style style:name="L1"><text:list-level-style-bullet text:level="1"/></text:list-style>'
            '<text:h text:outline-level="1">T</text:h>'
            '<text:h text:outline-level="2">' + box('<text:p><draw:frame svg:width="5cm"><draw:image xlink:href="Pictures/f.png"/></draw:frame>Figura ' + seq(1) + ': Carte</text:p>') + 'Section</text:h>'
            '<text:list text:style-name="L1"><text:list-item><text:p>Un￹</text:p></text:list-item><text:list-item><text:p>Deux</text:p></text:list-item></text:list>'
            + table(["A", "B"], ["1", "2"]) + '<text:p>Tablèu ' + seq(1) + ': Premier</text:p>'
-           '<text:p>' + box('<text:p>' + sheet("Object 1") + '</text:p><text:p>' + sheet("Object 2") + 'Tablèu ' + seq(2) + ': Second</text:p>') + 'Suite.</text:p>')
+           '<text:p>' + box('<text:p>' + sheet("Object 1", 'svg:width="11.2cm"') + '</text:p><text:p>' + sheet("Object 2", 'svg:x="1.5cm" svg:width="8.9cm"')
+           + 'Tablèu ' + seq(2) + ': Second</text:p>') + 'Suite.</text:p>'  # comme le tableau 35 du mémoire : deux versions superposées
+           '<text:p>' + box('<text:p>' + sheet("Object 3", 'svg:width="5cm"') + sheet("Object 4", 'svg:x="6cm" svg:width="5cm"') + '</text:p>') + 'Fin.</text:p>')
     path = tmp_path / "a.odt"
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("content.xml", xml)
         z.writestr("Pictures/f.png", b"PNG")
         z.writestr("Object 1/content.xml", calc(["", "V"], ["a", "1"]))
         z.writestr("Object 2/content.xml", calc(["", "V"], ["b", "1"]))  # version corrigée, posée sur la première
-    md, stats = odt2md.convert_native(list(odt2md.paragraphs(path, [], native=True, images={})))
+        z.writestr("Object 3/content.xml", calc(["", "V"], ["h", "1"]))  # côte à côte, même forme : deux vrais tableaux
+        z.writestr("Object 4/content.xml", calc(["", "V"], ["f", "2"]))
+    hidden = []
+    md, stats = odt2md.convert_native(list(odt2md.paragraphs(path, [], native=True, images={}, hidden=hidden)))
+    assert len(hidden) == 1 and "\x06a\x06" not in hidden[0] and "a\x061" in hidden[0]
     assert md == ('# T\n\n![Figura 1: Carte](originaux/f.png "5,0 cm")\n\n## Section\n\n- Un\n- Deux\n\n'
                   "<!-- titre du tableau -->\nTablèu 1: Premier\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
-                  "<!-- titre du tableau -->\nTablèu 2: Second\n\n|  | V |\n| --- | --- |\n| b | 1 |\n\nSuite.\n")
+                  "<!-- titre du tableau -->\nTablèu 2: Second\n\n|  | V |\n| --- | --- |\n| b | 1 |\n\nSuite.\n\n"
+                  "|  | V |\n| --- | --- |\n| h | 1 |\n\n|  | V |\n| --- | --- |\n| f | 2 |\n\nFin.\n")
 
 
 def test_odt_lost_image_keeps_its_original(tmp_path):

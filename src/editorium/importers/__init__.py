@@ -34,14 +34,16 @@ def _from_paras(paras, path: Path):
 
 def _odt(path: Path, images=None):
     has_titles = bool(re.search(r"<text:h\b[^>]*outline-level", zipfile.ZipFile(path).read("content.xml").decode("utf8")))
-    notes, warn = [], []
+    notes, warn, hidden = [], [], []
     if has_titles:
-        paras = list(odt.paragraphs(path, notes, native=True, images=images))
+        paras = list(odt.paragraphs(path, notes, native=True, images=images, hidden=hidden))
         md, stats = odt.convert_native(paras)
         if lead := list(itertools.takewhile(lambda p: not p.startswith("\x01"), paras)):
             warn = [f"page de titre non importée ({len(lead)} lignes avant le premier titre) : " + " / ".join(p[:60] for p in lead[:8])]
     else:
-        md, stats, warn = _from_paras(list(odt.paragraphs(path, notes, images=images)), path)
+        md, stats, warn = _from_paras(list(odt.paragraphs(path, notes, images=images, hidden=hidden)), path)
+    warn += [f"tableau écarté : une autre version le recouvre dans le document (seule celle du dessus est gardée) : "
+             f"{t[1:].split(chr(5))[0].split(chr(24))[-1].replace(chr(6), ' | ')[:80]}" for t in hidden]
     if notes:
         md += "\n" + "\n".join(f"[^{i}]: {odt.md_escape(t)}" for i, t in enumerate(notes, 1)) + "\n"
         stats["notes"] = len(notes)

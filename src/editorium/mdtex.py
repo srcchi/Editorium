@@ -308,8 +308,10 @@ def _table_open(cells: list, head: int = 1, natural: bool = False, numbers_right
         room = max(line - sum(word), 0) / (sum(more) or 1)
         weights = [w + m * room for w, m in zip(word, more)]
         widths = [w / sum(weights) for w in weights]
-    if ratios and len(ratios) == n:  # choix de l'utilisateur : la répartition de l'original l'emporte sur celle du contenu,
-        total, floor = sum(widths), [w / line for w in word]  # sans descendre sous le mot le plus long d'une colonne
+    total, floor = sum(widths), [w / line for w in word]
+    # choix de l'utilisateur : la répartition de l'original l'emporte sur celle du contenu, sans descendre sous le mot le plus long
+    # d'une colonne ; si ces mots prennent déjà toute la largeur, le calcul d'après le contenu reste (sinon largeur négative)
+    if ratios and len(ratios) == n and sum(floor) < total:
         widths = [max(total * r / sum(ratios), f) for r, f in zip(ratios, floor)]
         free = sum(w for w, f in zip(widths, floor) if w > f)
         cut = (sum(widths) - total) / free if free else 0

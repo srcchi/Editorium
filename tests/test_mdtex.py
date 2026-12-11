@@ -171,6 +171,9 @@ def test_column_widths_of_the_original_document():
     spec = lambda tex: [float(w) for w in re.findall(r"p\{\\dimexpr([\d.]+)\\linewidth", tex)]
     own, kept = spec(md_to_tex(table)), spec(md_to_tex("<!-- tableau: largeurs 50/50 -->\n" + table))
     assert own[0] < own[1] and kept[0] == kept[1] and sum(kept) == pytest.approx(sum(own), abs=1e-3)
+    words = ["Superficie", "Population", "Importations", "Marchande", "Cotonnière", "Principales", "Exportations", "Production", "Superficies"]
+    wide = "| " + " | ".join(words) + " |\n|" + " --- |" * 9 + "\n|" + " 1 |" * 9 + "\n"
+    assert min(spec(md_to_tex("<!-- tableau: largeurs 44/6/7/6/7/6/7/7/9 -->\n" + wide, tables={"head_scale": 0.75}))) > 0  # mots plus larges que la ligne
 
 
 def test_header_of_a_too_wide_table_is_smaller():

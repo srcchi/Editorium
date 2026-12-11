@@ -1,4 +1,5 @@
 """Chaîne : dossier de publication -> LaTeX -> PDF -> dimensions de couverture."""
+import math
 import re
 import shutil
 import subprocess
@@ -73,6 +74,8 @@ def load_config(pub: Path, style: str | None = None, profile: str | None = None,
     cfg = _merge(cfg, own)
     cfg["style"], cfg["profile"] = style, profile
     check_config(cfg, reference)
+    if cfg["printing"]["binding"] == "saddle":  # feuilles pliées en deux : 4 pages chacune, quel que soit le réglage du livre
+        cfg["printing"]["page_multiple"] = math.lcm(cfg["printing"]["page_multiple"], 4)
     if cfg["printing"]["recto_only"]:  # recto seul : ni page blanche avant un chapitre, ni nombre de pages pair
         cfg["chapter_start"], cfg["even_pages"], cfg["printing"]["page_multiple"] = "any", False, 1
     if cfg["margins_follow_format"] and follow_format:

@@ -485,7 +485,7 @@ async function reglages() { // en onglets ; les travaux longs (comparaison, nomb
       <label class="ligne2">Papier <select id="r-papier">${Object.entries(R.papiers).map(([k, p]) => `<option value="${ech(k)}" ${k === R.papier ? 'selected' : ''}>${ech(k)} (${p.grammage} g)</option>`).join('')}</select></label>
       <label class="ligne2">Épaisseur d'une feuille (mm) <input id="r-epaisseur" class="champ" value="${R.epaisseur == null ? '' : mm(R.epaisseur)}" placeholder="${mm(papier.estimated_caliper_mm)} (estimée)"></label>
       <p class="detail">${R.epaisseur == null ? `Vide : ${mm(papier.estimated_caliper_mm)} mm estimés, sans garantie. Demandez la valeur à l'imprimeur : la tranche en dépend.` : ''}</p>
-      ${R.recto ? '' : `<label class="ligne2">Nombre de pages : multiple de <select id="r-multiple"><option value="2" ${R.multiple === 2 ? 'selected' : ''}>2 (recto verso)</option><option value="4" ${R.multiple === 4 ? 'selected' : ''}>4 (cahiers)</option></select></label>`}</div>
+      ${R.recto || R.reliure === 'saddle' ? '' : `<label class="ligne2">Nombre de pages : multiple de <select id="r-multiple"><option value="2" ${R.multiple === 2 ? 'selected' : ''}>2 (recto verso)</option><option value="4" ${R.multiple === 4 ? 'selected' : ''}>4 (cahiers)</option></select></label>`}</div>
       <h3 style="margin-top:18px">Couverture</h3>
       ${R.couverture_perimee ? '<p class="detail">⚠ Réglages changés depuis le calcul : recalculez.</p>' : ''}
       ${c ? `<p>${c.pages} pages. ${c.spine_mm ? `Tranche : <b>${mm(c.spine_mm)} mm</b>` : `${c.sheets} feuilles, pas de dos`}. Couverture à plat : ${mm(c.cover_width_mm)} × ${mm(c.cover_height_mm)} mm (fonds perdus : ${c.bleed_mm} mm).</p>`

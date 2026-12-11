@@ -75,6 +75,7 @@ def test_bindings(tmp_path):
     assert cfg["printing"]["gutter"]["min_inner_mm"] == 20 and cfg["chapter_start"] == "any" and cfg["printing"]["page_multiple"] == 1
     assert load_config(_pub(tmp_path / "2", "title: T\nprinting: {binding: saddle}\n"))["printing"]["page_multiple"] == 4
     assert load_config(_pub(tmp_path / "3", "title: T\nprinting: {binding: saddle, page_multiple: 8}\n"))["printing"]["page_multiple"] == 8  # le livre décide
+    assert load_config(_pub(tmp_path / "6", "title: T\nprinting: {binding: saddle, page_multiple: 2}\n"))["printing"]["page_multiple"] == 4  # jamais sous 4
     with pytest.raises(SystemExit, match="recto_only"):
         load_config(_pub(tmp_path / "4", "title: T\nprinting: {binding: perfect, recto_only: true}\n"))
     with pytest.raises(SystemExit, match="binding"):

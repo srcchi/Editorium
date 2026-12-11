@@ -314,10 +314,11 @@ def _encode_tables(xml, sheet=False):
     return re.sub(r"<table:table[ >].*?</table:table>", encode, xml, flags=re.S)
 
 
-def paragraphs(path, notes=None, native=False, images=None):
+def paragraphs(path, notes=None, native=False, images=None, hidden=None):
     """Paragraphes du texte. Si `notes` (liste) est fournie, les notes de bas de page natives sont remplacées
     par un appel `[^n]` et leur texte est ajouté à `notes` (dans l'ordre). Si `images` (dictionnaire) est fourni, l'image
-    d'un cadre perdu y est ajoutée ({"originaux/<nom>": octets}) et nommée dans son repère."""
+    d'un cadre perdu y est ajoutée ({"originaux/<nom>": octets}) et nommée dans son repère. `hidden` (liste) reçoit les tableaux
+    écartés parce qu'une autre version les recouvre."""
     z = zipfile.ZipFile(path)
     xml = z.read("content.xml").decode("utf8")
     styles = z.read("styles.xml").decode("utf8") if "styles.xml" in z.namelist() else ""
@@ -340,6 +341,7 @@ def paragraphs(path, notes=None, native=False, images=None):
         width = re.search(r'\bsvg:width="([^"]+)"', m[0][:m[0].index(">")])  # taille du cadre dans le document
         return html.escape(keep_image(images, href[1], z.read(href[1]), length_cm(width[1]) if width else None))
     boxes = []  # zones de texte (image et sa légende…) et feuilles Calc : rendues avant le paragraphe ou le titre qui les ancre
+    spans = {}  # feuille Calc -> (gauche, droite) de son cadre, en cm
 
     def sheet(m):  # feuille Calc incorporée : son contenu en tableau (son aperçu est au format interne de LibreOffice, illisible ici)
         name = m[1] + "/content.xml"
@@ -347,6 +349,8 @@ def paragraphs(path, notes=None, native=False, images=None):
         if not tables:
             return m[0]
         boxes.append([_clean(t) for t in tables])
+        x, w = (length_cm(v[1]) if (v := re.search(rf'\bsvg:{a}="([^"]+)"', m[0][:m[0].index(">")])) else None for a in ("x", "width"))
+        spans[len(boxes) - 1] = (x or 0, (x or 0) + (w or 0))
         return f"\x10{len(boxes) - 1}\x10"
     xml = re.sub(r'<draw:frame\b[^>]*>\s*<draw:object xlink:href="\./([^"]+)".*?</draw:frame>', sheet, xml, flags=re.S)
     xml = re.sub(r"<draw:frame\b(?:(?!<draw:text-box).)*?</draw:frame>", frame, xml, flags=re.S)  # avec ou sans titres natifs
@@ -360,17 +364,22 @@ def paragraphs(path, notes=None, native=False, images=None):
         return f"\x10{len(boxes) - 1}\x10"
     xml = re.sub(r"<draw:frame\b[^>]*>\s*<draw:text-box\b[^>]*>(.*?)</draw:text-box>\s*</draw:frame>", box, xml, flags=re.S)
 
-    def unbox(p):  # (paragraphes des zones de texte de p, dépliées, p sans elles)
+    shape = lambda t: (t.split("\x05")[0].split("\x18")[-1], t.count("\x05")) if t and t.startswith("\x04") else None  # sans les largeurs
+
+    def unbox(p):  # ([(paragraphe, cadre de sa feuille Calc ou None)] des zones de texte de p, dépliées ; p sans elles)
         inner = []
-        for n in re.findall("\x10(\\d+)\x10", p):
-            for q in boxes[int(n)]:
+        for n in map(int, re.findall("\x10(\\d+)\x10", p)):
+            start = len(inner)  # deux versions superposées d'un tableau : seule celle du dessus se voit. Superposées = dans la même
+            for q in boxes[n]:  # zone de texte, même 1re ligne, même nombre de lignes, cadres qui se chevauchent en largeur
                 sub, q = unbox(q)
-                for r in sub + ([q] if q.strip(CAPTION) else []):
-                    shape = lambda t: (t.split("\x05")[0], t.count("\x05")) if t.startswith("\x04") else None
-                    if inner and shape(r) and shape(inner[-1]) == shape(r):  # deux versions superposées d'un tableau : seule celle du dessus se voit
-                        inner[-1] = r
+                for r, span in sub + ([(q, spans.get(n))] if q.strip(CAPTION) else []):
+                    before, at = (inner[-1] if len(inner) > start else (None, None))
+                    if span and at and shape(r) and shape(before) == shape(r) and span[0] < at[1] and at[0] < span[1]:
+                        if hidden is not None:
+                            hidden.append(before)
+                        inner[-1] = (r, span)
                     else:
-                        inner.append(r)
+                        inner.append((r, span))
         return inner, re.sub("\x10\\d+\x10", "", p).strip()
     xml = _mark_blocks(xml, styles)  # listes et citations en retrait (après les cadres : leurs paragraphes n'y sont plus imbriqués)
     if native:  # titres natifs : « \x01<niveau> » devant le texte ; table des matières intégrée ignorée
@@ -379,7 +388,7 @@ def paragraphs(path, notes=None, native=False, images=None):
         last, para = 0, _paragraph_styles(xml, styles)  # niveau du dernier vrai titre ; styles de paragraphe
         for tag, attrs, raw in re.findall(r"<text:(p|h)\b([^>]*?)(?<!/)>(.*?)</text:\1>", xml, re.S):
             inner, p = unbox(_clean(raw))
-            yield from inner
+            yield from (r for r, _ in inner)
             if not p.strip("\x02\x03 "):
                 continue
             if tag == "p" and "<text:sequence " in raw and not p.startswith("\x04"):
@@ -403,7 +412,7 @@ def paragraphs(path, notes=None, native=False, images=None):
         return
     for p in re.findall(r"<text:p [^>]*>(.*?)</text:p>", xml, re.S):
         inner, p = unbox(_clean(p))
-        yield from inner
+        yield from (r for r, _ in inner)
         if p:
             yield p
 
