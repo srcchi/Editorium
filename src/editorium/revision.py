@@ -151,11 +151,13 @@ def _structure(name: str, md: str, rubrics: dict | None) -> list[Item]:
             items.append(Item("structure", "doute", "titre_phrase", key,
                               f"« {text[:50]} » {reason} : un titre ou un paragraphe ?", f"{name}:{ln}"))
         prev = level
+    heads = [(n, title_key(m.group(1))) for n, l in enumerate(md.split("\n"), 1) if (m := re.match(r"#{1,6} (.+)$", l))]
     for c in pending_rubrics(md, rubrics):
+        first = next((n for n, k in heads if k == c["key"]), 0)  # bulle à côté de la première occurrence
         lv = ", ".join(f"niveau {l} x{n}" for l, n in c["levels"].items())
         items.append(Item("structure", "erreur" if c["irregular"] else "doute", "rubrique", _slug(c["key"]),
                           f"« {c['title']} » : {c['count']} fois ({lv}"
-                          + (", niveaux différents" if c["irregular"] else "") + ") : choisir sa mise en page (python main.py rubriques)", name))
+                          + (", niveaux différents" if c["irregular"] else "") + ") : choisir sa mise en page (python main.py rubriques)", f"{name}:{first}" if first else name, {"titre": c["title"], "fois": c["count"]}))
     return items
 
 

@@ -144,6 +144,17 @@ def test_config_decisions(tmp_path):
     assert "top_level" not in yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8"))
 
 
+def test_repeated_title_answered_in_the_bubble(tmp_path):
+    pub = _pub(tmp_path, md="# Un\n\n## Introduction\n\nA.\n\n# Deux\n\n## Introduction\n\nB.\n")
+    p = next(p for p in book(pub)["points"] if p["id"].startswith("structure:rubrique:"))
+    assert "« Introduction » revient 2 fois" in p["detail"] and p["bloc"] == "texte.md:3" and p["choix"][1]["cle"] == "rubrique:page"
+    decide(pub, p["id"], "rubrique:page")
+    assert yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8"))["rubrics"] == {"Introduction": "page"}
+    assert next(q for q in book(pub)["points"] if q["id"] == p["id"])["choisi"] == "rubrique:page"
+    undo(pub, p["id"])
+    assert "rubrics" not in yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8"))
+
+
 @pytest.fixture
 def server(tmp_path):
     pub = _pub(tmp_path)
@@ -572,7 +583,9 @@ def test_table_answers_header_rows_or_text(tmp_path):
     pub = _pub(tmp_path, md, "title: T\nauthor: A\n")
     p = _point(pub, "tableaux:tableau")
     assert "3 lignes dont 2 lignes d'en-tête" in p["detail"]
-    assert [c["cle"] for c in p["choix"]] == ["accepter", "entete:0", "entete:1", "entete-origine", "pas-tableau"]   # 3 lignes : au plus 2 d'en-tête
+    assert [c["cle"] for c in p["choix"]] == ["accepter", "entete:0", "entete:1", "entete-origine", "colonnes-egales", "pas-tableau"]  # 3 lignes : au plus 2 d'en-tête
+    decide(pub, p["id"], "colonnes-egales")
+    assert "<!-- tableau: 2 lignes d'en-tête, largeurs 1/1/1 -->\n| Année" in _text(pub)
     decide(pub, p["id"], "entete-origine")   # en-tête gardé tel que dans le fichier, pour ce tableau seulement
     b = next(b for s in book(pub)["sections"] for b in s["blocs"] if b["md"].startswith("|"))
     assert "<!-- tableau: 2 lignes d'en-tête, en-tête d'origine -->\n| Année" in _text(pub) and "<th>reçues</th>" in b["html"]

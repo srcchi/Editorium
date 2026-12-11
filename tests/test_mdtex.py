@@ -165,6 +165,14 @@ def test_table_line_follows_the_text_width_and_the_table_size():
     assert table_line({**cfg, "margins_mm": {"outer": 13, "inner": 27}}) == pytest.approx(75 * 108 / 120)
 
 
+def test_column_widths_of_the_original_document():
+    """« largeurs 50/50 » : la répartition d'origine remplace celle du contenu ; la largeur du tableau ne change pas."""
+    table = "| Items negatius | Items positius |\n| --- | --- |\n| Ruralitat<br>Grossieretat | Modernitat, identitat, cultura |\n"
+    spec = lambda tex: [float(w) for w in re.findall(r"p\{\\dimexpr([\d.]+)\\linewidth", tex)]
+    own, kept = spec(md_to_tex(table)), spec(md_to_tex("<!-- tableau: largeurs 50/50 -->\n" + table))
+    assert own[0] < own[1] and kept[0] == kept[1] and sum(kept) == pytest.approx(sum(own), abs=1e-3)
+
+
 def test_header_of_a_too_wide_table_is_smaller():
     """En-tête réduit (`tables.head_scale`) seulement quand les mots les plus longs ne tiennent pas dans la ligne ; 1 : jamais."""
     words = ["Superficie", "Population", "Importations", "Marchande", "Cotonnière", "Principales", "Exportations", "Production", "Superficies"]

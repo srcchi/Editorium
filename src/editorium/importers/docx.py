@@ -179,7 +179,7 @@ def convert(path, offset=0, forced=None, images=None):
                 span = lambda c: int(c.find(f"{W}tcPr/{W}gridSpan").get(W + "val")) if c.find(f"{W}tcPr/{W}gridSpan") is not None else 1
                 blocks.append(("p", table_md([[x for c in r for x in ["<br>".join(filter(None, (_lead_escape(_inline(_segments(p, notes, footnotes, pic)))
                                                                                                   for p in c.findall(W + "p"))))] + [MERGED] * (span(c) - 1)]
-                                              for r in rows])))
+                                              for r in rows], [float(g.get(W + "w") or 0) for g in k.findall(f"{W}tblGrid/{W}gridCol")])))
                 cur_list = None
             continue
         if k.tag != W + "p":

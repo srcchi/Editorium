@@ -219,20 +219,30 @@ def length_cm(value: str | None) -> float | None:
 
 
 MERGED = "<"  # cellule fusionnée avec celle de gauche (une cellule qui ne contiendrait que « < » serait lue ainsi)
-# précède un tableau : nombre de lignes d'en-tête (1 si absent) et/ou « en-tête d'origine » (en-tête non harmonisé, cf. tables.header)
-TABLE_HEAD = re.compile(r"<!--\s*tableau\s*:\s*(?:(\d+) lignes? d'en-tête)?\s*,?\s*(en-tête d'origine)?\s*-->")
+# précède un tableau : nombre de lignes d'en-tête (1 si absent), « en-tête d'origine » (en-tête non harmonisé, cf. tables.header),
+# « largeurs 30/70 » (parts des colonnes dans le document d'origine, en %)
+TABLE_HEAD = re.compile(r"<!--\s*tableau\s*:\s*(?:(\d+) lignes? d'en-tête)?\s*,?\s*(en-tête d'origine)?\s*,?\s*(?:largeurs ([\d/]+))?\s*-->")
 TABLE_TITLE = "<!-- titre du tableau -->"  # précède le paragraphe qui sert de titre au tableau suivant
 
 
-def table_directive(head: int = 1, original: bool = False) -> list[str]:
+def table_directive(head: int = 1, original: bool = False, widths: list | None = None) -> list[str]:
     """L'indication à écrire avant un tableau (aucune quand tout est par défaut)."""
-    parts = ([f"{head} lignes d'en-tête"] if head != 1 else []) + (["en-tête d'origine"] if original else [])
+    parts = (([f"{head} lignes d'en-tête"] if head != 1 else []) + (["en-tête d'origine"] if original else [])
+             + ([f"largeurs {'/'.join(map(str, widths))}"] if widths else []))
     return [f"<!-- tableau: {', '.join(parts)} -->"] if parts else []
 
 
-def table_head(m) -> tuple[int, bool]:
-    """(lignes d'en-tête, en-tête d'origine) d'après une indication `TABLE_HEAD` trouvée, ou None."""
-    return (int(m[1]) if m and m[1] else 1), bool(m and m[2])
+def table_head(m) -> tuple[int, bool, list | None]:
+    """(lignes d'en-tête, en-tête d'origine, largeurs d'origine en % ou None) d'après une indication `TABLE_HEAD` trouvée, ou None."""
+    return (int(m[1]) if m and m[1] else 1), bool(m and m[2]), ([int(w) for w in m[3].split("/") if w] or None) if m and m[3] else None
+
+
+def percents(widths: list, n: int) -> list | None:
+    """Largeurs de colonnes d'origine (unités quelconques) -> parts en % des `n` premières colonnes (None si inutilisables)."""
+    widths = widths[:n]
+    if len(widths) != n or n < 2 or not all(w > 0 for w in widths):
+        return None
+    return [max(1, round(100 * w / sum(widths))) for w in widths]
 
 
 def is_table(rows) -> bool:
@@ -240,7 +250,7 @@ def is_table(rows) -> bool:
     return len(rows) > 1 and max(map(len, rows)) > 1
 
 
-def table_md(rows):
+def table_md(rows, widths: list | None = None):
     """Tableau Markdown ; cellules déjà en Markdown, `MERGED` pour une cellule fusionnée à gauche. En-tête : la première ligne, et
     chaque ligne qui suit une ligne à cellules fusionnées (« Capitaux » au-dessus de « Province | Paris ») si elle
     n'a aucun nombre seul dans une cellule non fusionnée (sinon ce sont des données ; « 1876 » sur deux colonnes reste un en-tête) ;
@@ -252,20 +262,32 @@ def table_md(rows):
     while head < len(rows) - 1 and MERGED in rows[head - 1] and not data(rows[head]):
         head += 1
     line = lambda r: "| " + " | ".join(c.replace("|", "\\|") for c in r) + " |"
-    return "\n".join(table_directive(head) + [line(rows[0]), "|" + " --- |" * n, *map(line, rows[1:])])
+    return "\n".join(table_directive(head, widths=widths and percents(widths, n)) + [line(rows[0]), "|" + " --- |" * n, *map(line, rows[1:])])
 
 
 def table_para(p: str, stats: dict) -> str:
     """Paragraphe « \\x04 » d'un importeur (lignes \\x05, cellules \\x06, alinéas \\x07, \\x0e = fusionnée à gauche) -> tableau Markdown."""
     stats["tableaux"] = stats.get("tableaux", 0) + 1
-    return table_md([[MERGED if c == "\x0e" else "<br>".join(map(md_escape, c.split("\x07"))) for c in r.split("\x06")] for r in p[1:].split("\x05")])
+    widths, p = (list(map(float, p[2:p.index("\x18", 2)].split())), p[p.index("\x18", 2):]) if p[1:2] == "\x18" else (None, p)
+    return table_md([[MERGED if c == "\x0e" else "<br>".join(map(md_escape, c.split("\x07"))) for c in r.split("\x06")] for r in p[1:].split("\x05")], widths)
 
 
 def _encode_tables(xml, sheet=False):
     """Vrais tableaux -> un seul paragraphe « \\x04 » : lignes \\x05, cellules \\x06, alinéas \\x07. `sheet` : feuille Calc
-    (sans bornes : cases vides en fin de ligne et lignes vides retirées).
+    (sans bornes : cases vides en fin de ligne et lignes vides retirées). Largeurs des colonnes d'origine : \x18 l1 l2 … \x18 en tête.
     shortcut: une cellule fusionnée en hauteur reste vide dessous (pas de \\multirow) ; à revoir si un livre l'exige."""
+    col = {}  # style de colonne -> largeur (relative de préférence)
+    for attrs, body in re.findall(r'<style:style\b([^>]*style:family="table-column"[^>]*)>(.*?)</style:style>', xml, re.S):
+        w = re.search(r'style:rel-column-width="(\d+)\*"', body)
+        w = float(w[1]) if w else length_cm((re.search(r'style:column-width="([^"]+)"', body) or [None, None])[1])
+        if w and (name := re.search(r'style:name="([^"]+)"', attrs)):
+            col[name[1]] = w
+
     def encode(m):
+        widths = []
+        for attrs in re.findall(r"<table:table-column\b([^>]*)/?>", m[0]):
+            name, repeat = re.search(r'table:style-name="([^"]+)"', attrs), re.search(r'columns-repeated="(\d+)"', attrs)
+            widths += [col.get(name[1] if name else "", 0)] * min(int(repeat[1]) if repeat else 1, 64)
         rows = []
         for r in re.findall(r"<table:table-row\b.*?</table:table-row>", m[0], re.S):
             cells, left = [], 0  # left : cellules encore couvertes par une fusion en largeur
@@ -286,7 +308,8 @@ def _encode_tables(xml, sheet=False):
                 rows.append(cells)
         if not is_table(rows):
             return m[0]
-        return "<text:p>\x04" + "\x05".join("\x06".join(r) for r in rows) + "</text:p>"
+        mark = f"\x18{' '.join(f'{w:g}' for w in widths)}\x18" if widths and all(widths) else ""
+        return "<text:p>\x04" + mark + "\x05".join("\x06".join(r) for r in rows) + "</text:p>"
 
     return re.sub(r"<table:table[ >].*?</table:table>", encode, xml, flags=re.S)
 

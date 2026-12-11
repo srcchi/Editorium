@@ -139,6 +139,7 @@ pages par multiple de 4, marge intérieure `auto` = extérieure + 2 mm (12 mm au
 marge intérieure `auto` de 20 mm au moins, 1re et 4e de couverture séparées. Sans reliure : marge intérieure `auto` = extérieure, pas
 de couverture. Ces valeurs sont dans `profiles/defaut.yaml` (`printing.bindings`) ; les réglages `printing:` du livre passent après.
 **Conseil de reliure** : d'après le nombre de pages du PDF, un dos carré collé de moins de 40 pages fait proposer l'agrafé, un agrafé de plus de 64 pages le dos carré collé (avertissement de `build`, et bouton « Passer en … » dans Réglages > Impression et couverture). Seuils : `printing.bindings.perfect.min_pages`, `printing.bindings.saddle.max_pages`.
+**Largeur des colonnes d'un tableau** : reprise du document d'origine (.odt, .docx) par l'indication `<!-- tableau: largeurs 30/70 -->` avant le tableau ; sans elle, chaque colonne prend la place de son contenu. Réponse « Colonnes de même largeur » dans la question « Ce tableau est-il correct ? ».
 **Typographie par niveau** (pour comparer des maquettes) : `headings.levels.<niveau>` avec `part`, `chapter`, `section`,
 `subsection`, `subsubsection` ; chacun accepte `family` (`serif`, `sans` ou le nom d'une police installée, ex.
 `"Libertinus Sans"`), `scale` (taille / corps), `align` (`left`, `center`, `right`, `justify`), `bold`, `italic`. Seuls les

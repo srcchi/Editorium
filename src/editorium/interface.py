@@ -73,8 +73,9 @@ def _table_html(html: str, head: int, harmonize: bool = False) -> str:
     return re.sub(r"<tr>.*?</tr>", row, html, flags=re.S)
 
 
-def _table_at(lines: list[str], ln: int) -> tuple[int, int, int, bool]:
-    """Tableau dont la 1re ligne est `lines[ln - 1]` : (début, avec son indication éventuelle ; fin exclue ; lignes d'en-tête ; en-tête d'origine)."""
+def _table_at(lines: list[str], ln: int) -> tuple[int, int, int, bool, list | None]:
+    """Tableau dont la 1re ligne est `lines[ln - 1]` : (début, avec son indication éventuelle ; fin exclue ; lignes d'en-tête ; en-tête d'origine ;
+    largeurs d'origine)."""
     m = TABLE_HEAD.fullmatch(lines[ln - 2].strip()) if ln >= 2 else None
     end = ln - 1
     while end < len(lines) and lines[end].strip():
@@ -159,7 +160,12 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
         d.update(question="Titres de premier niveau : parties ou chapitres ?", detail=item.message.split(" : ")[0].capitalize() + ".",
                  choix=[{"cle": "top:part", "libelle": "Des parties"}, {"cle": "top:chapter", "libelle": "Des chapitres"}])
     elif c == "rubrique":
-        d.update(question="Titre répété", detail=item.message.split(" : choisir")[0] + ". Sa mise en page se règle avec la commande « rubriques ».")
+        d.update(question="Même titre plusieurs fois", detail=f"« {item.data.get('titre', '')} » revient {item.data.get('fois', 2)} fois comme titre dans le livre "
+                 "(par exemple au début de chaque partie). Comment l'imprimer, partout ?"
+                 + (" Il n'a pas toujours le même niveau : voyez aussi le plan du livre." if item.level == "erreur" else ""),
+                 choix=[{"cle": "rubrique:section", "libelle": "Comme les autres titres (conseillé)"},
+                        {"cle": "rubrique:page", "libelle": "Seul sur sa page"},
+                        {"cle": "rubrique:inline", "libelle": "Petit titre centré, dans le texte"}])
     elif c == "table_presente":
         d.update(question="Table des matières écrite dans le texte", detail="", choix=[{"cle": "accepter", "libelle": "La garder"}])
     elif c == "intertitre_incorpore":
@@ -176,10 +182,10 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                      choix=[{"cle": "convertir", "libelle": "Convertir en liste" + (", avec la liste intérieure en retrait" if inside else "")}]
                      + ([{"cle": "convertir-plat", "libelle": "Convertir, tout au même niveau"}] if inside else []) + [keep])
     elif c == "tableau":
-        rows, head, original, first = 0, 1, False, []
+        rows, head, original, first, widths = 0, 1, False, [], None
         if path and path.is_file() and ln:
             lines = read(path).split("\n")
-            _, end, head, original = _table_at(lines, ln)
+            _, end, head, original, widths = _table_at(lines, ln)
             rows, first = end - ln, _cells(lines[ln - 1])  # rows : sans la ligne de séparation « --- »
         # 1re ligne = une seule case fusionnée sur toute la largeur : c'est souvent le titre du tableau
         titled = rows >= 3 and len(first) > 1 and first[0] and all(c == MERGED for c in first[1:])
@@ -194,6 +200,7 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  + [{"cle": f"entete:{n}", "libelle": en_tete(n)} for n in range(min(4, rows)) if n != head]
                  + ([{"cle": "entete-harmonise", "libelle": "Harmoniser l'en-tête"} if original else
                      {"cle": "entete-origine", "libelle": "En-tête tel que dans le fichier"}] if harmonized else [])
+                 + ([{"cle": "colonnes-egales", "libelle": "Colonnes de même largeur"}] if len(first) > 1 and len(set(widths or [])) != 1 else [])
                  + [{"cle": "pas-tableau", "libelle": "Ce n'est pas un tableau : en faire du texte"}])
     elif c == "titre_tableau":
         above = _caption_above(read(path).split("\n"), ln) if path and path.is_file() and ln else ""
@@ -273,6 +280,10 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
         f = pub / "config" / "publication.yaml"
         key = reglages._scalar(item.data["titre"])  # entre guillemets si le titre en a besoin (« : », « # »…)
         return f, reglages.set_yaml_value(f.read_text(encoding="utf-8"), ["running_heads", "short", key], value.strip())
+    if choice.startswith("rubrique:"):  # mise en page d'un titre répété : rubrics dans la configuration du livre
+        f = pub / "config" / "publication.yaml"
+        key = reglages._scalar(item.data["titre"])
+        return f, reglages.set_yaml_value(f.read_text(encoding="utf-8"), ["rubrics", key], choice[9:])
     if choice.startswith("top:") or choice in ("titre", "auteur"):
         f = pub / "config" / "publication.yaml"
         old = f.read_text(encoding="utf-8")
@@ -317,17 +328,19 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
             for r in inside:
                 r.nested = False
         return path, propose(md, [run] + inside)[0]
-    elif choice.startswith("entete") or choice in ("pas-tableau", "titre-ligne1"):
-        start, end, head, original = _table_at(lines, ln)
+    elif choice.startswith("entete") or choice in ("pas-tableau", "titre-ligne1", "colonnes-egales"):
+        start, end, head, original, widths = _table_at(lines, ln)
         if choice == "pas-tableau":
             lines[start:end] = "\n\n".join(map(_escape_text, _table_text([lines[ln - 1]] + lines[ln + 1:end]))).split("\n")
         elif choice == "titre-ligne1":  # la case qui couvre la 1re ligne devient le titre, au-dessus ; une ligne d'en-tête de moins
             title = " ".join(_cells(lines[ln - 1])[0].replace("<br>", " ").split())
-            lines[start:ln + 2] = [TABLE_TITLE, title, ""] + table_directive(max(head - 1, 0), original) + [lines[ln + 1], lines[ln]]
+            lines[start:ln + 2] = [TABLE_TITLE, title, ""] + table_directive(max(head - 1, 0), original, widths) + [lines[ln + 1], lines[ln]]
+        elif choice == "colonnes-egales":
+            lines[start:ln - 1] = table_directive(head, original, [1] * len(_cells(lines[ln - 1])))
         elif choice.startswith("entete:"):
-            lines[start:ln - 1] = table_directive(int(choice[7:]), original)
+            lines[start:ln - 1] = table_directive(int(choice[7:]), original, widths)
         else:
-            lines[start:ln - 1] = table_directive(head, choice == "entete-origine")
+            lines[start:ln - 1] = table_directive(head, choice == "entete-origine", widths)
     elif choice == "titre-tableau":
         lines[ln - 1:ln] = [TABLE_TITLE, line]
     elif choice == "titre-figure":  # le paragraphe devient le texte de l'image voisine (entre ses crochets) et disparaît du texte
@@ -897,7 +910,7 @@ def book(pub) -> dict:
             if kind and kind != "1":
                 html = html.replace("<ol", f'<ol type="{kind}"', 1)
             if text.startswith("|"):
-                rows, original = table_head(head)
+                rows, original, _ = table_head(head)
                 html = _table_html(html, rows, cfg["tables"]["header"] == "harmonized" and not original)
             if caption:
                 html = html.replace("<p>", '<p class="titre-tableau">', 1)

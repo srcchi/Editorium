@@ -86,13 +86,15 @@ def test_odt_tables_and_missing_images(tmp_path):
     cell = lambda *ps: "<table:table-cell>" + "".join(f'<text:p text:style-name="a">{p}</text:p>' for p in ps) + "</table:table-cell>"
     row = lambda *cs: "<table:table-row>" + "".join(cs) + "</table:table-row>"
     xml = ('<text:h text:outline-level="1">T</text:h><table:table table:name="cadre">' + row(cell("Cadre")) + '</table:table>'
-           '<table:table table:name="t"><table:table-column/>' + row(cell("Moniste"), cell("Dualiste")) + row(cell("3. Oui", "suite"), "<table:table-cell/>")
+           '<style:style style:name="t.A" style:family="table-column"><style:table-column-properties style:column-width="8cm" '
+           'style:rel-column-width="4000*"/></style:style>'
+           '<table:table table:name="t"><table:table-column table:style-name="t.A" table:number-columns-repeated="2"/>' + row(cell("Moniste"), cell("Dualiste")) + row(cell("3. Oui", "suite"), "<table:table-cell/>")
            + '</table:table><text:p text:style-name="a">Soit <draw:frame draw:name="o"><draw:object/></draw:frame> ici.</text:p>')
     path = tmp_path / "a.odt"
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("content.xml", xml)
     md, stats = odt2md.convert_native(list(odt2md.paragraphs(path, [], native=True)))
-    assert md == ("# T\n\nCadre\n\n| Moniste | Dualiste |\n| --- | --- |\n| 3\\. Oui<br>suite |  |\n\n"
+    assert md == ("# T\n\nCadre\n\n<!-- tableau: largeurs 50/50 -->\n| Moniste | Dualiste |\n| --- | --- |\n| 3\\. Oui<br>suite |  |\n\n"
                   "Soit <!-- image ou équation absente --> ici.\n") and stats["tableaux"] == 1
 
 
@@ -230,8 +232,8 @@ def test_imperialisme_tables():
     """Lénine, L'Impérialisme : 23 tableaux, dont 8 à en-tête sur plusieurs lignes (cellules fusionnées dans l'original)."""
     md, stats = odt2md.convert_native(list(odt2md.paragraphs(IMPERIALISME, [], native=True)))
     assert stats["tableaux"] == 23
-    assert [int(n) for n in re.findall(r"<!-- tableau: (\d+) lignes d'en-tête -->", md)] == [2, 2, 2, 2, 2, 3, 4, 2]
-    assert ("<!-- tableau: 2 lignes d'en-tête -->\n| *Année* | *Nombre de lettres* | < |\n| --- | --- | --- |\n"
+    assert [int(n) for n in re.findall(r"<!-- tableau: (\d+) lignes d'en-tête(?:, largeurs [\d/]+)? -->", md)] == [2, 2, 2, 2, 2, 3, 4, 2]
+    assert ("<!-- tableau: 2 lignes d'en-tête, largeurs 22/38/40 -->\n| *Année* | *Nombre de lettres* | < |\n| --- | --- | --- |\n"
             "|  | reçues | expédiées |\n| *1870* | 6 135 | 6 292 |") in md
     assert ("| *Pays* | *Colonies* | < | < | < | *Métropoles* | < | *Total* | < |\n"
             "|  | *1876* | < | *1914* | < | *1914* | < | *1914* | < |\n|  | km2 | hab. |") in md
@@ -246,9 +248,9 @@ def test_docx_table_is_kept(tmp_path):
     path = tmp_path / "a.docx"
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
-                   + p("Avant") + "<w:tbl>" + row("A", "B") + row("1", "2") + "</w:tbl>"
+                   + p("Avant") + '<w:tbl><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="6000"/></w:tblGrid>' + row("A", "B") + row("1", "2") + "</w:tbl>"
                    + "<w:tbl><w:tr>" + span + "</w:tr>" + row("a", "b") + row("1", "2") + "</w:tbl>" + p("Après") + "</w:body></w:document>")
-    assert docx2md.convert(path)[0] == ("Avant\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<!-- tableau: 2 lignes d'en-tête -->\n"
+    assert docx2md.convert(path)[0] == ("Avant\n\n<!-- tableau: largeurs 33/67 -->\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n<!-- tableau: 2 lignes d'en-tête -->\n"
                                         "| AB | < |\n| --- | --- |\n| a | b |\n| 1 | 2 |\n\nAprès\n")
 
 

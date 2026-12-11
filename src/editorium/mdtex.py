@@ -282,12 +282,12 @@ def _no_value(cell: str) -> bool:
 
 
 def _table_open(cells: list, head: int = 1, natural: bool = False, numbers_right: bool = False, title: int = 0,
-                line: float = LINE, head_scale: float = 1.0) -> tuple[str, list, bool]:
+                line: float = LINE, head_scale: float = 1.0, ratios: list | None = None) -> tuple[str, list, bool]:
     """Début d'un tableau, colonnes proportionnées à leur contenu. `cells` : lignes de textes. `natural` : un tableau dont le contenu tient
     sur une ligne de texte garde sa largeur utile (centré) ; sinon, ou sans `natural`, il prend toute la largeur. `numbers_right` : colonnes
     de chiffres alignées à droite. `head_scale` : corps de l'en-tête (× corps du tableau) quand les mots les plus longs ne tiennent pas
     dans la ligne (tableau trop large : sinon des mots coupés dans l'en-tête). Renvoie aussi la part de chaque colonne (pour les cellules
-    fusionnées et l'en-tête) et si l'en-tête est réduit."""
+    fusionnées et l'en-tête) et si l'en-tête est réduit. `ratios` : parts des colonnes dans le document d'origine (largeur totale inchangée)."""
     n = len(cells[0])
     cells = [[_THOUSANDS.sub("_", re.sub(r"\*|\[\^[^\]]+\]", "", c)) for c in r] for r in cells]
     alone = lambda r, i: i + 1 == n or r[i + 1] != MERGED  # une cellule fusionnée avec la suivante ne donne pas sa largeur à sa colonne
@@ -308,6 +308,12 @@ def _table_open(cells: list, head: int = 1, natural: bool = False, numbers_right
         room = max(line - sum(word), 0) / (sum(more) or 1)
         weights = [w + m * room for w, m in zip(word, more)]
         widths = [w / sum(weights) for w in weights]
+    if ratios and len(ratios) == n:  # choix de l'utilisateur : la répartition de l'original l'emporte sur celle du contenu,
+        total, floor = sum(widths), [w / line for w in word]  # sans descendre sous le mot le plus long d'une colonne
+        widths = [max(total * r / sum(ratios), f) for r, f in zip(ratios, floor)]
+        free = sum(w for w, f in zip(widths, floor) if w > f)
+        cut = (sum(widths) - total) / free if free else 0
+        widths = [w if w <= f else w - w * cut for w, f in zip(widths, floor)]
     body = [[c for r in cells[head:] if (c := r[i].strip()) and c != MERGED and not _no_value(c)] for i in range(n)]
     right = [numbers_right and bool(b) and sum(map(_is_number, b)) >= 0.6 * len(b) for b in body]
     return ("{\\tablestyle\\begin{longtable}{@{}" + "".join(_col(i, 1, widths, r"\raggedleft" if right[i] else r"\raggedright") for i in range(n))
@@ -439,7 +445,7 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
             out.append(text)
         elif t.type == "table_open":
             h = idx and body[idx - 1].type == "html_block" and TABLE_HEAD.fullmatch(body[idx - 1].content.strip())
-            (head, original), rows, repeat, row = table_head(h or None), [], True, 0
+            (head, original, ratios), rows, repeat, row = table_head(h or None), [], True, 0
             harmonize = tables["header"] == "harmonized" and not original
             for u in body[idx:next(k for k in range(idx, len(body)) if body[k].type == "table_close")]:
                 if u.type == "tr_open":
@@ -449,7 +455,7 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
                     repeat &= len(rows) > head or not any(k.type == "footnote_ref" for k in u.children)  # sinon la note serait répétée
             opening, widths, crowded = _table_open(rows, head, tables["width"] == "natural", tables["numbers_right"],
                                                     len(re.sub(r"\\[a-z]+|[{}]", "", pending)),  # titre sans ses commandes LaTeX
-                                                    tables.get("line", LINE), tables.get("head_scale", 1.0))
+                                                    tables.get("line", LINE), tables.get("head_scale", 1.0), ratios)
             if pending:  # répété avec l'en-tête en haut de chaque page du tableau
                 n, spec = len(widths), _col(0, len(widths), widths, r"\centering", cell=True)
                 opening = (opening[:-len("\\hline\n")] + f"\\multicolumn{{{n}}}{{{spec}}}{{\\bfseries {pending}}}"
