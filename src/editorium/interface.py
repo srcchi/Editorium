@@ -18,7 +18,7 @@ from urllib.parse import unquote
 import yaml
 from markdown_it import MarkdownIt
 
-from . import reglages, revision
+from . import reglages, revision, rubriques
 from .build import ROOT, load_config
 from .importers.odt import MERGED, MISSING_RE, TABLE_HEAD, TABLE_TITLE, table_directive, table_head
 from .mdtex import EM_CLOSE, EM_OPEN, LINE_CHARS, NOINDENT, citations, head_case
@@ -281,6 +281,8 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
         key = reglages._scalar(item.data["titre"])  # entre guillemets si le titre en a besoin (« : », « # »…)
         return f, reglages.set_yaml_value(f.read_text(encoding="utf-8"), ["running_heads", "short", key], value.strip())
     if choice.startswith("rubrique:"):  # mise en page d'un titre répété : rubrics dans la configuration du livre
+        if choice[9:] not in rubriques.MODES:  # sinon la configuration refuserait ensuite tout chargement du livre
+            raise ValueError(f"Mise en page inconnue : {choice[9:]}")
         f = pub / "config" / "publication.yaml"
         key = reglages._scalar(item.data["titre"])
         return f, reglages.set_yaml_value(f.read_text(encoding="utf-8"), ["rubrics", key], choice[9:])

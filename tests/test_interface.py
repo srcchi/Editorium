@@ -148,6 +148,8 @@ def test_repeated_title_answered_in_the_bubble(tmp_path):
     pub = _pub(tmp_path, md="# Un\n\n## Introduction\n\nA.\n\n# Deux\n\n## Introduction\n\nB.\n")
     p = next(p for p in book(pub)["points"] if p["id"].startswith("structure:rubrique:"))
     assert "« Introduction » revient 2 fois" in p["detail"] and p["bloc"] == "texte.md:3" and p["choix"][1]["cle"] == "rubrique:page"
+    with pytest.raises(ValueError, match="inconnue"):
+        decide(pub, p["id"], "rubrique:cousu")
     decide(pub, p["id"], "rubrique:page")
     assert yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8"))["rubrics"] == {"Introduction": "page"}
     assert next(q for q in book(pub)["points"] if q["id"] == p["id"])["choisi"] == "rubrique:page"

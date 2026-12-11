@@ -11,6 +11,7 @@ import yaml
 
 from editorium.build import build
 
+pytestmark = pytest.mark.slow  # 15 livres composés en entier : hors du lancement ordinaire (voir pyproject.toml)
 CORPUS = Path(__file__).parents[1] / "corpus"
 NAMES = sorted(p.name for p in CORPUS.iterdir() if (p / "config").is_dir()) if CORPUS.is_dir() else []  # dépôt public : pas de corpus, rien à tester
 SHORT = ["politzer-revolutions", "salaire-prix-profit"]  # textes courts : testés avec toutes les chartes
