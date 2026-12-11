@@ -68,3 +68,14 @@ def test_invalid_inner_margin_and_gutter(tmp_path, yaml_text, message):
 
 def test_auto_inner_margin_is_valid(tmp_path):
     assert load_config(_pub(tmp_path, "margins_mm: {inner: auto}\n"))["margins_mm"]["inner"] == "auto"
+
+
+def test_bindings(tmp_path):
+    cfg = load_config(_pub(tmp_path / "1", "title: T\nprinting: {binding: spiral, recto_only: true}\n"))
+    assert cfg["printing"]["gutter"]["min_inner_mm"] == 20 and cfg["chapter_start"] == "any" and cfg["printing"]["page_multiple"] == 1
+    assert load_config(_pub(tmp_path / "2", "title: T\nprinting: {binding: saddle}\n"))["printing"]["page_multiple"] == 4
+    assert load_config(_pub(tmp_path / "3", "title: T\nprinting: {binding: saddle, page_multiple: 8}\n"))["printing"]["page_multiple"] == 8  # le livre décide
+    with pytest.raises(SystemExit, match="recto_only"):
+        load_config(_pub(tmp_path / "4", "title: T\nprinting: {binding: perfect, recto_only: true}\n"))
+    with pytest.raises(SystemExit, match="binding"):
+        load_config(_pub(tmp_path / "5", "title: T\nprinting: {binding: cousu}\n"))

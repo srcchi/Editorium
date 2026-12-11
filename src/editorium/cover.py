@@ -1,4 +1,4 @@
-"""Calculs d'impression : tranche et dimensions déployées de la couverture (dos carré collé).
+"""Calculs d'impression : tranche et dimensions déployées de la couverture (dos seulement pour le dos carré collé).
 
 Fonctions pures : le nombre de pages vient du PDF compilé (voir build.py), jamais d'une estimation du texte.
 Base THÉORIQUE : tolérances, rainage et exigences de l'imprimeur restent à vérifier auprès de lui.
@@ -6,14 +6,19 @@ Base THÉORIQUE : tolérances, rainage et exigences de l'imprimeur restent à v�
 import math
 
 
+def sheets(pages: int, printing: dict) -> int:
+    """Feuilles du livre : une par page en recto seul, sinon une pour deux pages."""
+    return pages if printing.get("recto_only") else math.ceil(pages / 2)
+
+
 def spine_mm(pages: int, printing: dict, papers: dict) -> float:
-    """Épaisseur de la tranche (mm) : feuilles x épaisseur déclarée, sinon estimée (voir cover_dimensions)."""
+    """Épaisseur du livre (mm) : feuilles x épaisseur déclarée, sinon estimée (voir cover_dimensions)."""
     inner = printing["interior"]
     paper = papers.get(inner["paper"])
     if paper is None:
         raise SystemExit(f"Papier inconnu : {inner['paper']!r}. Disponibles : {', '.join(sorted(papers))}")
     caliper = inner["caliper_mm"] if inner.get("caliper_mm") is not None else paper["estimated_caliper_mm"]
-    return math.ceil(pages / 2) * caliper
+    return sheets(pages, printing) * caliper
 
 
 def gutter_mm(pages: int, printing: dict, papers: dict) -> float:
@@ -38,16 +43,23 @@ def cover_dimensions(pages: int, trim_w: float, trim_h: float, printing: dict, p
     if not declared:
         warnings.append(f"Épaisseur du papier ESTIMÉE ({caliper} mm/feuille, générique), non garantie : "
                         "renseigner printing.interior.caliper_mm avec la valeur de l'imprimeur.")
-    if pages % 2:
+    if pages % 2 and not printing.get("recto_only"):
         warnings.append(f"Nombre de pages impair ({pages}) : une feuille est comptée en plus.")
+    binding = printing.get("binding", "perfect")
+    if printing.get("max_pages") and pages > printing["max_pages"]:
+        warnings.append(f"{pages} pages : au-delà de {printing['max_pages']}, une brochure agrafée ferme mal (préférer un dos carré collé).")
+    if binding == "spiral":
+        warnings.append("Reliure à spirale : la 1re et la 4e de couverture s'impriment séparément (pas de dos).")
+    elif binding == "none":
+        warnings.append("Sans reliure : pas de couverture à imprimer (le gabarit n'est qu'indicatif).")
     multiple = printing.get("page_multiple", 2)
     if pages % multiple:
         warnings.append(f"Le nombre de pages ({pages}) n'est pas un multiple de {multiple} (contrainte imprimeur).")
-    sheets = math.ceil(pages / 2)
-    spine = sheets * caliper
+    n = sheets(pages, printing)
+    spine = n * caliper if binding == "perfect" else 0  # agrafé, spirale, feuilles : pas de dos
     bleed = printing["bleed_mm"]
     return {
-        "pages": pages, "sheets": sheets,
+        "pages": pages, "sheets": n, "binding": binding, "thickness_mm": round(n * caliper, 3),
         "caliper_mm": caliper, "caliper_source": "declared" if declared else "estimated",
         "spine_mm": round(spine, 3),
         "cover_width_mm": round(2 * trim_w + spine + 2 * bleed, 3),

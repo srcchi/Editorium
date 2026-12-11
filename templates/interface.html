@@ -356,7 +356,7 @@ async function misePage() { // étape « Mise en page » : le chemin vers le PDF
     + point(4, 'PDF du livre', `<p class="detail">Le livre entier, prêt à imprimer (une à quelques minutes).${c ? ` Dernier PDF : <b>${c.pages} pages</b>.` : ''}</p>`,
       '<button class="fort" data-act="pdf-livre">Générer le PDF du livre</button>')
     + point(5, 'Après le PDF', `<p>Pages courtes : ${apres('pages')} question(s) · titres courants trop longs : ${apres('courants')} question(s). Elles viennent du dernier PDF et ne bloquent rien.</p>`
-      + `<p>${c ? `Couverture : dos de <b>${mm(c.spine_mm)} mm</b>, à plat ${mm(c.cover_width_mm)} × ${mm(c.cover_height_mm)} mm. Gabarit : <a href="/couverture.svg" download="couverture.svg">SVG</a> · <a href="/couverture.pdf" download="couverture.pdf">PDF</a>${R.couverture_perimee ? ' (réglages changés depuis : à recalculer)' : ''}.` : 'Couverture : calculée avec le PDF du livre (l’épaisseur du dos dépend du nombre de pages).'}</p>`,
+      + `<p>${c ? `Couverture : ${c.spine_mm ? `dos de <b>${mm(c.spine_mm)} mm</b>` : 'pas de dos (reliure sans dos)'}, à plat ${mm(c.cover_width_mm)} × ${mm(c.cover_height_mm)} mm. Gabarit : <a href="/couverture.svg" download="couverture.svg">SVG</a> · <a href="/couverture.pdf" download="couverture.pdf">PDF</a>${R.couverture_perimee ? ' (réglages changés depuis : à recalculer)' : ''}.` : 'Couverture : calculée avec le PDF du livre (l’épaisseur du dos dépend du nombre de pages).'}</p>`,
       '<button data-etape="pages">Pages courtes</button><button data-etape="courants">Titres courants</button>' + bt('Papier et couverture', 'impression', ''))
     + '</div>';
 }
@@ -479,14 +479,15 @@ async function reglages() { // en onglets ; les travaux longs (comparaison, nomb
       <div class="actions"><input id="r-nouvelle" class="champ" placeholder="Nom de la charte" value="${R.perso.includes(R.charte) ? ech(nomCharte) : ''}"><button data-act="nouvelle-charte">Enregistrer comme charte</button></div></section>`,
     debut: `<p class="detail">Pages avant le texte, propres à ce livre (elles ajoutent des pages : « Compter les pages » le dit).</p>
       ${debut ? `<div class="reg">${debut.champs.map(f => champ(f)).join('')}</div>` : ''}${pages}`,
-    impression: `<h3>Papier</h3><div class="reg">
+    impression: `<p>Reliure : <b>${ech((R.reliures.find(r => r[0] === R.reliure) || [, R.reliure])[1])}</b>${R.recto ? ', recto seul' : ''} ; format ${ech(R.format.replace('x', ' x '))} mm. <button data-act="preparer">Format, reliure, papier, charte…</button></p>
+      <h3>Papier</h3><div class="reg">
       <label class="ligne2">Papier <select id="r-papier">${Object.entries(R.papiers).map(([k, p]) => `<option value="${ech(k)}" ${k === R.papier ? 'selected' : ''}>${ech(k)} (${p.grammage} g)</option>`).join('')}</select></label>
       <label class="ligne2">Épaisseur d'une feuille (mm) <input id="r-epaisseur" class="champ" value="${R.epaisseur == null ? '' : mm(R.epaisseur)}" placeholder="${mm(papier.estimated_caliper_mm)} (estimée)"></label>
       <p class="detail">${R.epaisseur == null ? `Vide : ${mm(papier.estimated_caliper_mm)} mm estimés, sans garantie. Demandez la valeur à l'imprimeur : la tranche en dépend.` : ''}</p>
-      <label class="ligne2">Nombre de pages : multiple de <select id="r-multiple"><option value="2" ${R.multiple === 2 ? 'selected' : ''}>2 (recto verso)</option><option value="4" ${R.multiple === 4 ? 'selected' : ''}>4 (cahiers)</option></select></label></div>
+      ${R.recto ? '' : `<label class="ligne2">Nombre de pages : multiple de <select id="r-multiple"><option value="2" ${R.multiple === 2 ? 'selected' : ''}>2 (recto verso)</option><option value="4" ${R.multiple === 4 ? 'selected' : ''}>4 (cahiers)</option></select></label>`}</div>
       <h3 style="margin-top:18px">Couverture</h3>
       ${R.couverture_perimee ? '<p class="detail">⚠ Réglages changés depuis le calcul : recalculez.</p>' : ''}
-      ${c ? `<p>${c.pages} pages. Tranche : <b>${mm(c.spine_mm)} mm</b>. Couverture à plat : ${mm(c.cover_width_mm)} × ${mm(c.cover_height_mm)} mm (fonds perdus : ${c.bleed_mm} mm).</p>`
+      ${c ? `<p>${c.pages} pages. ${c.spine_mm ? `Tranche : <b>${mm(c.spine_mm)} mm</b>` : `${c.sheets} feuilles, pas de dos`}. Couverture à plat : ${mm(c.cover_width_mm)} × ${mm(c.cover_height_mm)} mm (fonds perdus : ${c.bleed_mm} mm).</p>`
         + (c.warnings || []).map(w => `<p class="detail">⚠ ${ech(w)}</p>`).join('') + '<p>Télécharger le gabarit : <a href="/couverture.svg" download="couverture.svg">SVG</a> · <a href="/couverture.pdf" download="couverture.pdf">PDF</a></p>'
         : '<p class="detail">Pas encore calculée.</p>'}
       <div class="actions"><button data-act="couverture" ${enCours ? 'disabled' : ''} title="Compose le livre entier pour connaître l’épaisseur du dos">${c ? 'Recalculer' : 'Calculer'} la couverture</button></div>`,
@@ -513,6 +514,30 @@ function champ(f) { // un réglage de la charte : saisie selon le type, repère 
     : f.type === 'choix' ? `<select ${id}>${f.arg.map(o => Array.isArray(o) ? o[0] : o).map(o => `<option value="${ech(o)}" ${o === v ? 'selected' : ''}>${ech(nom(o))}</option>`).join('')}</select>`
     : `<input class="champ" size="${f.type === 'texte' ? 28 : 6}" ${id} value="${ech(v == null ? '' : nom(v))}">`;
   return `<label class="ligne2"><span>${ech(f.libelle)}${f.modifie ? ` <span class="detail">(charte : ${ech(nom(f.base))}) <button data-rev="${ech(f.chemin)}">rétablir</button></span>` : ''}</span>${ctl}</label>`;
+}
+async function preparer(nouveau) { // format, reliure, papier, charte : à la création du livre (choix de l'utilisateur), puis depuis ⚙ Réglages
+  const R = await (await fetch('/api/reglages')).json(), dlg = $('#dlg'); dlg.className = 'grand';
+  const opt = (l, v) => l.map(([k, t]) => `<option value="${ech(k)}" ${k === v ? 'selected' : ''}>${ech(t)}</option>`).join('');
+  const formats = R.formats.some(f => f[0] === R.format) ? R.formats : [...R.formats, [R.format, R.format.replace('x', ' x ') + ' mm']];
+  dlg.innerHTML = `<h2>${nouveau ? 'Préparer le livre' : 'Format, reliure, papier, charte'}</h2>
+    <p class="detail">${nouveau ? 'Valeurs proposées : il suffit de valider. ' : ''}Tout se change ensuite dans ⚙ Réglages ; « Compter les pages » montre l’effet sur le nombre de pages.</p><div class="reg">
+    <label class="ligne2">Format du livre <select id="p-format" style="min-width:24em">${opt(formats, R.format)}</select></label>
+    <label class="ligne2">Reliure <select id="p-reliure" style="min-width:24em">${opt(R.reliures, R.reliure)}</select></label>
+    <label class="ligne2" id="p-recto-l">Impression recto seul (sinon recto verso) <input type="checkbox" id="p-recto" ${R.recto ? 'checked' : ''}></label>
+    <label class="ligne2">Papier <select id="p-papier">${opt(Object.entries(R.papiers).map(([k, x]) => [k, `${k} (${x.grammage} g)`]), R.papier)}</select></label>
+    <label class="ligne2">Charte (aspect du livre) <select id="p-charte">${opt(Object.entries(R.chartes).map(([k, t]) => [k, String(t).split(' :')[0]]), R.charte)}</select></label></div>
+    <p class="detail" id="p-note"></p>
+    <div class="actions"><button class="fort" data-act="preparer-ok">Valider</button><button data-act="fermer">${nouveau ? 'Plus tard' : 'Annuler'}</button></div>`;
+  majPreparer(); if (!dlg.open) dlg.showModal();
+}
+function majPreparer(e) { // l'A4 propose la charte « mémoire » (et la quitte) ; recto seul : spirale ou sans reliure seulement
+  const ch = $('#p-charte'), a4 = $('#p-format').value === '210x297';
+  if (e?.target.id === 'p-format' && [...ch.options].some(o => o.value === 'memoire')) {
+    if (a4 && ch.value === 'defaut') ch.value = 'memoire'; else if (!a4 && ch.value === 'memoire') ch.value = 'defaut';
+  }
+  const recto = ['spiral', 'none'].includes($('#p-reliure').value);
+  $('#p-recto-l').hidden = !recto; if (!recto) $('#p-recto').checked = false;
+  $('#p-note').textContent = a4 && ch.value === 'memoire' ? 'A4 : la charte « mémoire » (12 pt, interligne d’un mémoire, marges de 25 mm) est proposée.' : '';
 }
 async function regler(cle, valeur) { if (await poster('/api/reglage', { cle, valeur })) dire('Réglage enregistré.'); return reglages(); }
 function lireFichier(fichier) { return new Promise((ok, ko) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = ko; f.readAsDataURL(fichier); }); }
@@ -684,7 +709,10 @@ document.addEventListener('click', async e => {
   }
   if (d.act === 'apercu' || d.act === 'apercu-livre') return apercu(d.act === 'apercu-livre');
   if (d.ouvrir) { if (await poster('/api/ouvrir', { nom:d.ouvrir })) { etape = null; sec = 0; actif = null; rendre(); suivant(); } return; }
-  if (d.act === 'nouveau') { if (await poster('/api/nouveau', { nom:$('#nouveau').value })) { etape = null; sec = 0; actif = null; rendre(); } return; }
+  if (d.act === 'nouveau') { if (await poster('/api/nouveau', { nom:$('#nouveau').value })) { etape = null; sec = 0; actif = null; rendre(); preparer(true); } return; }
+  if (d.act === 'preparer') return preparer(false);
+  if (d.act === 'preparer-ok') { if (await poster('/api/preparer', { format:$('#p-format').value, reliure:$('#p-reliure').value, recto:$('#p-recto').checked,
+      papier:$('#p-papier').value, charte:$('#p-charte').value })) { $('#dlg').close(); dire('Préparation enregistrée.'); rendre(); } return; }
   if (d.act === 'accueil') { await poster('/api/accueil', {}); edition = null; return rendre(); }
   if (d.act === 'aide') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Aide</h2>
     <ol><li><b>Relire</b> : répondez aux questions de chaque étape (onglets en haut), dans les bulles à droite du texte. Rien ne change sans votre réponse.</li>
@@ -692,7 +720,7 @@ document.addEventListener('click', async e => {
     <li><b>Rechercher</b> (Ctrl+F) : un mot ou une expression dans tout le livre, majuscules comprises ; Entrée pour le suivant ; « Remplacer ici » ou « Tout remplacer » (Ctrl+Z pour annuler).</li>
     <li><b>Bulles</b> : « ? » montre pourquoi la question est posée ; « Autres choix » déplie les réponses plus rares.</li>
     <li><b>Voir</b> : « Aperçu » dans la barre (le chapitre affiché, en quelques secondes) ou « Générer le PDF du livre » en haut à droite (le livre entier, une à quelques minutes, même avant la fin de la relecture).</li>
-    <li><b>Régler</b> : charte, papier, couverture et changement de texte dans ⚙ Réglages.</li></ol>
+    <li><b>Régler</b> : format, reliure (collée, agrafée, spirale ou sans), recto seul, papier, charte (demandés à la création du livre), couverture et changement de texte dans ⚙ Réglages.</li></ol>
     <p class="detail">Tout reste sur votre ordinateur : le texte est le fichier source/*.md du livre.</p><div class="actions"><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
   if (d.act === 'reglages') return reglages();
   if (d.ongletR) { ongletReg = d.ongletR; if (d.groupeR) groupeReg = d.groupeR; return reglages(); }
@@ -803,6 +831,7 @@ document.addEventListener('change', async e => {
       : await poster('/api/plusieurs', { action:'style', style, blocs:S.map(x => ({ bloc:x.id, ancien:x.md })) });
     if (ok) dire(S.length === 1 ? 'Style modifié.' : `Style de ${S.length} paragraphes modifié (Ctrl+Z pour annuler).`); return rendre(); }
   if (e.target.name === 'charte') return regler('style', e.target.value);
+  if (['p-format', 'p-reliure', 'p-charte'].includes(e.target.id)) return majPreparer(e);
   if (e.target.id === 'r-papier') return regler('papier', e.target.value);
   if (e.target.id === 'r-epaisseur') return regler('epaisseur', e.target.value);
   if (e.target.id === 'r-multiple') return regler('multiple', e.target.value);

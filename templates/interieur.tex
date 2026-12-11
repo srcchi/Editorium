@@ -1,4 +1,4 @@
-\documentclass[10pt,twoside,open<<CHAPTER_START>>]{book}
+\documentclass[10pt,<<SIDES>>,open<<CHAPTER_START>>]{book}
 \usepackage{fontspec}
 \setmainfont{<<FONT>>}
 \setsansfont{<<SANSFONT>>}
@@ -39,6 +39,7 @@
 % Pages blanches insérées par \cleardoublepage : vraiment vides (ni folio).
 \makeatletter
 \def\cleardoublepage{\clearpage\if@twoside\ifodd\c@page\else\hbox{}\thispagestyle{empty}\newpage\fi\fi}
+\def\endtitlepage{\newpage}% recto seul : book remettait la numérotation à 1 après la page de titre ; le numéro suit la page réelle
 % Page de partie : seule sur une page de droite, titre centré au milieu EXACT de la page (sans folio), verso blanc.
 % Le titre est centré dans une boîte de la hauteur du texte ; un espace de <<PART_SHIFT>> mm (= marge basse - marge haute)
 % en haut de la boîte le recentre sur la page entière (les marges haute et basse sont inégales).

@@ -1,7 +1,14 @@
 # Profil d'impression par défaut (imprimeur générique). Un profil nommé (profiles/<nom>.yaml) le surcharge,
 # puis la clé `printing:` de config/publication.yaml.
 printing:
-  binding: perfect          # dos carré collé (seule reliure gérée)
+  binding: perfect          # perfect (dos carré collé) | saddle (agrafé, piqûre à cheval) | spiral (spirale, anneaux) | none (feuilles, impression maison)
+  recto_only: false         # true : impression recto seul (spiral ou none) : une feuille par page, marges non inversées, pas de page blanche ajoutée
+  max_pages: null           # au-delà : avertissement (reliure agrafée : la brochure ne ferme plus bien)
+  bindings:                 # ce que chaque reliure change au reste de `printing:` (les réglages `printing:` du livre passent après)
+    perfect: {}
+    saddle: {page_multiple: 4, max_pages: 64, gutter: {base_mm: 2, per_spine_mm: 0, min_inner_mm: 12}}  # pas de dos : marge intérieure fixe
+    spiral: {gutter: {base_mm: 0, per_spine_mm: 0, min_inner_mm: 20}}   # perforations : marge intérieure d'au moins 20 mm
+    none: {gutter: {base_mm: 0, per_spine_mm: 0, min_inner_mm: 0}}      # marge intérieure = extérieure
   interior:
     paper: standard_80      # voir profiles/papiers.yaml
     caliper_mm: 0.10        # épaisseur réelle d'une feuille ; null = estimation générique signalée

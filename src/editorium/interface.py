@@ -1175,6 +1175,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
     actions = {"/api/ouvrir": open_book, "/api/nouveau": new_book, "/api/accueil": home, **actions_import, "/api/apercu": lambda q: lance(apercu, (lambda p, g, i=int(q.get("section", 0)): _book_at(p, i, g)) if q.get("livre") else (lambda p, g, i=int(q.get("section", 0)): _chapter(p, i, g)),
                                               livre=bool(q.get("livre"))),
                "/api/reglage": lambda q: regle(lambda: reglages.set_setting(pub, str(q["cle"]), q["valeur"])),
+               "/api/preparer": lambda q: regle(lambda: reglages.prepare(pub, q)),
                "/api/charte": lambda q: regle(lambda: reglages.set_champ(pub, str(q["chemin"]), q.get("valeur"))),
                "/api/nouvelle-charte": lambda q: regle(lambda: reglages.save_style(pub, str(q.get("nom", "")), bool(q.get("remplacer")))),
                "/api/pages": lambda q: lance(calcul, _whole_book, tache="pages"),

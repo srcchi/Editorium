@@ -57,7 +57,7 @@ def validate(doc, log: str, md: str, cfg: dict) -> list[dict]:
     m = cfg["margins_mm"]
     low = [f"{k} {m[k]} mm" for k in ("outer", "top", "bottom") if m[k] < q["min_outer_mm"]]
     inner = m["inner"] if isinstance(m["inner"], (int, float)) else None  # « auto » : résolue par build, jamais ici
-    if inner is not None and inner < q["min_inner_mm"]:
+    if inner is not None and inner < q["min_inner_mm"] and printing["binding"] == "perfect":  # plancher du dos carré collé
         low.append(f"inner {inner} mm (minimum {q['min_inner_mm']})")
     if low:
         add("warning", "marge_faible", f"marge(s) sous le repère imprimeur : {', '.join(low)}")

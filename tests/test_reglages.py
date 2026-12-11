@@ -122,3 +122,19 @@ def test_save_the_adjusted_style_under_a_name(tmp_path):
     save_style(pub, "Ma charte Lénine", remplacer=True)   # mise à jour de sa propre charte
     assert build.load_config(other)["font"]["size_pt"] == 10 and build.load_config(other)["tables"]["size_scale"] == 0.75
     assert f.read_text(encoding="utf-8").startswith("# Ma charte Lénine : charte personnelle, d'après « Compact »")   # origine gardée
+
+
+def test_prepare_writes_everything_or_nothing(tmp_path):
+    from editorium.reglages import prepare
+    (tmp_path / "config").mkdir()
+    conf = tmp_path / "config" / "publication.yaml"
+    conf.write_text("title: Mémoire\n", encoding="utf-8")
+    prepare(tmp_path, {"charte": "memoire", "format": "210x297", "reliure": "spiral", "recto": True, "papier": "standard_90"})
+    r = read(tmp_path)
+    assert (r["charte"], r["format"], r["reliure"], r["recto"], r["papier"]) == ("memoire", "210x297", "spiral", True, "standard_90")
+    prepare(tmp_path, {"charte": "defaut", "format": "148x210", "reliure": "perfect", "recto": True, "papier": "standard_80"})
+    assert read(tmp_path)["recto"] is False  # recto seul : spirale ou sans reliure seulement
+    before = conf.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="Reliure inconnue"):
+        prepare(tmp_path, {"charte": "memoire", "format": "210x297", "reliure": "cousu", "papier": "standard_80"})
+    assert conf.read_text(encoding="utf-8") == before

@@ -123,15 +123,21 @@ Ordre de priorité : `styles/defaut.yaml` < charte (`style:`) < `publication.yam
 ```yaml
 title: Mon livre
 author: Moi
-style: compromis      # defaut | compact | compromis | aeree | une charte à vous dans styles/
+style: compromis      # defaut | compact | compromis | aeree | memoire | une charte à vous dans styles/
 profile: cahiers      # profil d'impression (profiles/<nom>.yaml)
 numbering: chapters   # none | chapters | sections
 top_level: part       # chapter (défaut : # = chapitre) | part (# = partie, ## = chapitre, ### = section…)
 chapter_start: right  # right (page impaire) | any
 margins_mm: {inner: 22, outer: 15}
 printing:
+  binding: perfect    # perfect (dos carré collé) | saddle (agrafé) | spiral (spirale, anneaux) | none (feuilles, impression maison)
+  recto_only: false   # true (spiral ou none seulement) : recto seul, une feuille par page, pas de page blanche ajoutée
   interior: {paper: standard_90, caliper_mm: 0.105}
 ```
+**Reliures** : seul le dos carré collé a une tranche (couverture 1re + dos + 4e, marge intérieure `auto` selon l'épaisseur). Agrafé :
+pages par multiple de 4, avertissement au-delà de 64 pages, marge intérieure `auto` = extérieure + 2 mm (12 mm au moins). Spirale :
+marge intérieure `auto` de 20 mm au moins, 1re et 4e de couverture séparées. Sans reliure : marge intérieure `auto` = extérieure, pas
+de couverture. Ces valeurs sont dans `profiles/defaut.yaml` (`printing.bindings`) ; les réglages `printing:` du livre passent après.
 **Typographie par niveau** (pour comparer des maquettes) : `headings.levels.<niveau>` avec `part`, `chapter`, `section`,
 `subsection`, `subsubsection` ; chacun accepte `family` (`serif`, `sans` ou le nom d'une police installée, ex.
 `"Libertinus Sans"`), `scale` (taille / corps), `align` (`left`, `center`, `right`, `justify`), `bold`, `italic`. Seuls les
@@ -157,7 +163,7 @@ La liste complète des réglages et leurs valeurs permises : `styles/defaut.yaml
 Une clé inconnue ou une valeur invalide arrête le build avec un message clair.
 
 **Charte par défaut** (`styles/defaut.yaml`) : A5, corps 11 pt, interligne 1,45, alinéa 5 mm, justifié, marges 13 mm extérieure / 18 haut / 20 bas /
-intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes fournies (toutes justifiées) : `compact` (1,2 ; 4 mm), `compromis` (1,35 ; 6 mm), `aeree` (1,55 ; 5 mm) ; elles ne surchargent que ce qui change.
+intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes fournies (toutes justifiées) : `compact` (1,2 ; 4 mm), `compromis` (1,35 ; 6 mm), `aeree` (1,55 ; 5 mm), `memoire` (A4, 12 pt, 1,7 = « interligne 1,5 » de Word, marges 25 mm fixes, alinéa 7 mm, chapitres à gauche sans page blanche avant) ; elles ne surchargent que ce qui change. « Comparer les chartes » compose chacune au format du livre (le format est celui du livre, la charte n'en change que l'allure).
 **Chartes** : copier `styles/compact.yaml` en `styles/macharte.yaml`, ne garder que ce qui change, puis `style: macharte`.
 **Vos chartes** (interface : « ⚙ Réglages » > onglet « Ajuster » > « Enregistrer comme charte ») : la charte du livre et ses
 ajustements (sauf les pages de début, propres au livre) sont enregistrés sous un nom dans `Documents/Editorium/Chartes/<nom>.yaml`, hors du

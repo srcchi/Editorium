@@ -1,0 +1,13 @@
+# Mémoire : conventions universitaires (mémoire, rapport, thèse) : A4, corps 12 pt, « interligne 1,5 » de Word, marges 25 mm.
+# Interligne : celui de Word mesure déjà ~1,17 x le corps en « simple » ; son « 1,5 » vaut ~1,7 ici (interligne / corps).
+# Marge intérieure fixe (25 mm) : pas de calcul selon l'épaisseur (reliure à anneaux, spirale ou feuilles).
+page: {width_mm: 210, height_mm: 297}
+font: {size_pt: 12, leading: 1.7}
+margins_mm: {inner: 25, outer: 25, top: 25, bottom: 25}
+paragraph: {indent_mm: 7}
+chapter_start: any      # chapitre sur une nouvelle page, sans page blanche avant
+headings:
+  levels:
+    chapter: {align: left}
+quality:
+  max_inner_mm: 30      # 25 mm de marge intérieure : l'usage du mémoire, pas une erreur

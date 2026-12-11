@@ -72,3 +72,11 @@ def test_inner_margin_floor_and_growth():
     assert inner_margin_mm(100, 10, printing, papers) == 15          # 10 + 4,25 < 15 : plancher
     assert inner_margin_mm(200, 14, printing, papers) == 19.5       # 14 + 5,5
     assert inner_margin_mm(400, 14, printing, papers) == 22.0       # croît avec l'épaisseur
+
+
+def test_bindings_without_spine_and_recto_only():
+    p = {**PRINTING, "interior": {"paper": "standard_80", "caliper_mm": 0.1}}
+    saddle = cover_dimensions(80, 148, 210, {**p, "binding": "saddle", "max_pages": 64}, PAPERS)
+    assert saddle["spine_mm"] == 0 and saddle["cover_width_mm"] == 302 and any("agrafée" in w for w in saddle["warnings"])
+    recto = cover_dimensions(30, 210, 297, {**p, "binding": "spiral", "recto_only": True}, PAPERS)
+    assert (recto["sheets"], recto["thickness_mm"], recto["spine_mm"]) == (30, 3, 0) and any("spirale" in w for w in recto["warnings"])

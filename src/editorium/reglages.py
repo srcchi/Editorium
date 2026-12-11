@@ -12,7 +12,10 @@ from . import build as _build
 from .build import ROOT, _merge, _yaml, load_config, style_file, style_names
 
 KEYS = {"style": ["style"], "papier": ["printing", "interior", "paper"], "epaisseur": ["printing", "interior", "caliper_mm"],
-        "multiple": ["printing", "page_multiple"]}
+        "multiple": ["printing", "page_multiple"], "reliure": ["printing", "binding"], "recto": ["printing", "recto_only"]}
+# Reliures proposées à la création du livre (choix de l'utilisateur, 2026-12-11) : valeur de `printing.binding`, libellé.
+RELIURES = [["perfect", "Dos carré collé (livre)"], ["saddle", "Agrafée (brochure, jusqu'à 64 pages)"],
+            ["spiral", "Spirale ou anneaux (mémoire, rapport)"], ["none", "Sans reliure (impression maison)"]]
 
 
 def styles() -> dict:
@@ -104,6 +107,10 @@ def set_setting(pub, key: str, value) -> None:
             raise ValueError("Épaisseur en millimètres, par exemple 0,10.") from None
         if value is not None and not 0.03 <= value <= 0.5:
             raise ValueError("Une feuille mesure entre 0,03 et 0,5 mm d'épaisseur.")
+    if key == "reliure" and value not in dict(RELIURES):
+        raise ValueError(f"Reliure inconnue : {value}")
+    if key == "recto":
+        value = bool(value)
     if key == "multiple":
         value = int(value)
         if value not in (2, 4):
@@ -124,7 +131,7 @@ def set_setting(pub, key: str, value) -> None:
 # (listes, notes, qualité) reste à écrire à la main dans config/publication.yaml.
 # Formats courants en France (choix de l'utilisateur, 2026-12-08) : « largeurxhauteur » en mm, libellé.
 FORMATS = [["110x180", "11 x 18 cm (poche)"], ["130x200", "13 x 20 cm"], ["135x215", "13,5 x 21,5 cm"], ["140x205", "14 x 20,5 cm (roman)"],
-           ["148x210", "14,8 x 21 cm (A5)"], ["150x230", "15 x 23 cm"], ["170x240", "17 x 24 cm (essai, manuel)"]]
+           ["148x210", "14,8 x 21 cm (A5)"], ["150x230", "15 x 23 cm"], ["170x240", "17 x 24 cm (essai, manuel)"], ["210x297", "21 x 29,7 cm (A4 : mémoire, rapport)"]]
 
 CHAMPS = [
     ("Texte", [("font.size_pt", "Taille du texte (pt)", "num", (8, 14)), ("font.leading", "Interligne (× taille du texte)", "num", (1.0, 2.0)),
@@ -348,6 +355,25 @@ def save_style(pub, nom: str, remplacer: bool = False) -> str:
     return slug
 
 
+def prepare(pub, q: dict) -> None:
+    """Fenêtre de préparation (création du livre, puis Réglages) : format, reliure, recto seul, papier, charte, écrits ensemble ;
+    une valeur refusée annule tout (le fichier de configuration est rendu tel quel)."""
+    f = Path(pub) / "config" / "publication.yaml"
+    old = f.read_text(encoding="utf-8")
+    try:
+        set_setting(pub, "style", str(q["charte"]))
+        own = _merge(_yaml(ROOT / "styles" / "defaut.yaml"), {} if q["charte"] == "defaut" else _yaml(style_file(str(q["charte"]))))["page"]
+        same = str(q["format"]) == f"{own['width_mm']:g}x{own['height_mm']:g}"
+        set_champ(pub, "page.format", "" if same else str(q["format"]))  # format de la charte : rien d'écrit (pas d'« ajustement »)
+        set_setting(pub, "recto", False)  # avant la reliure : recto seul refusé avec une reliure collée ou agrafée
+        set_setting(pub, "reliure", str(q["reliure"]))
+        set_setting(pub, "recto", bool(q.get("recto")) and q["reliure"] in ("spiral", "none"))
+        set_setting(pub, "papier", str(q["papier"]))
+    except Exception:
+        f.write_text(old, encoding="utf-8", newline="\n")
+        raise
+
+
 def read(pub) -> dict:
     """Ce que la page affiche : charte, papier, épaisseur (déclarée ou estimée), couverture déjà calculée."""
     pub = Path(pub)
@@ -357,6 +383,7 @@ def read(pub) -> dict:
     cover = pub / "output" / "couverture.yaml"
     return {"chartes": styles(), "perso": [n for n in style_names() if not (ROOT / "styles" / f"{n}.yaml").is_file()],
             "tableau": compare_table(), "charte": cfg["style"],"papiers": papers, "papier": inner["paper"], "epaisseur": inner.get("caliper_mm"),
-            "multiple": cfg["printing"]["page_multiple"],
+            "multiple": cfg["printing"]["page_multiple"], "reliures": RELIURES, "reliure": cfg["printing"]["binding"],
+            "recto": cfg["printing"]["recto_only"], "formats": FORMATS, "format": f"{cfg['page']['width_mm']:g}x{cfg['page']['height_mm']:g}",
             "couverture": (yaml.safe_load(cover.read_text(encoding="utf-8")) or {}) if cover.is_file() else None,
             "couverture_perimee": cover.is_file() and (pub / "config" / "publication.yaml").is_file() and (pub / "config" / "publication.yaml").stat().st_mtime > cover.stat().st_mtime}

@@ -95,8 +95,11 @@ def main() -> int:
     pdf = build(a.dossier, a.style, a.profile)
     print(pdf)
     c = yaml.safe_load((pdf.parent / "couverture.yaml").read_text(encoding="utf-8"))
-    print(f"{c['pages']} pages, tranche {c['spine_mm']} mm ({c['caliper_source']}), "
-          f"couverture déployée {c['cover_width_mm']} x {c['cover_height_mm']} mm (fonds perdus {c['bleed_mm']} mm)")
+    if c["binding"] == "perfect":
+        print(f"{c['pages']} pages, tranche {c['spine_mm']} mm ({c['caliper_source']}), "
+              f"couverture déployée {c['cover_width_mm']} x {c['cover_height_mm']} mm (fonds perdus {c['bleed_mm']} mm)")
+    else:  # agrafé, spirale, feuilles : pas de dos
+        print(f"{c['pages']} pages, {c['sheets']} feuilles, épaisseur {c['thickness_mm']} mm ({c['caliper_source']}), reliure {c['binding']}")
     if "inner_margin_mm" in c:
         print(f"marge intérieure {c['inner_margin_mm']} mm : {c['inner_margin']}")
     for w in c["warnings"]:

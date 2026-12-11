@@ -98,8 +98,9 @@ def test_epreuve_spreads_are_verso_recto_at_real_size(tmp_path):
 def test_epreuve_can_be_limited_to_some_page_types(tmp_path):
     pub = _long_publication(tmp_path)
     out = tmp_path / "sortie"
-    planche(pub, ["defaut", "compromis"], out, with_epreuve=True, types=["corps de texte"])      # casse sans importance
+    planche(pub, ["defaut", "memoire"], out, with_epreuve=True, types=["corps de texte"])      # casse sans importance
     with pymupdf.open(out / "epreuve.pdf") as proof:
-        assert [t[1].split(" - ")[:2] for t in proof.get_toc()] == [["defaut", "Corps de texte"], ["compromis", "Corps de texte"]]
+        assert [t[1].split(" - ")[:2] for t in proof.get_toc()] == [["defaut", "Corps de texte"], ["memoire", "Corps de texte"]]
+        assert all(abs(p.rect.width * 25.4 / 72 - 296) < 0.2 for p in proof)  # « memoire » (A4) composé au format du livre (A5)
     with pytest.raises(SystemExit, match="Type de page inconnu : couverture"):
         planche(pub, ["defaut"], tmp_path / "x", with_epreuve=True, types=["Couverture"])

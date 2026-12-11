@@ -12,7 +12,7 @@ CHOICES = {
     ("toc", "depth"): ("chapter", "section", "subsection"),
     ("chapter_start",): ("right", "any"),
     ("headings", "align"): ("left", "center"),
-    ("printing", "binding"): ("perfect",),
+    ("printing", "binding"): ("perfect", "saddle", "spiral", "none"),
     ("tables", "width"): ("natural", "full"),
     ("tables", "header"): ("harmonized", "original"),
     ("images", "placement"): ("here", "float"),
@@ -22,7 +22,7 @@ CHOICES = {
     ("running_heads", "style"): ("italic", "smallcaps", "upright"),
     ("running_heads", "folio"): ("bottom", "head"),
 }
-BOOLS = [("margins_follow_format",), ("justify",), ("even_pages",), ("ragged_bottom",), ("front", "half_title"), ("front", "title_page"), ("front", "legal"), ("quotes", "italic"), ("quotes", "inline_italic"), ("tables", "numbers_right")]
+BOOLS = [("margins_follow_format",), ("justify",), ("even_pages",), ("ragged_bottom",), ("front", "half_title"), ("front", "title_page"), ("front", "legal"), ("quotes", "italic"), ("quotes", "inline_italic"), ("tables", "numbers_right"), ("printing", "recto_only")]
 POSITIVE = [("page", "width_mm"), ("page", "height_mm"), ("font", "size_pt"), ("headings", "h1_scale"), ("headings", "part_scale"), ("lists", "indent_mm"),
             ("headings", "h2_scale"), ("footnotes", "size_scale"), ("tables", "size_scale"), ("tables", "head_scale"), ("images", "max_height"), ("quality", "min_image_dpi"), ("running_heads", "size_scale"),
             ("printing", "page_multiple")]
@@ -109,6 +109,11 @@ def check_config(cfg: dict, reference: dict) -> None:
             errs.append("margins_mm.inner doit être un nombre >= 0 ou auto (marge de reliure calculée selon l'épaisseur)")
         errs += [f"front.{k} doit être un texte" for k in ("subtitle", "translator", "publisher", "copyright", "isbn", "legal_deposit", "printer")
                  if not isinstance(cfg["front"][k], str)]
+        pr = cfg["printing"]
+        if pr["recto_only"] is True and pr["binding"] in ("perfect", "saddle"):
+            errs.append("printing.recto_only : une reliure collée ou agrafée s'imprime recto verso (recto seul : binding spiral ou none)")
+        if pr["max_pages"] is not None and not (_number(pr["max_pages"]) and pr["max_pages"] > 0):
+            errs.append("printing.max_pages doit être un nombre > 0 ou null")
         if cfg["front"]["legal"] and not cfg["front"]["title_page"]:
             errs.append("front.legal : les mentions légales vont au verso de la page de titre (activer front.title_page)")
         errs += _levels(cfg["headings"].get("levels")) + _rubrics(cfg.get("rubrics"))

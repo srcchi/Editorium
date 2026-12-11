@@ -68,9 +68,13 @@ def load_config(pub: Path, style: str | None = None, profile: str | None = None,
         cfg = _merge(cfg, _yaml(path))
     profile = profile or own.get("profile", "defaut")
     cfg["printing"] = _load_printing(profile)
+    binding = (own.get("printing") or {}).get("binding", cfg["printing"]["binding"])
+    cfg["printing"] = _merge(cfg["printing"], (cfg["printing"]["bindings"] or {}).get(binding) or {})  # ce que la reliure change
     cfg = _merge(cfg, own)
     cfg["style"], cfg["profile"] = style, profile
     check_config(cfg, reference)
+    if cfg["printing"]["recto_only"]:  # recto seul : ni page blanche avant un chapitre, ni nombre de pages pair
+        cfg["chapter_start"], cfg["even_pages"], cfg["printing"]["page_multiple"] = "any", False, 1
     if cfg["margins_follow_format"] and follow_format:
         scale_margins(cfg)
     return cfg
@@ -234,6 +238,7 @@ def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
     vals = {**part_vals, "TOC": toc_tex if toc["position"] == "end" else "", "TOC_START": toc_tex if toc["position"] == "start" else "", "TOC_DEPTH": {"chapter": 0, "section": 1, "subsection": 2}[toc["depth"]],
             "TOC_CH_INDENT": ch, "TOC_SEC_INDENT": "2.5em" if part else "1.5em", "TOC_SUB_INDENT": "4.5em" if part else "3.5em", "HEADINGS": heads, "PARINDENT": "" if ind is None else f"\\setlength{{\\parindent}}{{{ind}mm}}",
             "SECNUMDEPTH": _NUMBERING[cfg["numbering"]] - (cfg["numbering"] == "none" and part), "CHAPTER_START": _CHAPTER_START[cfg["chapter_start"]],
+            "SIDES": "oneside" if cfg["printing"]["recto_only"] else "twoside",
             "END_PAGES": ("\\cleardoublepage" if cfg["even_pages"] else "\\clearpage") + _BLANK_PAGE * extra_blank,
             "SANSFONT": f["sans"], "PAGE_BOTTOM": r"\raggedbottom" if cfg["ragged_bottom"] else r"\flushbottom",
             "H1": round(s * specs["chapter"]["scale"], 2), "H1L": round(s * specs["chapter"]["scale"] * 1.2, 2),
@@ -495,7 +500,9 @@ def build(pub, style: str | None = None, profile: str | None = None, progress=No
     cover = cover_dimensions(pages, page["width_mm"], page["height_mm"], cfg["printing"], papers)
     if auto:
         cover["inner_margin_mm"] = m["inner"]
-        cover["inner_margin"] = "calculée (extérieure + supplément de reliure selon la tranche)"
+        cover["inner_margin"] = ("calculée (extérieure + supplément de reliure selon la tranche)" if cover["binding"] == "perfect"
+                                 else f"fixée par la reliure ({cover['binding']} : extérieure + {cfg['printing']['gutter']['base_mm']} mm, "
+                                      f"{cfg['printing']['gutter']['min_inner_mm']} mm au moins)")
         if cover["caliper_source"] == "estimated":
             cover["warnings"].append("La marge intérieure calculée repose sur une épaisseur de papier ESTIMÉE, non garantie.")
         if not converged:

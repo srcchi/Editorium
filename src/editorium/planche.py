@@ -10,6 +10,7 @@ import pymupdf
 import yaml
 
 from .build import ROOT, build, load_config, style_names
+from .reglages import set_yaml_value
 from .validator import _headings, _norm
 
 _NAMES = {"part": ("Partie", "Chapitre", "Section", "Sous-section"),
@@ -147,9 +148,15 @@ def planche(pub, styles: list[str] | None = None, out_dir=None, with_epreuve: bo
     out.mkdir(parents=True)
     md = "\n".join(p.read_text(encoding="utf-8") for p in sorted((pub / "source").glob("*.md")))
     results = []
+    page = load_config(pub)["page"]  # le format est celui du livre : chaque charte n'en change que l'allure (memoire = A4 seulement par défaut)
     for i, style in enumerate(styles):
         copy = work / style
         shutil.copytree(pub, copy, ignore=shutil.ignore_patterns("output", "reference", "*.odt", "*.docx", "*.rtf", "*.pdf"))
+        conf = copy / "config" / "publication.yaml"
+        text = conf.read_text(encoding="utf-8")
+        for key in ("width_mm", "height_mm"):
+            text = set_yaml_value(text, ["page", key], page[key])
+        conf.write_text(text, encoding="utf-8")
         res = {"style": style, "ok": False, "pages": 0, "issues": "-", "picks": [], "pdf": None, "width": 1, "height": 1}
         try:
             pdf = build(copy, style, progress=progress and (lambda f, i=i: progress((i + f) / len(styles))))
