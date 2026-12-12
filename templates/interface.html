@@ -20,6 +20,8 @@ h1, h2, p { margin:0; }
 header { background:var(--panneau); border-bottom:1px solid var(--trait); padding:10px 18px; display:flex; gap:10px 22px; align-items:center; flex-wrap:wrap; }
 header h1 { font-size:17px; }
 header .auteur { color:var(--doux); }
+.groupe-o { display:inline-flex; gap:6px; align-items:center; }
+.sep-o { display:inline-block; width:1px; height:22px; background:var(--trait); margin:0 4px; vertical-align:middle; }
 .jauge { display:flex; align-items:center; gap:8px; color:var(--doux); font-size:13px; white-space:nowrap; }
 .jauge b { color:var(--encre); font-variant-numeric:tabular-nums; min-width:38px; }
 progress { width:110px; height:8px; appearance:none; border:0; border-radius:4px; background:var(--trait); overflow:hidden; }
@@ -29,6 +31,11 @@ progress::-moz-progress-bar { background:var(--vert); }
 nav { background:var(--panneau); border-bottom:1px solid var(--trait); display:flex; padding:0 12px; overflow-x:auto; flex:none; }
 nav button { border:0; border-radius:0; border-bottom:3px solid transparent; padding:9px 13px 7px; white-space:nowrap; background:none; }
 nav button[aria-current=step] { border-bottom-color:var(--vert); font-weight:600; }
+header nav { background:none; border:0; padding:0; gap:4px; align-items:center; color:var(--doux); }
+header nav button { padding:2px 4px; border:0; color:var(--vert); text-decoration:underline; text-underline-offset:2px; }
+#etapes { flex-wrap:wrap; overflow:visible; }
+#etapes .groupe { align-self:center; color:var(--doux); font-size:12px; text-transform:uppercase; letter-spacing:.05em; padding:0 6px 0 10px; }
+#etapes .sous button { font-size:13px; }
 nav small { color:var(--doux); font-weight:400; margin-left:5px; font-variant-numeric:tabular-nums; }
 #bandeau { background:var(--vert-clair); padding:7px 18px; display:flex; gap:6px 14px; align-items:center; flex-wrap:wrap; font-size:14px; }
 #bandeau > :first-child { margin-right:auto; }
@@ -176,13 +183,13 @@ details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font
 </style>
 </head>
 <body>
-<header><button id="accueil-bt" data-act="accueil" hidden>← Mes livres</button><h1 id="titre">Chargement…</h1><span class="auteur" id="auteur"></span>
+<header><nav id="fil" aria-label="Vous êtes ici"></nav><h1 id="titre">Chargement…</h1><span class="auteur" id="auteur"></span>
   <span class="jauge">Questions traitées <progress id="j1" max="100"></progress><b id="j1b"></b></span>
   <span class="jauge">Texte relu <progress id="j2" max="100"></progress><b id="j2b"></b></span>
   <span class="outils" id="outils"><button class="icone" data-act="annmodif" aria-label="Annuler">↶</button><button class="icone" data-act="retablir" aria-label="Rétablir">↷</button>
-    <button data-act="chercher" title="Rechercher et remplacer dans tout le livre (Ctrl+F)">Rechercher</button><button data-act="notes" title="Les notes de bas de page trouvées dans le livre">Notes</button><button data-act="historique" title="Voir les modifications du texte et en annuler une">Historique</button>
-    <button data-act="pdf-livre" title="Compose le livre entier (une à quelques minutes)">Générer le PDF du livre</button><button data-act="reglages">⚙ Réglages</button>
-    <button class="rond" data-act="aide" aria-label="Aide" title="Aide">?</button></span></header>
+    <span class="groupe-o" role="group" aria-label="Texte"><button data-act="chercher" title="Rechercher et remplacer dans tout le livre (Ctrl+F)">Rechercher</button><button data-act="notes" title="Les notes de bas de page trouvées dans le livre">Notes</button><button data-act="historique" title="Voir les modifications du texte et en annuler une">Historique</button></span><span class="sep-o"></span>
+    <span class="groupe-o" role="group" aria-label="Livre"><button data-act="pdf-livre" title="Compose le livre entier (une à quelques minutes)">Générer le PDF du livre</button><button data-act="reglages">⚙ Réglages</button>
+    <button class="rond" data-act="aide" aria-label="Aide" title="Aide">?</button></span></span></header>
 <nav id="etapes" aria-label="Étapes"></nav>
 <div id="bandeau"></div>
 <div id="corps"><aside id="plan" aria-label="Plan du livre"></aside><div id="feuille"><div id="colonne"></div></div></div>
@@ -231,9 +238,16 @@ async function poster(chemin, q) {
 const ordre = p => p.bloc && p.bloc in L.ou ? L.ou[p.bloc] * 1e6 + L.sections[L.ou[p.bloc]].blocs.findIndex(b => b.id === p.bloc) : -1;
 const liste = () => L.points.filter(p => p.etape === etape && (compte(p) || pistes)).sort((a, b) => ordre(a) - ordre(b));
 
+const APRES = ['pages', 'courants']; // étapes nourries par le dernier PDF : regroupées sous « Après le PDF »
+let retourNotes = null; // après « Voir dans … » depuis les notes : bouton de retour à la liste
 let ongletAccueil = 'livres'; // page d'accueil : Atelier des livres | Atelier des chartes
+// fil d'Ariane : chaque niveau au-dessus de l'écran affiché est cliquable (sans bibliothèque, l'interface n'a qu'un livre : pas de retour)
+function fil() {
+  const n = L.accueil ? [] : [['Editorium', ''], L.atelier ? ['Atelier des chartes', 'chartes'] : ['Atelier des livres', 'livres']];
+  $('#fil').innerHTML = L.bibliotheque && n.length ? n.map(([t, k]) => `<button data-fil="${k}">${t}</button>`).join(' › ') + ' ›' : '';
+}
 function accueil() { // liste des livres (Documents/Editorium) : ouvrir ou en créer un
-  $('#titre').textContent = 'Editorium'; $('#auteur').textContent = ''; document.title = 'Editorium';
+  $('#titre').textContent = ongletAccueil === 'chartes' ? 'Atelier des chartes' : 'Atelier des livres'; $('#auteur').textContent = ''; document.title = 'Editorium';
   $('#etapes').innerHTML = $('#bandeau').innerHTML = $('#plan').innerHTML = '';
   $$('.jauge').forEach(e => e.hidden = true);
   const onglets = `<div class="onglets-r" role="tablist">` + [['livres', 'Atelier des livres'], ['chartes', 'Atelier des chartes']]
@@ -253,7 +267,7 @@ function accueil() { // liste des livres (Documents/Editorium) : ouvrir ou en cr
     + `<input type="file" id="fichier-livre" accept=".odt,.docx,.rtf,.txt,.epub,.pdf" hidden></div>`;
 }
 function rendre() {
-  $('#accueil-bt').hidden = !L.bibliotheque;
+  fil(); if (etape === 'mise') retourNotes = null;
   $$('.jauge').forEach(e => e.hidden = !!(L.accueil || L.atelier));
   $('#outils').hidden = !!L.accueil;
   const h = L.historique?.[0], r = L.retablir?.[0], [ann, ret] = $$('#outils .icone');
@@ -274,9 +288,14 @@ function rendre() {
   const lu = L.sections.filter(s => L.relu.includes(s.nom)).reduce((n, s) => n + poids(s), 0);
   [['j1', tous.length ? faits / tous.length : 1], ['j2', total ? lu / total : 0]].forEach(([k, v]) => { v = Math.floor(100 * v); $('#' + k).value = v; $('#' + k + 'b').textContent = v + ' %'; });
   $('#titre').textContent = L.titre; $('#auteur').textContent = L.auteur; document.title = L.titre + ' — relecture';
-  if (L.atelier) { $('#titre').textContent = document.title = 'Atelier des chartes'; $('#auteur').textContent = 'texte d’essai : ' + L.titre; }
-  $('#etapes').innerHTML = Object.entries(L.etapes).map(([k, nom], i) => { const l = tous.filter(p => p.etape === k), x = l.filter(fait).length;
-    return `<button data-etape="${k}" ${k === etape ? 'aria-current="step"' : ''}>${i + 1}. ${ech(nom)}<small>${k === 'mise' ? 'charte, format, PDF' : !l.length ? 'aucune question' : x === l.length ? 'terminé' : x + ' / ' + l.length}</small></button>`; }).join('');
+  if (L.atelier) { $('#titre').textContent = 'Texte d’essai'; document.title = 'Atelier des chartes'; $('#auteur').textContent = L.titre; }
+  const etat = ks => { const l = tous.filter(p => ks.includes(p.etape)), x = l.filter(fait).length; return !l.length ? 'aucune question' : x === l.length ? 'terminé' : x + ' / ' + l.length; };
+  const onglet = (k, nom, ks = [k], sous) => `<button data-etape="${k}" ${ks.includes(etape) ? 'aria-current="step"' : ''}>${nom}${sous ? '' : `<small>${k === 'mise' ? 'charte, format, PDF' : etat(ks)}</small>`}</button>`;
+  const ks = Object.keys(L.etapes), releve = ks.filter(k => k !== 'mise' && !APRES.includes(k)), apres = ks.filter(k => APRES.includes(k));
+  $('#etapes').innerHTML = '<span class="groupe">Relecture</span>' + releve.map((k, i) => onglet(k, `${i + 1}. ${ech(L.etapes[k])}`)).join('')
+    + '<span class="groupe">Livre</span>' + onglet('mise', `${releve.length + 1}. ${ech(L.etapes.mise)}`)
+    + (apres.length ? onglet(apres[0], `${releve.length + 2}. Après le PDF`, apres)
+      + (apres.includes(etape) ? '<span class="sous">' + apres.map(k => onglet(k, '› ' + ech(L.etapes[k]), [k], true)).join('') + '</span>' : '') : '');
   if (L.atelier) $('#etapes').innerHTML = `<p class="detail atelier">1. Choisissez une charte. 2. Ajustez-la (⚙ Réglages > Ajuster). 3. Vérifiez (Aperçu, fascicule d’essai). 4. « Enregistrer comme nouvelle charte » : elle servira pour tous vos livres.</p>`
     + `<button data-etape="mise" ${etape === 'mise' ? 'aria-current="step"' : ''}>Charte et mise en page<small>charte, format, PDF</small></button>`;
   const ici = new Set(L.sections[sec].blocs.map(b => b.id)); sel = edition ? [edition] : sel.filter(id => ici.has(id));
@@ -291,6 +310,7 @@ function bandeau() { // barre d'outils : à gauche, ce qui agit sur les paragrap
     + (etape === 'titres' && lot ? `<button data-act="comparer" ${fait(lot) ? '' : 'class="fort"'}>${fait(lot) ? 'Revoir' : 'Valider'} les titres</button>` : '')
     + (caches && !pistes ? `<button data-act="pistes" title="Questions où le moteur doute peu : non comptées, à voir si vous voulez">Voir ${caches} question${caches > 1 ? 's' : ''} peu probable${caches > 1 ? 's' : ''}</button>` : '')
     + (l.length ? `<button data-act="prec" ${o < 1 ? 'disabled' : ''} aria-label="Question précédente" title="Question précédente">←</button><span class="compte">${o < 0 ? '–' : o + 1} / ${l.length}</span><button data-act="suiv" ${o === l.length - 1 || !reste ? 'disabled' : ''} aria-label="Question suivante" title="Question suivante">→</button>` : '')
+    + (retourNotes ? `<button data-act="notes" title="Revenir à la liste des notes">↩ Retour aux notes</button>` : '')
     + `<span class="sep"></span><button data-act="apercu" title="Le chapitre affiché, mis en page, en quelques secondes">Aperçu</button>`
     + (!L.atelier && Object.keys(L.etapes).indexOf(etape) < Object.keys(L.etapes).length - 1 ? `<button ${reste ? 'title="Les questions restantes attendront : on peut y revenir à tout moment"' : 'class="fort"'} data-act="etape-suiv">Étape suivante →</button>` : '')
     + '</div>';
@@ -363,7 +383,7 @@ async function misePage() { // étape « Mise en page » : le chemin vers le PDF
     + point(1, `Charte : « ${ech(nomCharte)} »`, `<p class="detail">${ech((R.chartes[R.charte] || '').split(' :').slice(1).join(' :').split('. ')[0].replace(/\.?\s*$/, '.'))}</p>`
       + `<p>Pour choisir : <b>compter les pages</b> de chaque charte (le livre entier, plusieurs minutes), ou <b>imprimer un fascicule d’essai</b> (8 pages en livret, quelques secondes par charte) pour juger l’aspect sur papier.</p>`
       + (res.length ? `<p>Pages : ${res.map(x => `${ech((R.chartes[x.charte] || x.charte).split(' :')[0])} <b>${x.ok ? x.pages + ' p.' : 'échec'}</b>`).join(' · ')} — <a href="/planche.pdf" target="_blank">voir les chartes côte à côte</a></p>` : ''),
-      bt(res.length ? 'Choisir la charte' : 'Comparer les chartes', 'charte', '', !res.length))
+      bt(res.length ? 'Choisir la charte' : 'Compter les pages de chaque charte', 'charte', '', !res.length))
     + point(2, 'Format et titres courants', `<p>${ech(lib(f['page.format']))} · en haut des pages : ${ech(lib(f['running_heads.left']))} à gauche, ${ech(lib(f['running_heads.right']))} à droite · numéro de page ${ech(lib(f['running_heads.folio']))}.</p>`,
       bt('Changer le format', 'ajuster', 'Page') + bt('Changer les titres courants', 'ajuster', 'Titres courants') + bt('Autres ajustements', 'ajuster', ''))
     + point(3, 'Pages de début', `<p>${debut.length ? debut.map(x => ech(x.libelle)).join(', ') : 'Une page de titre simple (titre et auteur) et son verso blanc. Faux-titre, page de titre complète, mentions légales : à ajouter ici.'}</p>`, bt('Changer', 'debut', ''))
@@ -533,6 +553,7 @@ function champ(f) { // un réglage de la charte : saisie selon le type, repère 
     : `<input class="champ" size="${f.type === 'texte' ? 28 : 6}" ${id} value="${ech(v == null ? '' : nom(v))}">`;
   return `<label class="ligne2"><span>${ech(f.libelle)}${f.modifie ? ` <span class="detail">(charte : ${ech(nom(f.base))}) <button data-rev="${ech(f.chemin)}">rétablir</button></span>` : ''}</span>${ctl}</label>`;
 }
+let prepDepuisReglages = false;
 async function preparer(nouveau) { // format, reliure, papier, charte : à la création du livre (choix de l'utilisateur), puis depuis ⚙ Réglages
   const R = await (await fetch('/api/reglages')).json(), dlg = $('#dlg'); dlg.className = 'grand';
   const opt = (l, v) => l.map(([k, t]) => `<option value="${ech(k)}" ${k === v ? 'selected' : ''}>${ech(t)}</option>`).join('');
@@ -544,7 +565,8 @@ async function preparer(nouveau) { // format, reliure, papier, charte : à la cr
     <label class="ligne2" id="p-recto-l">Imprimer d’un seul côté de la feuille (sinon recto verso) <input type="checkbox" id="p-recto" ${R.recto ? 'checked' : ''}></label>
     <label class="ligne2">Papier <select id="p-papier">${opt(Object.entries(R.papiers).map(([k, x]) => [k, `${k} (${x.grammage} g)`]), R.papier)}</select></label>
     <label class="ligne2">Charte (l’aspect du livre) <select id="p-charte">${opt(Object.entries(R.chartes).map(([k, t]) => [k, String(t).split(' :')[0]]), R.charte)}</select></label></div>
-    <div class="actions"><button class="fort" data-act="preparer-ok">Valider</button><button data-act="fermer">${nouveau ? 'Plus tard' : 'Annuler'}</button></div>`;
+    <div class="actions"><button class="fort" data-act="preparer-ok">Valider</button>${nouveau ? '<button data-act="fermer">Plus tard</button>' : '<button data-act="reglages">← Retour aux réglages</button>'}</div>`;
+  prepDepuisReglages = !nouveau;
   majPreparer(); if (!dlg.open) dlg.showModal();
 }
 function majPreparer() { // recto seul : spirale ou sans reliure seulement
@@ -703,7 +725,7 @@ document.addEventListener('click', async e => {
     if (rep) dire(`Remplacé ${rep.n} fois${d.act === 'c-un' ? ' dans ce paragraphe' : ''}. Ctrl+Z pour annuler.`);
     trouver(); return C.liste.length && d.act === 'c-un' ? allerA(Math.max(C.i, 0)) : rendre(); // le paragraphe remplacé sort de la liste : on va au suivant
   }
-  if (d.act === 'notes') { // chaque note, avec le paragraphe qui l'appelle (sinon elles n'existent qu'au PDF)
+  if (d.act === 'notes') { retourNotes = null; bandeau(); // chaque note, avec le paragraphe qui l'appelle (sinon elles n'existent qu'au PDF)
     const ns = Object.keys(L.notes).sort((a, b) => (parseInt(a) - parseInt(b)) || a.localeCompare(b));
     const ou = n => L.sections.flatMap((s, k) => s.blocs.filter(b => b.md.includes(`[^${n}]`)).map(b => ({ sec:k, id:b.id, nom:s.nom })))[0];
     $('#dlg').className = 'grand'; $('#dlg').innerHTML = `<h2>Notes de bas de page (${ns.length})</h2>`
@@ -716,7 +738,7 @@ document.addEventListener('click', async e => {
   if (d.noteAller) { const n = d.noteAller, k = L.sections.findIndex(s => s.blocs.some(b => b.md.includes(`[^${n}]`)));
     if (k < 0) return; $('#dlg').close();
     if (etape === 'mise') etape = Object.keys(L.etapes)[0];
-    const id = L.sections[k].blocs.find(b => b.md.includes(`[^${n}]`)).id; sec = k; actif = null; sel = [id]; rendre();
+    const id = L.sections[k].blocs.find(b => b.md.includes(`[^${n}]`)).id; sec = k; actif = null; sel = [id]; retourNotes = n; rendre();
     return document.getElementById(id)?.scrollIntoView({ block:'center' }); }
   if (d.act === 'historique') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Modifications du texte</h2><p class="detail">La plus récente en haut. En annuler une ne touche pas aux autres.</p>`
       + L.historique.map(h => `<p>${ech(h.quoi)}${h.detail ? ' : ' + sup(h.detail) : ''} <span class="detail">${sup(ou(h))}</span> <button data-annuler="${h.rang}">Annuler</button></p>`).join('') + '<div class="actions"><button data-act="fermer">Fermer</button></div>'; return $('#dlg').showModal(); }
@@ -737,13 +759,13 @@ document.addEventListener('click', async e => {
   if (d.act === 'apercu' || d.act === 'apercu-livre') return apercu(d.act === 'apercu-livre');
   if (d.ouvrir) { if (await poster('/api/ouvrir', { nom:d.ouvrir })) { etape = null; sec = 0; actif = null; rendre(); suivant(); } return; }
   if (d.accueil) { ongletAccueil = d.accueil; return rendre(); }
+  if ('fil' in d) { if (d.fil) ongletAccueil = d.fil; await poster('/api/accueil', {}); edition = null; retourNotes = null; return rendre(); }
   if (d.act === 'atelier' || d.atelier) { if (await poster('/api/atelier', d.atelier ? { charte:d.atelier } : {})) { etape = 'mise'; sec = 0; actif = null; rendre(); } return; }
   if (d.act === 'nouveau') { if (await poster('/api/nouveau', { nom:$('#nouveau').value })) { etape = null; sec = 0; actif = null; rendre(); preparer(true); } return; }
   if (d.act === 'preparer') return preparer(false);
   if (d.act === 'reliure-conseil') return regler('reliure', d.reliure);
   if (d.act === 'preparer-ok') { if (await poster('/api/preparer', { format:$('#p-format').value, reliure:$('#p-reliure').value, recto:$('#p-recto').checked,
-      papier:$('#p-papier').value, charte:$('#p-charte').value })) { $('#dlg').close(); dire('Préparation enregistrée.'); rendre(); } return; }
-  if (d.act === 'accueil') { await poster('/api/accueil', {}); edition = null; return rendre(); }
+      papier:$('#p-papier').value, charte:$('#p-charte').value })) { dire('Préparation enregistrée.'); if (prepDepuisReglages) return reglages(); $('#dlg').close(); rendre(); } return; }
   if (d.act === 'aide') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Aide</h2>
     <ol><li><b>Répondre</b> : les questions de chaque étape (onglets en haut) sont dans les bulles, à droite du texte. Rien ne change sans votre réponse. « ? » dit pourquoi la question est posée.</li>
     <li><b>Choisir un paragraphe</b> : un clic. Maj+clic : une série ; Ctrl+clic : en ajouter un ; Échap : aucun.</li>
