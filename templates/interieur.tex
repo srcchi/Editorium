@@ -58,6 +58,9 @@
 \renewcommand*\l@chapter[2]{\addpenalty{-\@highpenalty}\addvspace{0.3em \@plus\p@}\@dottedtocline{0}{<<TOC_CH_INDENT>>}{1.8em}{#1}{#2}}
 \renewcommand*\l@section{\@dottedtocline{1}{<<TOC_SEC_INDENT>>}{2.4em}}
 \renewcommand*\l@subsection{\@dottedtocline{2}{<<TOC_SUB_INDENT>>}{3.2em}}
+% Titre suivi d'un tableau : longtable passe à la page suivante si son en-tête et sa 1re ligne ne tiennent pas, et le titre restait
+% seul en bas de page ; s'il manque #1 lignes, le titre part avec le tableau.
+\newcommand\avanttableau[1]{\par\begingroup\dimen@#1\baselineskip\advance\dimen@\pagetotal\ifdim\dimen@>\pagegoal\vfil\penalty-\@M\fi\endgroup}
 \makeatother
 \title{<<TITLE>>}
 \author{<<AUTHOR>>}

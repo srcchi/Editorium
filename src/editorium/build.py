@@ -437,17 +437,21 @@ def _body(cfg: dict, texts: list[str], files: dict | None = None, heads: dict | 
                                q["guillemets"] == "auto", answers(cfg["rubrics"]), tables, figures, heads) for t in texts)
 
 
-def preview(pub, md: str, progress=None) -> tuple[Path, int]:
-    """PDF provisoire d'un extrait (un chapitre) dans output/apercu/ : même charte que le livre, mais marge intérieure estimée sans
-    connaître la tranche, pas de pages blanches d'imprimeur, numéros de page et de note comptés depuis l'extrait. Renvoie (pdf, pages)."""
+def preview(pub, md: str, progress=None, style: str | None = None, out: Path | None = None) -> tuple[Path, int]:
+    """PDF provisoire d'un extrait (un chapitre) dans output/apercu/ (ou `out`) : charte du livre (ou `style`, au format du livre, avec
+    ses ajustements), mais marge intérieure estimée sans connaître la tranche, pas de pages blanches d'imprimeur, numéros de page et de
+    note comptés depuis l'extrait. Renvoie (pdf, pages)."""
     import pymupdf
 
     pub = Path(pub).resolve()
-    cfg = load_config(pub)
+    cfg = load_config(pub, style)
+    if style:  # shortcut: format du livre imposé après coup (marges proportionnelles non recalculées), à revoir si une charte change de format
+               # comme la planche : le format est celui du livre, la charte n'en change que l'allure
+        cfg["page"] = {**cfg["page"], **{k: load_config(pub)["page"][k] for k in ("width_mm", "height_mm")}}
     m = cfg["margins_mm"]
     if m["inner"] == "auto":
         m["inner"] = inner_margin_mm(0, m["outer"], cfg["printing"], _yaml(ROOT / "profiles" / "papiers.yaml"))
-    out = pub / "output" / "apercu"
+    out = Path(out) if out else pub / "output" / "apercu"
     out.mkdir(parents=True, exist_ok=True)
     tex = out / "interieur.tex"
     files = prepare_images(pub, out, [md], cfg["quality"]["min_image_dpi"])

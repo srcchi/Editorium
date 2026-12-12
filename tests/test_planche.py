@@ -110,3 +110,29 @@ def test_epreuve_can_be_limited_to_some_page_types(tmp_path):
         assert all(abs(p.rect.width * 25.4 / 72 - 296) < 0.2 for p in proof)  # double page A5 à taille réelle
     with pytest.raises(SystemExit, match="Type de page inconnu : couverture"):
         planche(pub, ["defaut"], tmp_path / "x", with_epreuve=True, types=["Couverture"])
+
+
+def test_booklet_page_order():
+    """8 pages en un cahier : feuille 1 (8|1, 2|7), feuille 2 (6|3, 4|5) ; pliées et emboîtées, elles se suivent."""
+    from editorium.planche import cahier_order
+    assert cahier_order(8) == [(8, 1), (2, 7), (6, 3), (4, 5)]
+    assert cahier_order(4) == [(4, 1), (2, 3)]
+
+
+def test_booklet_with_two_charters(tmp_path):
+    """Fascicule d'essai : 2 feuilles A4 paysage recto verso par charte ; la page 1 de l'extrait à droite de la 1re face, la page 8
+    (blanche si l'extrait est plus court) à gauche ; un format plus petit que l'A5 a ses traits de coupe."""
+    from editorium.planche import fascicule
+    pub = _long_publication(tmp_path)
+    md = (pub / "source" / "texte.md").read_text(encoding="utf-8")[:9000]
+    pdf = fascicule(pub, md, ["defaut", "compact"])
+    with pymupdf.open(pdf) as doc:
+        assert len(doc) == 8 and round(doc[0].rect.width / 72 * 25.4) == 297 and round(doc[0].rect.height / 72 * 25.4) == 210
+        assert "Chapitre 1" in doc[0].get_text() and "compact" in doc[4].get_text().lower()
+        right = pymupdf.Rect(doc[0].rect.width / 2, 0, doc[0].rect.width, doc[0].rect.height)
+        assert "Chapitre 1" in doc[0].get_text(clip=right)
+    with pytest.raises(ValueError):
+        fascicule(pub, md, ["inconnue"])
+    (pub / "config" / "publication.yaml").write_text("title: Long\npage: {width_mm: 110, height_mm: 180}\n", encoding="utf-8")
+    with pymupdf.open(fascicule(pub, md, ["defaut"])) as doc:
+        assert len(doc) == 4 and len(doc[0].get_drawings()) >= 10  # traits de coupe et de pli, règle de 100 mm

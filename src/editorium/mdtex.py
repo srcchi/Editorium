@@ -402,6 +402,12 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
         elif t.type == "heading_open":
             n = int(t.tag[1:]) - 1
             mode = rubrics.get(key(body[idx + 1].content))
+            after = idx + 3  # après heading_open, inline, heading_close ; une directive de tableau peut précéder le tableau
+            while after < len(body) and body[after].type == "html_block":
+                after += 1
+            if after < len(body) and body[after].type == "table_open":  # titre + en-tête + 2 lignes du tableau ensemble
+                h = body[after - 1].type == "html_block" and TABLE_HEAD.fullmatch(body[after - 1].content.strip())
+                out.append(f"\\avanttableau{{{5 + table_head(h or None)[0]}}}\n")
             if flush and n + 1 <= flush:  # la rubrique « page » occupe sa page ; ses propres sous-titres (niveau plus profond) en font partie
                 out.append("\\clearpage\n")
                 flush = 0

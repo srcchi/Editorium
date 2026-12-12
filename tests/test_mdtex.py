@@ -66,6 +66,14 @@ def test_table():
     assert "\\endhead" in md_to_tex("| Un | Deux |\n| --- | --- |\n| a | b |\n")
 
 
+def test_title_just_before_a_table_goes_with_it_to_the_next_page():
+    """Titre suivi d'un tableau (directive comprise) : \\avanttableau{titre + en-tête + 2 lignes} ; pas devant un paragraphe."""
+    table = "| Un | Deux |\n| --- | --- |\n| a | b |\n"
+    assert "\\avanttableau{6}\n\\section{T}" in md_to_tex("# C\n\n## T\n\n" + table)
+    assert "\\avanttableau{7}\n\\section{T}" in md_to_tex("# C\n\n## T\n\n<!-- tableau: 2 lignes d'en-tête -->\n" + table)
+    assert "avanttableau" not in md_to_tex("# C\n\n## T\n\nTexte.\n\n" + table)
+
+
 def test_table_merged_cells_and_header_rows():
     t = md_to_tex("<!-- tableau: 2 lignes d'en-tête -->\n| Année | Lettres | < |\n| --- | --- | --- |\n| | reçues | expédiées |\n"
                   "| 1870 | 6 135 | 6 292 |\n")

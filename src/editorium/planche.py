@@ -3,6 +3,7 @@
 Une ligne par charte, une colonne par type de page (ouverture de chaque niveau de titre, corps de texte).
 Sert à comparer des maquettes (polices, tailles, alignements, alinéa) sans rien décider à la place de l'utilisateur.
 """
+import re
 import shutil
 from pathlib import Path
 
@@ -175,3 +176,74 @@ def planche(pub, styles: list[str] | None = None, out_dir=None, with_epreuve: bo
         if with_epreuve:
             epreuve(results, out, types)
     return out / "planche.pdf", results
+
+
+_MM = 72 / 25.4
+
+
+def cahier_order(n: int) -> list[tuple[int, int]]:
+    """Pages (de 1) de chaque face, dans l'ordre d'impression, pour `n` pages (multiple de 4) en un seul cahier :
+    feuille 1 recto (n, 1), verso (2, n-1), feuille 2 recto (n-2, 3)… ; pliées au milieu et emboîtées, elles se suivent."""
+    return [x for s in range(n // 4) for x in ((n - 2 * s, 1 + 2 * s), (2 + 2 * s, n - 1 - 2 * s))]
+
+
+def _cahier(sheet, doc, n: int, label: str, first: int = 0) -> None:
+    """Ajoute à `sheet` les faces du fascicule de `doc` (ses `n` premières pages, blanches au-delà), sur A4 paysage (A3 si la double
+    page n'y tient pas), doubles pages centrées sur la feuille ; traits de coupe et de pli quand la page est plus petite que la feuille.
+    `first` : index de la page de `doc` qui devient la page 1 du fascicule (après la page de titre de l'aperçu)."""
+    w, h = doc[0].rect.width, doc[0].rect.height
+    W, H = (297 * _MM, 210 * _MM) if 2 * w <= 297.5 * _MM and h <= 210.5 * _MM else (420 * _MM, 297 * _MM)
+    x0, y0, grey = W / 2 - w, (H - h) / 2, (0.55, 0.55, 0.55)
+    order = cahier_order(n)
+    for k, pair in enumerate(order):
+        page = sheet.new_page(width=W, height=H)
+        for i, num in enumerate(pair):
+            if first + num <= len(doc):
+                page.show_pdf_page(pymupdf.Rect(x0 + i * w, y0, x0 + (i + 1) * w, y0 + h), doc, first + num - 1)
+        gap = 2 * _MM
+        if x0 >= 4 * _MM and y0 >= 4 * _MM:  # traits de coupe aux quatre coins, de pli au milieu (hors de la page)
+            for x, y, sx, sy in ((x0, y0, -1, -1), (x0 + 2 * w, y0, 1, -1), (x0, y0 + h, -1, 1), (x0 + 2 * w, y0 + h, 1, 1)):
+                page.draw_line((x + sx * gap, y), (x + sx * (gap + 5 * _MM), y), color=grey, width=0.3)
+                page.draw_line((x, y + sy * gap), (x, y + sy * (gap + 5 * _MM)), color=grey, width=0.3)
+            for y, sy in ((y0, -1), (y0 + h, 1)):
+                page.draw_line((W / 2, y + sy * gap), (W / 2, y + sy * (gap + 5 * _MM)), color=grey, width=0.3, dashes="[2] 0")
+        if y0 >= 9 * _MM:  # règle de contrôle : 100 mm imprimés = imprimante réglée à 100 %
+            yr = H - 5 * _MM
+            page.draw_line((10 * _MM, yr), (110 * _MM, yr), color=grey, width=0.5)
+            for x in (10, 110):
+                page.draw_line((x * _MM, yr - 1.5 * _MM), (x * _MM, yr + 1.5 * _MM), color=grey, width=0.5)
+            page.insert_text((112 * _MM, yr + 1 * _MM), "100 mm : vérifier à la règle", fontsize=6, fontname="helv", color=grey)
+        face = "recto" if k % 2 == 0 else "verso"
+        caption = f"{label} - feuille {k // 2 + 1}/{len(order) // 2}, {face} - pages {pair[0]} et {pair[1]}"
+        page.insert_text((W / 2 - 1.6 * len(caption), 7 * _MM if y0 < 9 * _MM else y0 - 3 * _MM), caption,
+                         fontsize=5.5, fontname="helv", color=grey)
+
+
+def fascicule(pub, md: str, styles: list[str], progress=None, pages: int = 8) -> Path:
+    """`output/fascicule/fascicule.pdf` : pour chaque charte, l'extrait `md` composé (aperçu) et ses `pages` premières pages mises en
+    cahier, pour imprimer recto verso (retournement sur le bord court), plier et emboîter : un petit livret par charte, à taille réelle."""
+    from .build import preview
+    pub = Path(pub).resolve()
+    inconnus = [s for s in styles if s not in available_styles()]
+    if not styles or inconnus:
+        raise ValueError(f"Charte inconnue : {', '.join(inconnus)}." if inconnus else "Choisissez au moins une charte.")
+    out = pub / "output" / "fascicule"
+    shutil.rmtree(out, ignore_errors=True)
+    sheet = pymupdf.open()
+    line = next((x for x in md.splitlines() if x.strip() and not x.lstrip().startswith("<!--")), "")
+    opening = _norm(re.sub(r"^[#>\s*_-]+|[*_\[\]]", "", line))[:30]
+    names = {n: (style_file_title(n) or n) for n in styles}
+    for i, style in enumerate(styles):
+        pdf, _ = preview(pub, md, progress and (lambda f, i=i: progress((i + f) / len(styles))), style=style, out=out / style)
+        with pymupdf.open(pdf) as doc:  # le fascicule commence à l'extrait : page de titre de l'aperçu (et son verso) sautée
+            start = next((k for k, p in enumerate(doc) if opening and opening in _norm(p.get_text())), 0)
+            _cahier(sheet, doc, pages, f"Charte « {names[style]} »", start)
+    path = out / "fascicule.pdf"
+    sheet.save(path)
+    return path
+
+
+def style_file_title(name: str) -> str:
+    """Nom d'une charte tel que l'interface le montre (début de la 1re ligne de commentaire de son fichier)."""
+    from .reglages import styles
+    return styles().get(name, "").split(" :")[0]

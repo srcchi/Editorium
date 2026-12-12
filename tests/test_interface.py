@@ -61,7 +61,7 @@ def test_title_decision_changes_the_text_and_is_undone_alone(tmp_path):
     assert "\n### C'est pourquoi nous\n" in _text(pub) and "Fin modifiée." in _text(pub) and item not in revision.accepted(pub)
     decide(pub, item, "texte")
     (pub / "source" / "texte.md").write_text(_text(pub).replace("C'est pourquoi nous", "C'est pourquoi"), encoding="utf-8")
-    with pytest.raises(ValueError, match="Passage modifié"):                 # le passage lui-même a changé : on ne touche à rien
+    with pytest.raises(ValueError, match="Ce passage a été modifié"):                 # le passage lui-même a changé : on ne touche à rien
         undo(pub, item)
 
 
@@ -147,7 +147,7 @@ def test_config_decisions(tmp_path):
 def test_repeated_title_answered_in_the_bubble(tmp_path):
     pub = _pub(tmp_path, md="# Un\n\n## Introduction\n\nA.\n\n# Deux\n\n## Introduction\n\nB.\n")
     p = next(p for p in book(pub)["points"] if p["id"].startswith("structure:rubrique:"))
-    assert "« Introduction » revient 2 fois" in p["detail"] and "Votre choix vaudra pour les 2" in p["detail"] and p["bloc"] == "texte.md:3" and p["choix"][1]["cle"] == "rubrique:page"
+    assert "« Introduction » revient 2 fois" in p["detail"] and "Le choix vaut pour les 2" in p["detail"] and p["bloc"] == "texte.md:3" and p["choix"][1]["cle"] == "rubrique:page"
     with pytest.raises(ValueError, match="inconnue"):
         decide(pub, p["id"], "rubrique:cousu")
     decide(pub, p["id"], "rubrique:page")
@@ -461,7 +461,7 @@ def test_an_older_modification_can_be_undone_alone(tmp_path):
     assert _text(pub) == MD
     edit_block(pub, ids()["Fin."], "Fin.", "Fin A")
     edit_block(pub, ids()["Fin A"], "Fin A", "Fin B")  # même passage retouché : l'ancienne ne peut plus s'annuler seule
-    with pytest.raises(ValueError, match="Passage modifié"):
+    with pytest.raises(ValueError, match="Ce passage a été modifié"):
         undo_edit(pub, 0)
     with pytest.raises(ValueError, match="n'existe plus"):
         undo_edit(pub, 9)
@@ -565,6 +565,33 @@ def test_books_can_be_put_in_the_bin_and_their_text_replaced_from_the_list(tmp_p
         assert _ask(s, "POST", "/api/supprimer-livre", {"nom": "b"})[0] == 200 and list_books(lib) == []
     finally:
         s.shutdown()
+
+
+def test_workshop_opens_the_sample_text_outside_the_book_list(tmp_path):
+    """Atelier des chartes : le texte d'essai copié une fois dans `_atelier` (hors de la liste), ses réglages gardés ensuite ;
+    il est ouvert comme un livre, sans question à la relecture."""
+    lib = tmp_path / "lib"
+    s = serve(None, open_browser=False, library=lib)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        assert _ask(s, "POST", "/api/atelier", {})[0] == 200
+        status, body = _ask(s, "GET", "/api/livre")[:2]
+        data = json.loads(body)
+        assert status == 200 and data["atelier"] and data["titre"] == "Manifeste du parti communiste"
+        assert not [p for p in data["points"] if p.get("gravite") == "erreur"]
+        assert _ask(s, "POST", "/api/accueil", {})[0] == 200  # accueil : la liste des chartes pour l'onglet « Atelier des chartes »
+        home = json.loads(_ask(s, "GET", "/api/livre")[1])
+        assert home["accueil"] and {"nom": "compact", "perso": False} .items() <= next(c for c in home["chartes"] if c["nom"] == "compact").items()
+        assert _ask(s, "POST", "/api/atelier", {"charte": "aeree"})[0] == 200  # « Essayer dans l'atelier » : la charte choisie
+        assert json.loads(_ask(s, "GET", "/api/livre")[1])["atelier"]
+        assert "style: aeree" in (lib / "_atelier" / "config" / "publication.yaml").read_text(encoding="utf-8")
+    finally:
+        s.shutdown()
+    from editorium.interface import list_books, open_workshop
+    f = lib / "_atelier" / "config" / "publication.yaml"
+    f.write_text(f.read_text(encoding="utf-8") + "style: compact\n", encoding="utf-8")
+    open_workshop(lib)
+    assert "style: compact" in f.read_text(encoding="utf-8") and list_books(lib) == []
 
 
 def test_table_shows_merged_cells_and_header_rows(tmp_path):
@@ -697,7 +724,7 @@ def test_table_title_on_two_lines(tmp_path):
     blocs = {b["md"]: b for s in book(pub)["sections"] for b in s["blocs"]}
     blocs["Possessions coloniales"] = blocs["*Possessions coloniales*"]
     assert blocs["Possessions coloniales"]["tableau_voisin"] and not blocs["Texte."].get("tableau_voisin")
-    with pytest.raises(ValueError, match="ni juste avant ni juste après"):
+    with pytest.raises(ValueError, match="Seul le paragraphe juste avant ou juste après"):
         set_style(pub, blocs["Texte."]["id"], "Texte.", "titre-tableau")
     set_style(pub, blocs["Possessions coloniales"]["id"], "*Possessions coloniales*", "titre-tableau")
     assert _text(pub) == "# T\n\nTexte.\n\n<!-- titre du tableau -->\n*Possessions coloniales* (en millions de km²)" + table

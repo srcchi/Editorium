@@ -137,7 +137,7 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
     nom = lambda n: lv.get(n, f"titre de niveau {n}").lower()
     d = {"question": "", "detail": item.message[:1].upper() + item.message[1:] + ("" if item.message.endswith(".") else "."), "choix": [keep], "champ": None}
     if c in ("titre_phrase", "titre_long"):
-        why = f"Long de {msg(r'titre de (\d+) caractères')} signes." if c == "titre_long" else msg(r"» (.+) : un titre ou un paragraphe").capitalize() + "."
+        why = f"Très long pour un titre ({msg(r'titre de (\d+) caractères')} signes)." if c == "titre_long" else msg(r"» (.+) : un titre ou un paragraphe").capitalize() + "."
         d.update(question="Titre ou paragraphe ?", detail=why, choix=[keep] + niveaux(current) + [texte])
     elif c == "niveau_suppose":
         want = item.data.get("propose")
@@ -150,7 +150,7 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
     elif c == "phrase_titre":  # seulement les boutons, comme validé sur la maquette
         d.update(detail="", choix=niveaux() + [{"cle": "accepter", "libelle": "Texte"}])
     elif c == "hors_table":
-        d.update(question="Absent de la table des matières", detail="", choix=[{"cle": "accepter", "libelle": "Le garder"}] + niveaux(current) + [texte])
+        d.update(question="Absent de la table des matières", detail="Ce titre n'est pas dans la table des matières du document : est-ce bien un titre ?", choix=[{"cle": "accepter", "libelle": "Le garder"}] + niveaux(current) + [texte])
     elif c == "titre_introuvable":
         d.update(question="Titre de la table des matières introuvable", detail=f"« {msg(r'« (.*?) » est dans')} »" + (" : est-ce ce paragraphe ?" if path else "."),
                  choix=([{"cle": f"niveau:{n}", "libelle": f"Marquer comme {nom.lower()}"} for n, nom in lv.items()] if path else [])
@@ -159,21 +159,19 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
         d.update(question="Différent de la table des matières", detail="Corrigez le titre (✎ Modifier), puis cliquez « Corrigé ».",
                  choix=[{"cle": "accepter", "libelle": "Corrigé"}, {"cle": "designaler", "libelle": "Ne plus signaler"}])
     elif c == "niveau_superieur":
-        d.update(question="Titres de premier niveau : parties ou chapitres ?", detail=item.message.split(" : ")[0].capitalize() + ".",
+        d.update(question="Titres de premier niveau : parties ou chapitres ?", detail=item.message.split(" : ")[0].capitalize() + ". Une partie s'ouvre sur sa propre page et regroupe des chapitres.",
                  choix=[{"cle": "top:part", "libelle": "Des parties"}, {"cle": "top:chapter", "libelle": "Des chapitres"}])
     elif c == "rubrique":
         t, n = item.data.get("titre", ""), item.data.get("fois", 2)
         d.update(question="Même titre plusieurs fois",
-                 detail=f"Le titre « {t} » revient {n} fois dans le livre. Un titre qui revient ainsi annonce souvent une rubrique "
-                 "(« Lecture », « Questions »…) qu'on peut présenter à part. Votre choix vaudra pour les "
-                 f"{n} : « Ne rien changer » les imprime comme les autres titres ; « Sur une page à part » met chaque passage « {t} » "
-                 "seul sur sa page (le texte d'après reprend sur la page suivante) ; « Petit titre centré » l'imprime plus discrètement, sans saut de page."
-                 + (" Attention : ces titres n'ont pas tous le même niveau (chapitre, intertitre…) ; vérifiez-les dans le plan du livre." if item.level == "erreur" else ""),
-                 choix=[{"cle": "rubrique:section", "libelle": "Ne rien changer (conseillé)"},
-                        {"cle": "rubrique:page", "libelle": "Sur une page à part"},
-                        {"cle": "rubrique:inline", "libelle": "Petit titre centré"}])
+                 detail=f"« {t} » revient {n} fois dans le livre : c'est une rubrique répétée (comme « Lecture » ou « Questions »). "
+                 f"Comment l'imprimer ? Le choix vaut pour les {n} à la fois."
+                 + (" Attention : ces titres ne sont pas tous au même niveau ; vérifiez-les dans le plan du livre." if item.level == "erreur" else ""),
+                 choix=[{"cle": "rubrique:section", "libelle": "Comme les autres titres (conseillé)"},
+                        {"cle": "rubrique:page", "libelle": "Seul sur sa page, le texte reprend à la page suivante"},
+                        {"cle": "rubrique:inline", "libelle": "Petit titre centré, sans saut de page"}])
     elif c == "table_presente":
-        d.update(question="Table des matières écrite dans le texte", detail="", choix=[{"cle": "accepter", "libelle": "La garder"}])
+        d.update(question="Table des matières écrite dans le texte", detail="Le livre a déjà sa propre table des matières (⚙ Réglages). Si celle-ci fait double emploi, supprimez-la.", choix=[{"cle": "accepter", "libelle": "La garder"}])
     elif c == "intertitre_incorpore":
         d.update(question="En faire un intertitre ?", detail=f"« {msg(r'« (.*?) » ouvre')} » ouvre le paragraphe.",
                  choix=[{"cle": "intertitre", "libelle": "En faire un intertitre"}, keep])
@@ -184,7 +182,7 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
         elif run:
             more = "".join(f" Elle contient la liste « {r.label()} » ({len(r.items)} éléments), à l'intérieur de son élément "
                            f"« {r.parent_item.marker.value} »." for r in inside)
-            d.update(question="Convertir en liste ?", detail=f"Suite « {run.label()} » de {len(run.items)} éléments, tapée à la main.{more}",
+            d.update(question="Convertir en liste ?", detail=f"Une numérotation « {run.label()} » de {len(run.items)} éléments est tapée à la main. En liste, les numéros sont alignés et les lignes suivantes en retrait.{more}",
                      choix=[{"cle": "convertir", "libelle": "Convertir en liste" + (", avec la liste intérieure en retrait" if inside else "")}]
                      + ([{"cle": "convertir-plat", "libelle": "Convertir, tout au même niveau"}] if inside else []) + [keep])
     elif c == "tableau":
@@ -200,26 +198,26 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
         d.update(question="Ce tableau est-il correct ?",
                  detail=f"{msg(r'tableau de (\d+) colonnes')} colonnes, {rows} lignes dont {en_tete(head).lower().replace('pas d', 'aucune ligne d')}. "
                         "L'en-tête est en gras et répété en haut de chaque page"
-                        + ((", tel que dans le fichier d'origine." if original else ", sans italique et avec une majuscule initiale.") if harmonized else "."),
-                 choix=[{"cle": "accepter", "libelle": "Oui"}]
+                        + ((", tel que dans le fichier d'origine." if original else ", sans italique, avec une majuscule initiale.") if harmonized else "."),
+                 choix=[{"cle": "accepter", "libelle": "Oui, il est correct"}]
                  + ([{"cle": "titre-ligne1", "libelle": "La 1re ligne est son titre"}] if titled else [])
                  + [{"cle": f"entete:{n}", "libelle": en_tete(n)} for n in range(min(4, rows)) if n != head]
                  + ([{"cle": "entete-harmonise", "libelle": "Harmoniser l'en-tête"} if original else
                      {"cle": "entete-origine", "libelle": "En-tête tel que dans le fichier"}] if harmonized else [])
                  + ([{"cle": "colonnes-egales", "libelle": "Colonnes de même largeur"}] if len(first) > 1 and len(set(widths or [])) != 1 else [])
-                 + [{"cle": "pas-tableau", "libelle": "Ce n'est pas un tableau : en faire du texte"}])
+                 + [{"cle": "pas-tableau", "libelle": "Ce n'est pas un tableau : le mettre en texte"}])
     elif c == "titre_tableau":
         above = _caption_above(lines_of(path), ln) if path and path.is_file() and ln else ""
         d.update(question="Titre du tableau ?", detail="Cette ligne, juste au-dessus du tableau, en est-elle le titre ? "
-                 "Un titre de tableau est centré, en gras, et ne se sépare jamais de son tableau."
+                 "Si oui, elle sera centrée, en gras et toujours collée au tableau."
                  + (f" Si le titre commence à la ligne du dessus (« {_short(above)} »), choisissez « Oui, avec la ligne du dessus »." if above else ""),
                  choix=[{"cle": "titre-tableau", "libelle": "Oui, c'est son titre"}]
                  + ([{"cle": "titre-tableau-2", "libelle": "Oui, avec la ligne du dessus"}] if above else [])
                  + [{"cle": "accepter", "libelle": "Non, c'est du texte"}])
     elif c == "titre_figure":
         sens = "sous" if item.data.get("sens") == "dessous" else "au-dessus de"
-        d.update(question="Titre de la figure ?", detail=f"Cette ligne, juste {sens} l'image, en est-elle le titre ? Le titre d'une figure "
-                 "est imprimé au-dessus d'elle, centré, en gras, comme celui d'un tableau (sans numéro), et ne s'en sépare jamais.",
+        d.update(question="Titre de la figure ?", detail=f"Cette ligne, juste {sens} l'image, en est-elle le titre ? "
+                 "Si oui, elle sera imprimée au-dessus de l'image, centrée, en gras, et toujours collée à elle.",
                  choix=[{"cle": "titre-figure", "libelle": "Oui, c'est son titre"}, {"cle": "accepter", "libelle": "Non, c'est du texte"}])
     elif c == "image_absente":
         near = re.search(r"après « …(.*) » :", item.message)
@@ -228,20 +226,19 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  detail=f"Sa place est en orange dans le texte, après « …{near.group(1) if near else ''} ». "
                  + ("Ci-dessous, telle qu'elle est dans le document d'origine." if image else
                     "Le champ propose l'équation du document lue en texte : vérifiez-la (fractions, exposants) avant d'insérer." if texte else
-                    "Retrouvez-la dans le document d'origine (Ctrl+F sur ces mots)."),
+                    "Retrouvez-la dans le document d'origine (cherchez ces mots), puis écrivez-la ici."),
                  champ={"libelle": "Formule ou texte", "valeur": texte}, rang=item.data.get("rang", 0), symboles=[[n, s.split()] for n, s in SYMBOLES],
                  choix=[{"cle": "inserer", "libelle": "Insérer"}] + ([{"cle": "image", "libelle": "Mettre l'image d'origine"}] if image else [])
                  + [{"cle": "retirer", "libelle": "Rien ne manque"}])
     elif c == "page_courte":
-        d.update(question="Page courte", detail=f"Dans le dernier PDF, la page {item.data.get('page')} finit une ligne plus haut que les autres, "
-                 "pour ne pas laisser une ligne seule en haut ou en bas de page. Pour la remplir, resserrez ou allongez un peu un paragraphe de cette "
-                 "page ou de la précédente (✎ Modifier : un mot de plus ou de moins suffit souvent), puis régénérez le PDF. On peut aussi laisser le blanc.",
+        d.update(question="Page courte", detail=f"Dans le dernier PDF, la page {item.data.get('page')} finit une ligne plus haut, pour éviter une ligne "
+                 "seule en haut ou en bas de page. Pour la remplir : ajoutez ou retirez quelques mots dans un paragraphe proche (✎ Modifier), "
+                 "puis refaites le PDF. Ou laissez ce blanc.",
                  choix=[{"cle": "accepter", "libelle": "Laisser le blanc"}])
     elif c == "courant_long":
         titre = item.data.get("titre", "")
-        d.update(question="Titre courant trop long", detail=f"« {titre} » ne tient pas sur la ligne du haut des pages : rien n'y est imprimé. "
-                 "Écrivez une forme courte pour le haut des pages ; le titre lui-même et la table des matières ne changent pas. "
-                 "La forme courte apparaîtra au prochain PDF du livre.",
+        d.update(question="Titre courant trop long", detail=f"« {titre} » est trop long pour le haut des pages : rien n'y est imprimé. "
+                 "Écrivez une forme courte, qui ne servira qu'en haut des pages (le titre et la table des matières ne changent pas).",
                  champ={"libelle": "Forme courte", "valeur": titre}, choix=[{"cle": "courant", "libelle": "Enregistrer"},
                                                                          {"cle": "accepter", "libelle": "Rien en haut de ces pages"}])
     elif c == "titre_absent":
@@ -251,7 +248,7 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  choix=[{"cle": "auteur", "libelle": "Enregistrer"}, {"cle": "accepter", "libelle": "Pas d'auteur"}])
     elif c == "epaisseur_papier":
         d.update(question="Épaisseur du papier", detail=f"Estimée à {msg(r'estimée à ([\d.,]+ mm)').replace('.', ',')} par feuille, sans garantie. "
-                 "La tranche en dépend : demandez la valeur à l'imprimeur et saisissez-la dans ⚙ Réglages.",
+                 "L'épaisseur du dos en dépend : demandez la valeur exacte à l'imprimeur et saisissez-la dans ⚙ Réglages.",
                  choix=[{"cle": "accepter", "libelle": "Garder l'estimation"}])
     return d
 
@@ -435,7 +432,7 @@ def undo(pub, item_id: str) -> None:
         text = f.read_text(encoding="utf-8")
         i = _find(text, rec)
         if i is None:
-            raise ValueError(f"Passage modifié depuis cette réponse : impossible de l'annuler. Corrigez-le à la main (✎ Modifier), vers la ligne {rec['ligne']}.")
+            raise ValueError("Ce passage a été modifié depuis cette réponse : impossible de l'annuler automatiquement. Corrigez-le à la main (✎ Modifier).")
         i += len(rec["contexte"])
         f.write_text(text[:i] + rec["avant"] + text[i + len(rec["apres"]):], encoding="utf-8", newline="\n")
         decisions.pop(item_id)
@@ -622,7 +619,7 @@ def set_style(pub, bloc: str, ancien: str, style: str) -> None:
         before = md[:start].rstrip("\n")
         k = before.rfind("\n\n") + 2 if "\n\n" in before else 0
         if not _is_table(before[k:]):
-            raise ValueError("Ce paragraphe n'est ni juste avant ni juste après un tableau.")
+            raise ValueError("Seul le paragraphe juste avant ou juste après un tableau peut devenir son titre.")
         new = before[:k] + tag + title + "\n\n" + before[k:] + "\n\n" + md[end:].lstrip("\n")
     _commit(Path(pub), f, md, new, quoi="Changé en titre de tableau")
 
@@ -653,7 +650,7 @@ def list_level(pub, bloc: str, ancien: str, delta: int) -> None:
     if delta > 0:
         parent = next((w for d, w in above if d == cur), None)
         if parent is None:
-            raise ValueError("Pour descendre d'un niveau, il faut juste au-dessus un élément du même niveau, qui l'accueille.")
+            raise ValueError("Pour rentrer d'un niveau, il faut juste au-dessus un élément de liste du même niveau.")
         new = parent
     else:
         if cur == 0:
@@ -823,7 +820,7 @@ def _revert(pub: Path, rec: dict) -> None:
     text = f.read_text(encoding="utf-8")
     at = _find(text, rec)
     if at is None:
-        raise ValueError(f"Passage modifié depuis : impossible d'annuler. Corrigez-le à la main (✎ Modifier), vers la ligne {rec['ligne']}.")
+        raise ValueError("Ce passage a été modifié depuis : impossible d'annuler automatiquement. Corrigez-le à la main (✎ Modifier).")
     at += len(rec["contexte"])
     f.write_text(text[:at] + rec["avant"] + text[at + len(rec["apres"]):], encoding="utf-8", newline="\n")
 
@@ -1107,10 +1104,22 @@ def import_upload(pub, nom: str, donnees: str, remplacer: bool = False) -> dict:
 
 
 def _compare_styles(pub, progress=None):
-    """Compose le livre avec chaque charte (planche) : nombre de pages et problèmes de chacune ; `output/planche/planche.pdf` les met côte à côte, `epreuve.pdf` montre les mêmes pages en double page à taille réelle."""
+    """Compose le livre avec chaque charte (planche) : nombre de pages et problèmes de chacune ; `output/planche/planche.pdf` les met côte à côte.
+    L'épreuve à imprimer est à part (fascicule d'essai) : elle n'a pas besoin du livre entier."""
     from .planche import planche
-    out, results = planche(pub, with_epreuve=True, progress=progress)
+    out, results = planche(pub, progress=progress)
     return out, {"resultats": [{"charte": x["style"], "ok": x["ok"], "pages": x["pages"], "problemes": x["issues"]} for x in results]}
+
+
+def _fascicule(pub, chartes: list, index: int, progress=None):
+    """Fascicule d'essai : la section affichée et les suivantes (de quoi remplir 8 pages) composées avec chaque charte, mises en cahier."""
+    from .planche import fascicule
+    n = len(book(pub)["sections"])
+    md, i = "", index
+    while i < n and len(md) < 30_000:  # shortcut: ~30 000 signes pour 8 pages A5 ; un extrait plus court laisse des pages blanches
+        md += section_md(pub, i) + "\n\n"
+        i += 1
+    return fascicule(pub, md, [str(c) for c in chartes], progress), {"chartes": len(chartes)}
 
 
 def _new_book(pub: Path) -> None:
@@ -1127,6 +1136,19 @@ def list_books(library: Path) -> list[dict]:
             own = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
             out.append({"nom": d.name, "titre": own.get("title") or d.name, "auteur": own.get("author") or "", "texte": any((d / "source").glob("*.md"))})
     return out
+
+
+ATELIER = "_atelier"  # dossier de l'atelier des chartes dans la bibliothèque (« _ » : hors de la liste des livres)
+
+
+def open_workshop(library: Path) -> Path:
+    """Atelier des chartes : le texte d'essai (examples/texte-essai) ouvert comme un livre ; copié la première fois, gardé ensuite
+    (charte choisie et ajustements restent d'une séance à l'autre)."""
+    import shutil
+    pub = Path(library) / ATELIER
+    if not (pub / "config" / "publication.yaml").is_file():
+        shutil.copytree(ROOT / "examples" / "texte-essai", pub, ignore=shutil.ignore_patterns("output"), dirs_exist_ok=True)
+    return pub
 
 
 def trash_book(library: Path, nom: str) -> None:
@@ -1174,6 +1196,15 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
         changer()
         pub = _library_book(library, str(q["nom"]), create=True)
 
+    def workshop(q):
+        nonlocal pub
+        if library is None:
+            raise ValueError("Aucune liste de livres ouverte.")
+        changer()
+        pub = open_workshop(library)
+        if q.get("charte"):  # « Essayer dans l'atelier » depuis la liste des chartes
+            reglages.set_setting(pub, "style", str(q["charte"]))
+
     def home(q):
         nonlocal pub
         changer()
@@ -1202,7 +1233,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
         with calcul.lock:
             if calcul.state.get("tache") == "pages" and calcul.state["etat"] != "en cours":
                 calcul.state = {"etat": "aucun", "numero": calcul.state["numero"]}
-    actions = {"/api/ouvrir": open_book, "/api/nouveau": new_book, "/api/accueil": home, **actions_import, "/api/apercu": lambda q: lance(apercu, (lambda p, g, i=int(q.get("section", 0)): _book_at(p, i, g)) if q.get("livre") else (lambda p, g, i=int(q.get("section", 0)): _chapter(p, i, g)),
+    actions = {"/api/ouvrir": open_book, "/api/nouveau": new_book, "/api/atelier": workshop, "/api/accueil": home, **actions_import, "/api/apercu": lambda q: lance(apercu, (lambda p, g, i=int(q.get("section", 0)): _book_at(p, i, g)) if q.get("livre") else (lambda p, g, i=int(q.get("section", 0)): _chapter(p, i, g)),
                                               livre=bool(q.get("livre"))),
                "/api/reglage": lambda q: regle(lambda: reglages.set_setting(pub, str(q["cle"]), q["valeur"])),
                "/api/preparer": lambda q: regle(lambda: reglages.prepare(pub, q)),
@@ -1210,6 +1241,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                "/api/nouvelle-charte": lambda q: regle(lambda: reglages.save_style(pub, str(q.get("nom", "")), bool(q.get("remplacer")))),
                "/api/pages": lambda q: lance(calcul, _whole_book, tache="pages"),
                "/api/comparer-chartes": lambda q: lance(calcul, _compare_styles, tache="chartes"),
+               "/api/fascicule": lambda q: lance(calcul, lambda p, g, c=list(q["chartes"]), i=int(q.get("section", 0)): _fascicule(p, c, i, g), tache="fascicule"),
                "/api/couverture": lambda q: lance(calcul, _whole_book, tache="couverture"),
                "/api/supprimer": lambda q: delete_block(pub, str(q["bloc"]), str(q["ancien"])),
                "/api/fusionner": lambda q: merge_block(pub, str(q["bloc"]), str(q["ancien"])),
@@ -1262,7 +1294,9 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
             if self.path == "/":
                 return self._send(200, page, "text/html; charset=utf-8")
             if pub is None:  # bibliothèque : aucun livre ouvert, seule la liste des livres existe
-                body = {"accueil": True, "livres": list_books(library)}
+                own = set(reglages.styles()) - {p.stem for p in (ROOT / "styles").glob("*.yaml")}
+                body = {"accueil": True, "livres": list_books(library),
+                        "chartes": [{"nom": n, "description": d, "perso": n in own} for n, d in reglages.styles().items()]}
                 return self._send(409 if self.path.startswith("/api/") else 404, json.dumps(body, ensure_ascii=False).encode("utf-8"))
             if self.path == "/api/apercu":
                 return self._send(200, json.dumps(apercu.state, ensure_ascii=False).encode("utf-8"))
@@ -1270,13 +1304,13 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(200, Path(apercu.result).read_bytes(), "application/pdf")
             if self.path == "/api/reglages":
                 return self._send(200, json.dumps({**reglages.read(pub), "champs": reglages.champs(pub), "travail": calcul.state}, ensure_ascii=False).encode("utf-8"))
-            files = {"/planche.pdf": ("planche/planche.pdf", "application/pdf"), "/epreuve.pdf": ("planche/epreuve.pdf", "application/pdf"), "/couverture.pdf": ("couverture.pdf", "application/pdf"),
+            files = {"/planche.pdf": ("planche/planche.pdf", "application/pdf"), "/epreuve.pdf": ("planche/epreuve.pdf", "application/pdf"), "/fascicule.pdf": ("fascicule/fascicule.pdf", "application/pdf"), "/couverture.pdf": ("couverture.pdf", "application/pdf"),
                      "/couverture.svg": ("couverture.svg", "image/svg+xml")}
             if self.path.split("?")[0] in files and (pub / "output" / files[self.path.split("?")[0]][0]).is_file():
                 name, kind = files[self.path.split("?")[0]]
                 return self._send(200, (pub / "output" / name).read_bytes(), kind)
             if self.path == "/api/livre":
-                return self._send(200, json.dumps({**book(pub), "bibliotheque": library is not None}, ensure_ascii=False).encode("utf-8"))
+                return self._send(200, json.dumps({**book(pub), "bibliotheque": library is not None, "atelier": pub.name == ATELIER}, ensure_ascii=False).encode("utf-8"))
             # image du livre ou d'une formule perdue : un fichier image de source/ (sous-dossiers permis, jamais au-dessus)
             original = re.fullmatch(r"/original/((?:[\w-]+/)*[\w.-]+\.(png|jpe?g|gif|svg))", unquote(self.path.split("?")[0]))
             image = (pub / "source" / original[1]).resolve() if original and ".." not in original[1] else None
@@ -1292,7 +1326,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(403, b"{}")
             if self.path not in actions:
                 return self._send(404, b"{}")
-            if pub is None and self.path not in ("/api/ouvrir", "/api/nouveau", "/api/supprimer-livre", "/api/importer-livre"):
+            if pub is None and self.path not in ("/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/supprimer-livre", "/api/importer-livre"):
                 return self._send(409, b"{}")
             try:
                 with action_lock:  # une action à la fois : chacune lit puis réécrit les mêmes fichiers

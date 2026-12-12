@@ -115,6 +115,13 @@ en A4 paysage, à 100 % (« taille réelle », jamais « ajuster à la page »),
 le rythme du texte. À type de page égal, les chartes sont à la suite pour être comparées ; le corps de texte est pris sur le même
 passage dans chaque charte. Types : Partie (si `top_level: part`), Chapitre, Section, Sous-section, Corps de texte.
 
+**Fascicule d'essai** (interface : Réglages > Charte, ou étape « Mise en page ») : distinct du comptage des pages, qui compose le
+livre entier avec chaque charte. Le fascicule compose seulement 8 pages du passage affiché (et de la suite), avec chaque charte cochée,
+et les met en cahier dans `output/fascicule/fascicule.pdf` : 2 feuilles A4 paysage par charte (A3 si le format du livre est plus grand
+que l'A5), à imprimer recto verso, retournement sur le bord court, à taille réelle, puis plier au milieu et emboîter : les pages se
+suivent comme dans le livre. Un format plus petit que l'A5 a ses traits de coupe et de pli, et une règle de 100 mm pour vérifier que
+l'imprimante n'a pas réduit. La page de titre de l'aperçu est sautée : le fascicule commence au passage choisi.
+
 Pour tester une idée : copier une charte en `styles/test1.yaml`, y changer `headings.levels`,
 `paragraph.indent_mm`, `font.size_pt`…, puis relancer la planche (~4 s par charte pour un livre de 200 pages).
 
@@ -192,6 +199,15 @@ courte, gardée dans `running_heads: {short: {"Titre long": "Titre court"}}` (le
 Après la relecture : 1. charte, avec l'épreuve des chartes (le livre composé avec chacune, pages côte à côte et nombre de pages) ;
 2. format et titres courants ; 3. pages de début ; 4. « Générer le PDF du livre » ; 5. après le PDF : pages courtes, titres trop longs,
 couverture (dos, gabarit SVG et PDF). Chaque point montre l'état actuel et ouvre l'onglet des Réglages qui le change.
+
+## Atelier des chartes (interface)
+
+Page d'accueil, onglet « Atelier des chartes » (l'autre onglet, « Atelier des livres », est la liste des livres) : chaque charte a un bouton « Essayer dans l'atelier », « Reprendre l'atelier » rouvre la dernière séance. Le texte d'essai (`examples/texte-essai` : *Manifeste du parti communiste*, traduction de
+Laura Lafargue, 1897, libre de droits ; notes et annexe ajoutées pour l'essai : citation longue, tableau, image, listes à plusieurs
+niveaux) s'ouvre comme un livre, sur l'étape « Charte et mise en page ». On y choisit une charte, on l'ajuste (Réglages > Ajuster), on
+regarde l'aperçu ou le PDF, puis « Enregistrer comme nouvelle charte » (rangée dans `Documents/Editorium/Chartes/`, proposée ensuite à
+tous les livres). Les chartes fournies ne sont jamais modifiées : on les copie sous un autre nom. Le texte d'essai est copié une fois dans
+`Documents/Editorium/_atelier/` (hors de la liste des livres) ; ses réglages y restent d'une séance à l'autre.
 
 ## Images
 Une image s'écrit `![légende](originaux/nom.png "6,2 cm")` (chemin relatif à `source/`, taille facultative). Seule dans son paragraphe, elle
