@@ -114,6 +114,12 @@ dialog.grand { width:min(860px, calc(100vw - 32px)); }
 .groupes-r button[aria-pressed=true] { background:var(--vert); color:#fff; border-color:var(--vert); }
 .onglets-r .nb, .groupes-r .nb { display:inline-block; min-width:18px; margin-left:5px; padding:0 5px; border-radius:9px; background:var(--ocre); color:#fff; font-size:12px; font-weight:600; }
 .panneau-r { min-height:360px; }
+.atelier-g { display:grid; grid-template-columns:minmax(320px, 430px) 1fr; gap:22px; align-items:start; }
+.atelier-c { font:14.5px/1.45 system-ui, sans-serif; display:grid; gap:10px; align-content:start; min-width:0; }
+.atelier-c .reg label.ligne2 .champ { width:6em; } .atelier-c select { max-width:13em; }
+.atelier-g #a-apercu iframe.pdf { height:calc(100vh - 230px); margin-top:0; }
+#colonne.large { max-width:none; }
+@media (max-width:860px) { .atelier-g { grid-template-columns:1fr; } }
 iframe.pdf { width:100%; height:72vh; border:1px solid var(--trait); border-radius:6px; margin-top:8px; }
 .reg { display:grid; gap:7px; } .reg label { display:grid; gap:1px; } dialog h3 { font-size:15px; margin:16px 0 6px; } dialog a { color:var(--vert); }
 dialog h2 { font-size:18px; margin-bottom:10px; }
@@ -227,6 +233,7 @@ async function charger() {
   if (!r.ok) return dire((await r.json().catch(() => ({}))).erreur || 'Impossible de lire le livre.');
   L = await r.json(); L.ou = {}; // bloc -> section
   L.sections.forEach((s, i) => s.blocs.forEach(b => L.ou[b.id] = i));
+  if (L.atelier) etape = 'mise'; // l'atelier n'a que cet écran, même après un rechargement de la page
   etape ??= Object.keys(L.etapes).find(e => L.points.some(p => p.etape === e && compte(p) && !fait(p))) || Object.keys(L.etapes)[0];
 }
 async function poster(chemin, q) {
@@ -296,10 +303,11 @@ function rendre() {
     + '<span class="groupe">Livre</span>' + onglet('mise', `${releve.length + 1}. ${ech(L.etapes.mise)}`)
     + (apres.length ? onglet(apres[0], `${releve.length + 2}. Après le PDF`, apres)
       + (apres.includes(etape) ? '<span class="sous">' + apres.map(k => onglet(k, '› ' + ech(L.etapes[k]), [k], true)).join('') + '</span>' : '') : '');
-  if (L.atelier) $('#etapes').innerHTML = `<p class="detail atelier">1. Choisissez une charte. 2. Ajustez-la (⚙ Réglages > Ajuster). 3. Vérifiez (Aperçu, fascicule d’essai). 4. « Enregistrer comme nouvelle charte » : elle servira pour tous vos livres.</p>`
+  if (L.atelier) $('#etapes').innerHTML = `<p class="detail atelier">1. Choisissez une charte. 2. Changez ses réglages : l’aperçu à droite se recompose seul. 3. Imprimez un fascicule d’essai pour juger sur papier. 4. Enregistrez-la sous un nom : elle servira pour tous vos livres.</p>`
     + `<button data-etape="mise" ${etape === 'mise' ? 'aria-current="step"' : ''}>Charte et mise en page<small>charte, format, PDF</small></button>`;
   const ici = new Set(L.sections[sec].blocs.map(b => b.id)); sel = edition ? [edition] : sel.filter(id => ici.has(id));
-  bandeau(); if (etape === 'mise') misePage(); else texte(); plan();
+  const at = L.atelier && etape === 'mise'; $('#plan').hidden = at; $('#colonne').classList.toggle('large', at);
+  bandeau(); if (at) atelierPage(); else if (etape === 'mise') misePage(); else texte(); if (!at) plan();
   if (edition) $('.edit')?.focus();
 }
 function bandeau() { // barre d'outils : à gauche, ce qui agit sur les paragraphes choisis ; à droite, les questions de l'étape et la suite
@@ -462,6 +470,42 @@ function comparer() { // table des matières et titres du texte : les lignes ide
   if (!$('#dlg').open) $('#dlg').showModal();
   if (haut) $('.compare').scrollTop = haut;
 }
+// Atelier des chartes : réglages de la charte à gauche, aperçu du passage choisi à droite, recomposé seul après chaque changement
+const A = { occupe:false, encore:false, t:0 }; // une composition à la fois ; un changement pendant ce temps en relance une à la fin
+async function atelierPage(recompose) {
+  const R = await (await fetch('/api/reglages')).json(); if (etape !== 'mise' || !L.atelier) return;
+  const groupes = R.champs.filter(g => g.nom !== 'Pages de début'), nb = g => g.champs.filter(f => f.modifie).length;
+  if (!groupes.some(g => g.nom === groupeReg)) groupeReg = groupes[0]?.nom;
+  const g = groupes.find(x => x.nom === groupeReg), nomCharte = (R.chartes[R.charte] || R.charte).split(' :')[0];
+  if (!$('#a-apercu')) { $('#colonne').innerHTML = '<div class="atelier-g"><div id="a-reglages" class="atelier-c"></div><div id="a-apercu" class="atelier-c"></div></div>'; recompose = true; }
+  $('#a-reglages').innerHTML = `<div class="reg"><label class="ligne2">Charte <select id="a-charte">${Object.entries(R.chartes).map(([k, d]) => `<option value="${ech(k)}" ${k === R.charte ? 'selected' : ''}>${ech(d.split(' :')[0] || k)}</option>`).join('')}</select></label>`
+    + `<label class="ligne2">Passage montré <select id="a-passage">${L.sections.map((s, i) => `<option value="${i}" ${i === sec ? 'selected' : ''}>${sup(s.nom)}</option>`).join('')}</select></label></div>`
+    + `<div class="groupes-r">${groupes.map(x => `<button data-groupe="${ech(x.nom)}" aria-pressed="${x === g}">${ech(x.nom)}${nb(x) ? `<span class="nb">${nb(x)}</span>` : ''}</button>`).join('')}</div>`
+    + (g ? `<div class="reg">${g.champs.map(f => champ(f)).join('')}</div>` : '')
+    + `<section class="carte"><h3>Garder ces réglages</h3><p class="detail">« ${ech(nomCharte)} » avec vos changements devient une nouvelle charte, proposée pour tous vos livres.</p>`
+    + `<div class="actions"><input id="r-nouvelle" class="champ" placeholder="Nom de la charte" value="${R.perso.includes(R.charte) ? ech(nomCharte) : ''}"><button data-act="nouvelle-charte">Enregistrer comme charte</button></div>`
+    + `<p class="detail">Pour juger sur papier : <button class="lien" data-onglet-r="charte">fascicule d’essai à imprimer</button>.</p></section>`;
+  if (recompose) recomposer();
+}
+function recomposer() { clearTimeout(A.t); A.t = setTimeout(composer, 400); } // petit délai : plusieurs changements rapprochés, une seule composition
+async function composer() {
+  if (A.occupe) return A.encore = true;
+  A.occupe = true; A.encore = false;
+  const zone = () => $('#a-apercu'), etat = h => { const p = $('#a-etat'); if (p) p.innerHTML = h; };
+  if (!$('#a-etat')) zone().innerHTML = '<div id="a-etat"></div>';
+  etat(charge('Composition…'));
+  const q = await fetch('/api/apercu', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ section:sec }) });
+  let e = q.ok ? null : { etat:'erreur', message:(await q.json().catch(() => ({}))).erreur || 'Refusé.' };
+  while (!e || e.etat === 'en cours') { await new Promise(ok => setTimeout(ok, 700)); e = await (await fetch('/api/apercu')).json(); if (e.etat === 'en cours') etat(barre('Composition :', e)); }
+  A.occupe = false;
+  if (A.encore) return composer();
+  if (!zone()) return; // l'utilisateur a quitté l'atelier
+  if (e.etat === 'erreur') return etat(`<p>⚠ ${ech(e.message)}</p>`);
+  zone().innerHTML = `<div id="a-etat"><p class="detail">${Math.max(e.pages - 2, 1)} pages : « ${sup(L.sections[sec]?.nom)} », avec les réglages de gauche. Se recompose seul à chaque changement.</p></div><iframe class="pdf" title="Aperçu de la charte" src="/apercu.pdf?v=${e.numero}#navpanes=0${e.pages > 2 ? '&page=3' : ''}"></iframe>`;
+  // shortcut: saute la page de titre et son verso (2 pages en tête de tout aperçu) ; si l'aperçu change d'en-tête, lire la page de départ dans le PDF (cf. planche.fascicule)
+}
+const suite = () => { if (!L.atelier || etape !== 'mise') return reglages(); if (!$('#dlg').open) return atelierPage(true); A.sale = true; return reglages(); }; // après un réglage : la fenêtre ouverte, ou l'atelier
+$('#dlg').addEventListener('close', () => { if (A.sale && L.atelier && etape === 'mise') { A.sale = false; atelierPage(true); } }); // réglé dans ⚙ Réglages : recomposé à la fermeture
 async function apercu(livre) { // PDF fabriqué en arrière-plan ; la page demande l'état chaque seconde
   const dlg = $('#dlg'); dlg.className = 'grand';
   const montre = h => { dlg.innerHTML = h + '<div class="actions"><button data-act="fermer">Fermer</button></div>'; if (!dlg.open) dlg.showModal(); };
@@ -573,7 +617,7 @@ function majPreparer() { // recto seul : spirale ou sans reliure seulement
   const recto = ['spiral', 'none'].includes($('#p-reliure').value);
   $('#p-recto-l').hidden = !recto; if (!recto) $('#p-recto').checked = false;
 }
-async function regler(cle, valeur) { if (await poster('/api/reglage', { cle, valeur })) dire('Réglage enregistré.'); return reglages(); }
+async function regler(cle, valeur) { if (await poster('/api/reglage', { cle, valeur })) dire('Réglage enregistré.'); return suite(); }
 function lireFichier(fichier) { return new Promise((ok, ko) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = ko; f.readAsDataURL(fichier); }); }
 function resumeImport(j) { // ce qui a été trouvé, en phrases courtes ; le détail technique reste dans source/
   const l = j.resume || j.rapport || [];
@@ -777,14 +821,14 @@ document.addEventListener('click', async e => {
     <p class="detail">Tout reste sur votre ordinateur. Le texte du livre est le fichier source/*.md de son dossier.</p><div class="actions"><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
   if (d.act === 'reglages') return reglages();
   if (d.ongletR) { ongletReg = d.ongletR; if (d.groupeR) groupeReg = d.groupeR; return reglages(); }
-  if (d.groupe) { groupeReg = d.groupe; return reglages(); }
-  if (d.rev) { if (await poster('/api/charte', { chemin: d.rev, valeur: '' })) dire('Valeur de la charte rétablie.'); return reglages(); }
+  if (d.groupe) { groupeReg = d.groupe; return $('#dlg').open || !L.atelier ? reglages() : atelierPage(); }
+  if (d.rev) { if (await poster('/api/charte', { chemin: d.rev, valeur: '' })) dire('Valeur de la charte rétablie.'); return suite(); }
   if (d.act === 'nouvelle-charte') { // une charte de l'utilisateur du même nom : remplacée seulement après confirmation
     const nom = $('#r-nouvelle').value.trim(), envoi = remplacer => fetch('/api/nouvelle-charte', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ nom, remplacer }) });
     let r = await envoi(false), err = r.ok ? '' : (await r.json().catch(() => ({}))).erreur || 'Action refusée.';
     if (err.startsWith('Vous avez déjà') && confirm(err + ' La remplacer par ces réglages ?')) { r = await envoi(true); err = r.ok ? '' : (await r.json().catch(() => ({}))).erreur || 'Action refusée.'; }
     else if (err.startsWith('Vous avez déjà')) return;
-    dire(err || `Charte « ${nom} » enregistrée ; ce livre l’utilise.`); await charger(); return reglages();
+    dire(err || `Charte « ${nom} » enregistrée ; ce livre l’utilise.`); await charger(); return $('#dlg').open || !L.atelier ? reglages() : atelierPage();
   }
   if (d.act === 'fascicule') { const c = $$('input[name=fasc]:checked').map(x => x.value); if (!c.length) return dire('Cochez au moins une charte.');
     if (await poster('/api/fascicule', { chartes:c, section:sec })) return reglages(); return; }
@@ -880,7 +924,9 @@ function montrer(h, m) { // après annuler / rétablir : va au paragraphe touch�
 document.addEventListener('change', async e => {
   if (e.target.id === 'fichier' && e.target.files[0]) return importer(e.target.files[0]);
   if (e.target.id === 'fichier-livre' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; return confirm('Remplacer le texte de ce livre par « ' + f.name + ' » ?\nL’ancien est conservé.') ? importerLivre(f, cibleLivre) : undefined; }
-  if (e.target.dataset.champ) { const c = e.target; if (await poster('/api/charte', { chemin: c.dataset.champ, valeur: c.type === 'checkbox' ? c.checked : c.value })) dire('Réglage enregistré.'); return reglages(); }
+  if (e.target.dataset.champ) { const c = e.target; if (await poster('/api/charte', { chemin: c.dataset.champ, valeur: c.type === 'checkbox' ? c.checked : c.value })) dire('Réglage enregistré.'); return suite(); }
+  if (e.target.id === 'a-charte') { if (await poster('/api/reglage', { cle:'style', valeur:e.target.value })) dire('Charte changée.'); return atelierPage(true); }
+  if (e.target.id === 'a-passage') { sec = Number(e.target.value); return composer(); }
   if (e.target.id === 'style-sel' && e.target.value) { const S = blocsSel(), style = e.target.value;
     const ok = S.length === 1 ? await poster('/api/style', { bloc:S[0].id, ancien:S[0].md, style })
       : await poster('/api/plusieurs', { action:'style', style, blocs:S.map(x => ({ bloc:x.id, ancien:x.md })) });
