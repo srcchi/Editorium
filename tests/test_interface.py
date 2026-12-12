@@ -147,7 +147,7 @@ def test_config_decisions(tmp_path):
 def test_repeated_title_answered_in_the_bubble(tmp_path):
     pub = _pub(tmp_path, md="# Un\n\n## Introduction\n\nA.\n\n# Deux\n\n## Introduction\n\nB.\n")
     p = next(p for p in book(pub)["points"] if p["id"].startswith("structure:rubrique:"))
-    assert "« Introduction » revient 2 fois" in p["detail"] and p["bloc"] == "texte.md:3" and p["choix"][1]["cle"] == "rubrique:page"
+    assert "« Introduction » revient 2 fois" in p["detail"] and "Votre choix vaudra pour les 2" in p["detail"] and p["bloc"] == "texte.md:3" and p["choix"][1]["cle"] == "rubrique:page"
     with pytest.raises(ValueError, match="inconnue"):
         decide(pub, p["id"], "rubrique:cousu")
     decide(pub, p["id"], "rubrique:page")

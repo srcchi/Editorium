@@ -109,8 +109,8 @@ def isolated_lines(md: str) -> list[tuple[int, str, bool]]:
         before = " ".join(blocks[k - 1][1]) if k else ""
         end = t.rstrip("*_ ")[-1]
         # une ligne qui annonce la suite (« … : ») n'est pas un titre, ni celle qui suit une annonce
-        # ni celle qui précède une citation (« Engels écrit » puis « … ») : elle l'introduit
-        if after.startswith("#") or len(after) < 120 or before.rstrip().endswith(":") or end == ":" or after[:1] in "«“\"":
+        # ni celle qui précède une citation (« Engels écrit » puis « … », ou une citation en retrait `>`) : elle l'introduit
+        if after.startswith("#") or len(after) < 120 or before.rstrip().endswith(":") or end == ":" or after[:1] in "«“\">":
             continue
         out.append((ln, t, end not in ".,;…" and not _sentence_title(t)))
     return out

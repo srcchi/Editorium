@@ -148,7 +148,7 @@ def planche(pub, styles: list[str] | None = None, out_dir=None, with_epreuve: bo
     out.mkdir(parents=True)
     md = "\n".join(p.read_text(encoding="utf-8") for p in sorted((pub / "source").glob("*.md")))
     results = []
-    page = load_config(pub)["page"]  # le format est celui du livre : chaque charte n'en change que l'allure (memoire = A4 seulement par défaut)
+    page = load_config(pub)["page"]  # le format est celui du livre : chaque charte n'en change que l'allure
     for i, style in enumerate(styles):
         copy = work / style
         shutil.copytree(pub, copy, ignore=shutil.ignore_patterns("output", "reference", "*.odt", "*.docx", "*.rtf", "*.pdf"))

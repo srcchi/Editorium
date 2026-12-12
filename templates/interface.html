@@ -180,7 +180,7 @@ details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font
   <span class="jauge">Questions traitées <progress id="j1" max="100"></progress><b id="j1b"></b></span>
   <span class="jauge">Texte relu <progress id="j2" max="100"></progress><b id="j2b"></b></span>
   <span class="outils" id="outils"><button class="icone" data-act="annmodif" aria-label="Annuler">↶</button><button class="icone" data-act="retablir" aria-label="Rétablir">↷</button>
-    <button data-act="chercher" title="Rechercher et remplacer dans tout le livre (Ctrl+F)">Rechercher</button><button data-act="historique" title="Voir les modifications du texte et en annuler une">Historique</button>
+    <button data-act="chercher" title="Rechercher et remplacer dans tout le livre (Ctrl+F)">Rechercher</button><button data-act="notes" title="Les notes de bas de page trouvées dans le livre">Notes</button><button data-act="historique" title="Voir les modifications du texte et en annuler une">Historique</button>
     <button data-act="pdf-livre" title="Compose le livre entier (une à quelques minutes)">Générer le PDF du livre</button><button data-act="reglages">⚙ Réglages</button>
     <button class="rond" data-act="aide" aria-label="Aide" title="Aide">?</button></span></header>
 <nav id="etapes" aria-label="Étapes"></nav>
@@ -248,7 +248,8 @@ function rendre() {
   $('#outils').hidden = !!L.accueil;
   const h = L.historique?.[0], r = L.retablir?.[0], [ann, ret] = $$('#outils .icone');
   ann.disabled = $('#outils [data-act=historique]').disabled = !h; ret.disabled = !r;
-  $('#outils [data-act=pdf-livre]').disabled = $('#outils [data-act=chercher]').disabled = !L.sections?.length;
+  $('#outils [data-act=pdf-livre]').disabled = $('#outils [data-act=chercher]').disabled = $('#outils [data-act=notes]').disabled = !L.sections?.length;
+  $('#outils [data-act=notes]').textContent = `Notes (${Object.keys(L.notes || {}).length})`;
   if (L.accueil || !L.sections.length) $('#cherche').hidden = true;
   ann.title = h ? `Annuler (Ctrl+Z) : ${sansNote(resume(h))}` : 'Rien à annuler';
   ret.title = r ? `Rétablir (Ctrl+Y) : ${sansNote(resume(r))}` : 'Rien à rétablir';
@@ -527,18 +528,12 @@ async function preparer(nouveau) { // format, reliure, papier, charte : à la cr
     <label class="ligne2" id="p-recto-l">Impression recto seul (sinon recto verso) <input type="checkbox" id="p-recto" ${R.recto ? 'checked' : ''}></label>
     <label class="ligne2">Papier <select id="p-papier">${opt(Object.entries(R.papiers).map(([k, x]) => [k, `${k} (${x.grammage} g)`]), R.papier)}</select></label>
     <label class="ligne2">Charte (aspect du livre) <select id="p-charte">${opt(Object.entries(R.chartes).map(([k, t]) => [k, String(t).split(' :')[0]]), R.charte)}</select></label></div>
-    <p class="detail" id="p-note"></p>
     <div class="actions"><button class="fort" data-act="preparer-ok">Valider</button><button data-act="fermer">${nouveau ? 'Plus tard' : 'Annuler'}</button></div>`;
   majPreparer(); if (!dlg.open) dlg.showModal();
 }
-function majPreparer(e) { // l'A4 propose la charte « mémoire » (et la quitte) ; recto seul : spirale ou sans reliure seulement
-  const ch = $('#p-charte'), a4 = $('#p-format').value === '210x297';
-  if (e?.target.id === 'p-format' && [...ch.options].some(o => o.value === 'memoire')) {
-    if (a4 && ch.value === 'defaut') ch.value = 'memoire'; else if (!a4 && ch.value === 'memoire') ch.value = 'defaut';
-  }
+function majPreparer() { // recto seul : spirale ou sans reliure seulement
   const recto = ['spiral', 'none'].includes($('#p-reliure').value);
   $('#p-recto-l').hidden = !recto; if (!recto) $('#p-recto').checked = false;
-  $('#p-note').textContent = a4 && ch.value === 'memoire' ? 'A4 : la charte « mémoire » (12 pt, interligne d’un mémoire, marges de 25 mm) est proposée.' : '';
 }
 async function regler(cle, valeur) { if (await poster('/api/reglage', { cle, valeur })) dire('Réglage enregistré.'); return reglages(); }
 function lireFichier(fichier) { return new Promise((ok, ko) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = ko; f.readAsDataURL(fichier); }); }
@@ -692,6 +687,21 @@ document.addEventListener('click', async e => {
     if (rep) dire(`Remplacé ${rep.n} fois${d.act === 'c-un' ? ' dans ce paragraphe' : ''}. Ctrl+Z pour annuler.`);
     trouver(); return C.liste.length && d.act === 'c-un' ? allerA(Math.max(C.i, 0)) : rendre(); // le paragraphe remplacé sort de la liste : on va au suivant
   }
+  if (d.act === 'notes') { // chaque note, avec le paragraphe qui l'appelle (sinon elles n'existent qu'au PDF)
+    const ns = Object.keys(L.notes).sort((a, b) => (parseInt(a) - parseInt(b)) || a.localeCompare(b));
+    const ou = n => L.sections.flatMap((s, k) => s.blocs.filter(b => b.md.includes(`[^${n}]`)).map(b => ({ sec:k, id:b.id, nom:s.nom })))[0];
+    $('#dlg').className = 'grand'; $('#dlg').innerHTML = `<h2>Notes de bas de page (${ns.length})</h2>`
+      + (ns.length ? `<p class="detail">Imprimées en bas de la page de leur appel (le petit chiffre vert dans le texte). Cliquez un appel dans le texte pour modifier sa note.</p>`
+        + ns.map(n => { const o = ou(n); return `<p><b>${ech(n)}.</b> ${ech(L.notes[n].length > 220 ? L.notes[n].slice(0, 220) + '…' : L.notes[n]).replace(/\*([^*]+)\*/g, '<i>$1</i>')} `
+          + (o ? `<button data-note-aller="${ech(n)}">Voir dans « ${ech(o.nom)} »</button>` : '<span class="detail">(son appel est introuvable dans le texte)</span>') + '</p>'; }).join('')
+        : '<p>Aucune note de bas de page trouvée dans ce livre.</p>')
+      + '<div class="actions"><button data-act="fermer">Fermer</button></div>';
+    return $('#dlg').showModal(); }
+  if (d.noteAller) { const n = d.noteAller, k = L.sections.findIndex(s => s.blocs.some(b => b.md.includes(`[^${n}]`)));
+    if (k < 0) return; $('#dlg').close();
+    if (etape === 'mise') etape = Object.keys(L.etapes)[0];
+    const id = L.sections[k].blocs.find(b => b.md.includes(`[^${n}]`)).id; sec = k; actif = null; sel = [id]; rendre();
+    return document.getElementById(id)?.scrollIntoView({ block:'center' }); }
   if (d.act === 'historique') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Modifications du texte</h2><p class="detail">La plus récente en haut. En annuler une ne touche pas aux autres.</p>`
       + L.historique.map(h => `<p>${ech(h.quoi)}${h.detail ? ' : ' + sup(h.detail) : ''} <span class="detail">${sup(ou(h))}</span> <button data-annuler="${h.rang}">Annuler</button></p>`).join('') + '<div class="actions"><button data-act="fermer">Fermer</button></div>'; return $('#dlg').showModal(); }
   if (d.annuler || d.act === 'annmodif') { const h = d.annuler ? L.historique.find(x => x.rang === Number(d.annuler)) : L.historique[0];
@@ -833,7 +843,7 @@ document.addEventListener('change', async e => {
       : await poster('/api/plusieurs', { action:'style', style, blocs:S.map(x => ({ bloc:x.id, ancien:x.md })) });
     if (ok) dire(S.length === 1 ? 'Style modifié.' : `Style de ${S.length} paragraphes modifié (Ctrl+Z pour annuler).`); return rendre(); }
   if (e.target.name === 'charte') return regler('style', e.target.value);
-  if (['p-format', 'p-reliure', 'p-charte'].includes(e.target.id)) return majPreparer(e);
+  if (['p-reliure'].includes(e.target.id)) return majPreparer(e);
   if (e.target.id === 'r-papier') return regler('papier', e.target.value);
   if (e.target.id === 'r-epaisseur') return regler('epaisseur', e.target.value);
   if (e.target.id === 'r-multiple') return regler('multiple', e.target.value);

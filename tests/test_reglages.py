@@ -128,13 +128,13 @@ def test_prepare_writes_everything_or_nothing(tmp_path):
     from editorium.reglages import prepare
     (tmp_path / "config").mkdir()
     conf = tmp_path / "config" / "publication.yaml"
-    conf.write_text("title: Mémoire\n", encoding="utf-8")
-    prepare(tmp_path, {"charte": "memoire", "format": "210x297", "reliure": "spiral", "recto": True, "papier": "standard_90"})
+    conf.write_text("title: Livre\n", encoding="utf-8")
+    prepare(tmp_path, {"charte": "compact", "format": "170x240", "reliure": "spiral", "recto": True, "papier": "standard_90"})
     r = read(tmp_path)
-    assert (r["charte"], r["format"], r["reliure"], r["recto"], r["papier"]) == ("memoire", "210x297", "spiral", True, "standard_90")
+    assert (r["charte"], r["format"], r["reliure"], r["recto"], r["papier"]) == ("compact", "170x240", "spiral", True, "standard_90")
     prepare(tmp_path, {"charte": "defaut", "format": "148x210", "reliure": "perfect", "recto": True, "papier": "standard_80"})
     assert read(tmp_path)["recto"] is False  # recto seul : spirale ou sans reliure seulement
     before = conf.read_text(encoding="utf-8")
     with pytest.raises(ValueError, match="Reliure inconnue"):
-        prepare(tmp_path, {"charte": "memoire", "format": "210x297", "reliure": "cousu", "papier": "standard_80"})
+        prepare(tmp_path, {"charte": "compact", "format": "170x240", "reliure": "cousu", "papier": "standard_80"})
     assert conf.read_text(encoding="utf-8") == before

@@ -41,7 +41,10 @@ def _merge(base: dict, over: dict) -> dict:
 
 
 def _yaml(path: Path) -> dict:
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=_LOADER) or {}
+
+
+_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # lecteur en C (4 à 5 fois plus rapide) s'il est installé
 
 
 def _load_printing(profile: str) -> dict:
@@ -327,11 +330,16 @@ def _pdf_pages(pdf: Path) -> int:
 
 
 def _compile_book(out: Path, tex: Path, cfg: dict, bar: _Bar | None = None) -> None:
-    """Compile ; avec une table des matières, une 2e passe lui fait lire les numéros de page de la 1re."""
+    """Compile ; avec une table des matières, une 2e passe lui fait lire les numéros de page de la 1re, sauf si la passe n'a pas changé
+    la table (`.toc` identique avant et après : ses numéros étaient déjà les bons, comme quand on recompose un livre)."""
+    toc = out / "interieur.toc"
     for _ in range(2 if cfg["toc"]["position"] != "none" else 1):
+        before = toc.read_bytes() if toc.is_file() else None
         _compile(out, tex, bar and bar.page)
         if bar:
             bar.end_pass(_pdf_pages(out / "interieur.pdf"))
+        if toc.is_file() and toc.read_bytes() == before:
+            break
 
 
 def table_line(cfg: dict) -> float:
@@ -465,8 +473,8 @@ def build(pub, style: str | None = None, profile: str | None = None, progress=No
     papers = _yaml(ROOT / "profiles" / "papiers.yaml")
     m = cfg["margins_mm"]
     auto = m["inner"] == "auto"  # marge intérieure = extérieure + supplément de reliure selon l'épaisseur du livre
-    if auto:
-        m["inner"] = inner_margin_mm(0, m["outer"], cfg["printing"], papers)
+    if auto:  # départ : le nombre de pages de la composition précédente (souvent le bon : une seule composition au lieu de deux)
+        m["inner"] = inner_margin_mm(_pdf_pages(pdf) if pdf.is_file() else 0, m["outer"], cfg["printing"], papers)
     # repère : le PDF précédent s'il existe ; passes prévues : table des matières (x2) et marge recalculée une fois (x2)
     bar = _Bar(progress, _pdf_pages(pdf) if pdf.is_file() else _guess_pages("".join(sources)),
                (2 if cfg["toc"]["position"] != "none" else 1) * (2 if auto else 1)) if progress else None

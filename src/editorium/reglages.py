@@ -131,7 +131,7 @@ def set_setting(pub, key: str, value) -> None:
 # (listes, notes, qualité) reste à écrire à la main dans config/publication.yaml.
 # Formats courants en France (choix de l'utilisateur, 2026-12-08) : « largeurxhauteur » en mm, libellé.
 FORMATS = [["110x180", "11 x 18 cm (poche)"], ["130x200", "13 x 20 cm"], ["135x215", "13,5 x 21,5 cm"], ["140x205", "14 x 20,5 cm (roman)"],
-           ["148x210", "14,8 x 21 cm (A5)"], ["150x230", "15 x 23 cm"], ["170x240", "17 x 24 cm (essai, manuel)"], ["210x297", "21 x 29,7 cm (A4 : mémoire, rapport)"]]
+           ["148x210", "14,8 x 21 cm (A5)"], ["150x230", "15 x 23 cm"], ["170x240", "17 x 24 cm (essai, manuel)"]]  # A4 retiré (choix de l'utilisateur, 2026-12-12 : autoédition = formats de livre)
 
 CHAMPS = [
     ("Texte", [("font.size_pt", "Taille du texte (pt)", "num", (8, 14)), ("font.leading", "Interligne (× taille du texte)", "num", (1.0, 2.0)),

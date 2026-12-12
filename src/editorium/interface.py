@@ -5,6 +5,7 @@ Une décision qui change le texte garde le passage d'avant et celui d'après (`d
 seule, sans toucher au reste du travail, tant que ce passage n'a pas été modifié entre-temps.
 Le serveur n'écoute que l'ordinateur lui-même (127.0.0.1) et refuse les requêtes venues d'un autre site.
 """
+import functools
 import itertools
 import json
 import re
@@ -27,7 +28,7 @@ from .numerotations import detect as numbering_runs, propose
 _MD = MarkdownIt("commonmark", {"html": True}).enable("table")
 _DIRECTIVE = re.compile(r"<!--\s*liste\s*:\s*([1aAiI])\s*[.)]\s*-->")
 _NOTE_REF = re.compile(r"\[\^([^\]]+)\]")
-STEPS = {"titres": "Titres", "phrases": "Titres oubliés", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Infos du livre", "mise": "Mise en page", "pages": "Pages courtes",
+STEPS = {"titres": "Titres", "phrases": "Titres à confirmer", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Titre, auteur, papier", "mise": "Mise en page", "pages": "Pages courtes",
          "courants": "Titres courants"}
 _STEP_OF = {"table_des_matieres": "titres", "structure": "titres", "phrases": "phrases", "listes": "listes", "tableaux": "tableaux",
             "oeuvre": "livre", "impression": "livre", "pages": "pages", "courants": "courants"}
@@ -127,8 +128,9 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
     path, ln = _line(pub, item.where)
     current, texts = None, texts if texts is not None else {}
     read = lambda f: texts[f.name] if f.name in texts else texts.setdefault(f.name, f.read_text(encoding="utf-8"))
+    lines_of = lambda f: texts.setdefault(("lignes", f.name), read(f).split("\n"))  # découpé une fois pour toutes les bulles (lecture seule)
     if path and path.is_file() and ln:
-        m = re.match(r"^(#{1,6}) ", read(path).split("\n")[ln - 1])
+        m = re.match(r"^(#{1,6}) ", lines_of(path)[ln - 1])
         current = len(m.group(1)) if m else None
     # textes de la bulle, à côté du passage : courts, sans répéter le passage (le message complet reste pour la ligne de commande)
     msg = lambda pat: (m.group(1) if (m := re.search(pat, item.message)) else "")
@@ -160,12 +162,16 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
         d.update(question="Titres de premier niveau : parties ou chapitres ?", detail=item.message.split(" : ")[0].capitalize() + ".",
                  choix=[{"cle": "top:part", "libelle": "Des parties"}, {"cle": "top:chapter", "libelle": "Des chapitres"}])
     elif c == "rubrique":
-        d.update(question="Même titre plusieurs fois", detail=f"« {item.data.get('titre', '')} » revient {item.data.get('fois', 2)} fois comme titre dans le livre "
-                 "(par exemple au début de chaque partie). Comment l'imprimer, partout ?"
-                 + (" Il n'a pas toujours le même niveau : voyez aussi le plan du livre." if item.level == "erreur" else ""),
-                 choix=[{"cle": "rubrique:section", "libelle": "Comme les autres titres (conseillé)"},
-                        {"cle": "rubrique:page", "libelle": "Seul sur sa page"},
-                        {"cle": "rubrique:inline", "libelle": "Petit titre centré, dans le texte"}])
+        t, n = item.data.get("titre", ""), item.data.get("fois", 2)
+        d.update(question="Même titre plusieurs fois",
+                 detail=f"Le titre « {t} » revient {n} fois dans le livre. Un titre qui revient ainsi annonce souvent une rubrique "
+                 "(« Lecture », « Questions »…) qu'on peut présenter à part. Votre choix vaudra pour les "
+                 f"{n} : « Ne rien changer » les imprime comme les autres titres ; « Sur une page à part » met chaque passage « {t} » "
+                 "seul sur sa page (le texte d'après reprend sur la page suivante) ; « Petit titre centré » l'imprime plus discrètement, sans saut de page."
+                 + (" Attention : ces titres n'ont pas tous le même niveau (chapitre, intertitre…) ; vérifiez-les dans le plan du livre." if item.level == "erreur" else ""),
+                 choix=[{"cle": "rubrique:section", "libelle": "Ne rien changer (conseillé)"},
+                        {"cle": "rubrique:page", "libelle": "Sur une page à part"},
+                        {"cle": "rubrique:inline", "libelle": "Petit titre centré"}])
     elif c == "table_presente":
         d.update(question="Table des matières écrite dans le texte", detail="", choix=[{"cle": "accepter", "libelle": "La garder"}])
     elif c == "intertitre_incorpore":
@@ -184,7 +190,7 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
     elif c == "tableau":
         rows, head, original, first, widths = 0, 1, False, [], None
         if path and path.is_file() and ln:
-            lines = read(path).split("\n")
+            lines = lines_of(path)
             _, end, head, original, widths = _table_at(lines, ln)
             rows, first = end - ln, _cells(lines[ln - 1])  # rows : sans la ligne de séparation « --- »
         # 1re ligne = une seule case fusionnée sur toute la largeur : c'est souvent le titre du tableau
@@ -203,7 +209,7 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  + ([{"cle": "colonnes-egales", "libelle": "Colonnes de même largeur"}] if len(first) > 1 and len(set(widths or [])) != 1 else [])
                  + [{"cle": "pas-tableau", "libelle": "Ce n'est pas un tableau : en faire du texte"}])
     elif c == "titre_tableau":
-        above = _caption_above(read(path).split("\n"), ln) if path and path.is_file() and ln else ""
+        above = _caption_above(lines_of(path), ln) if path and path.is_file() and ln else ""
         d.update(question="Titre du tableau ?", detail="Cette ligne, juste au-dessus du tableau, en est-elle le titre ? "
                  "Un titre de tableau est centré, en gras, et ne se sépare jamais de son tableau."
                  + (f" Si le titre commence à la ligne du dessus (« {_short(above)} »), choisissez « Oui, avec la ligne du dessus »." if above else ""),
@@ -874,6 +880,14 @@ def _table(pub, sections) -> dict:
     return {"avec_table": toc is not None, "lignes": rows}
 
 
+@functools.lru_cache(maxsize=50_000)
+def _render(text: str, block_chars: int, italic: bool) -> str:
+    """HTML d'un paragraphe, citations comme dans le livre. En mémoire : le livre entier se recharge après chaque action, un seul
+    paragraphe a changé (mémoire de 560 paragraphes : 0,34 s -> 0,01 s)."""
+    shown = citations(text, block_chars, italic)
+    return _MD.render(_NOTE_REF.sub(r'<sup class="note" data-n="\1" tabindex="0">\1</sup>', shown))
+
+
 def book(pub) -> dict:
     """Le livre tel que l'interface l'affiche : sections (découpées aux titres de partie et de chapitre), blocs en HTML, points de relecture."""
     pub = Path(pub)
@@ -900,8 +914,7 @@ def book(pub) -> dict:
                 kind, text = d.group(1), text[d.end():].lstrip("\n")
             elif not re.match(r"^\s*\d+[.)] ", text):
                 kind = None
-            shown = citations(text, cfg["quotes"]["block_lines"] * LINE_CHARS, cfg["quotes"]["inline_italic"])  # comme dans le livre
-            html = _MD.render(_NOTE_REF.sub(r'<sup class="note" data-n="\1" tabindex="0">\1</sup>', shown))
+            html = _render(text, cfg["quotes"]["block_lines"] * LINE_CHARS, cfg["quotes"]["inline_italic"])
             html = html.replace(EM_OPEN, "<em>").replace(EM_CLOSE, "</em>").replace(NOINDENT, "")
             if "<img" in html:  # images de source/ servies par /original/ ; seule dans son paragraphe : figure et sa légende, comme dans le livre
                 html = re.sub(r'<img src="(?![a-z]+:|/)', '<img src="/original/', html)

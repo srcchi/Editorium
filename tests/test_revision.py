@@ -163,7 +163,7 @@ def test_toc_file_titles_missing_from_text_are_an_error(tmp_path):
 def test_isolated_lines_are_proposed_as_titles(tmp_path):
     long = "Un long paragraphe qui suit la ligne isolée et qui fait bien plus de cent vingt caractères pour ressembler à du texte courant. " * 2
     md = (f"# Un\n\nLa question agraire\n\n{long}\n\nC'est une phrase.\n\n{long}\n\nVoici la suite :\n\n{long}\n\n"
-          f"Engels écrit\n\n“ {long} ”\n")  # une phrase qui introduit une citation n'est pas isolée
+          f"Engels écrit\n\n“ {long} ”\n\nD'autres combinaisons nous donnent\n\n> d'autres idées : {long}\n")  # avant une citation : elle l'introduit
     items = [i for i in collect(_pub(tmp_path, md)) if i.code == "phrase_titre"]
     assert [(i.level, i.where) for i in items] == [("doute", "texte.md:3"), ("piste", "texte.md:7")]  # « … : » annonce la suite
     pub = tmp_path / "p"

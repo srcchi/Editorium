@@ -83,7 +83,7 @@ explicitement : `python main.py revision <dossier> --accepter ID [ID…] --motif
 
 La même relecture s'ouvre dans le navigateur : `python main.py interface chemin/MaPublication` (serveur local, sans internet ;
 Ctrl+C pour l'arrêter). Plan du livre, texte section par section, points en bulles, en six étapes : Titres (dont la
-comparaison avec la table des matières), Titres oubliés, Listes, Tableaux et formules (dont « Titre du tableau ? »), Infos du livre,
+comparaison avec la table des matières), Titres à confirmer, Listes, Tableaux et formules (dont « Titre du tableau ? »), Titre, auteur, papier,
 Pages courtes (après la génération du PDF du livre : pages qui finissent une ligne plus haut ; elles ne bloquent pas la
 génération). Chaque paragraphe se modifie (✎), change de style (texte, citation, titre, titre du tableau voisin), se joint au
 suivant, se supprime, ou reçoit un titre avant lui (« ＋ Titre avant »). Le plan change le niveau ou la casse de plusieurs titres (« Première lettre seule en majuscule » : un titre tout en majuscules passe en minuscules, noms propres compris ; un titre qui a déjà des minuscules garde ses majuscules, « Lénine », « URSS »). « Rechercher » (ou Ctrl+F ; Ctrl+F une seconde fois : la recherche du navigateur) cherche un texte exact, majuscules comprises, dans tout le livre et ses notes, de paragraphe en paragraphe (Entrée, Maj+Entrée) ; « Remplacer ici » (le paragraphe surligné) ou « Tout remplacer », en une modification annulable (Ctrl+Z) ; appels de note et indications `<!-- … -->` ne sont jamais touchés, un mot à cheval sur de l'italique n'est pas trouvé. Chaque réponse s'applique
@@ -123,7 +123,7 @@ Ordre de priorité : `styles/defaut.yaml` < charte (`style:`) < `publication.yam
 ```yaml
 title: Mon livre
 author: Moi
-style: compromis      # defaut | compact | compromis | aeree | memoire | une charte à vous dans styles/
+style: compromis      # defaut | compact | compromis | aeree | une charte à vous dans styles/
 profile: cahiers      # profil d'impression (profiles/<nom>.yaml)
 numbering: chapters   # none | chapters | sections
 top_level: part       # chapter (défaut : # = chapitre) | part (# = partie, ## = chapitre, ### = section…)
@@ -165,7 +165,7 @@ La liste complète des réglages et leurs valeurs permises : `styles/defaut.yaml
 Une clé inconnue ou une valeur invalide arrête le build avec un message clair.
 
 **Charte par défaut** (`styles/defaut.yaml`) : A5, corps 11 pt, interligne 1,45, alinéa 5 mm, justifié, marges 13 mm extérieure / 18 haut / 20 bas /
-intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes fournies (toutes justifiées) : `compact` (1,2 ; 4 mm), `compromis` (1,35 ; 6 mm), `aeree` (1,55 ; 5 mm), `memoire` (A4, 12 pt, 1,7 = « interligne 1,5 » de Word, marges 25 mm fixes, alinéa 7 mm, chapitres à gauche sans page blanche avant) ; elles ne surchargent que ce qui change. « Comparer les chartes » compose chacune au format du livre (le format est celui du livre, la charte n'en change que l'allure).
+intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes fournies (toutes justifiées) : `compact` (1,2 ; 4 mm), `compromis` (1,35 ; 6 mm), `aeree` (1,55 ; 5 mm) ; elles ne surchargent que ce qui change. « Comparer les chartes » compose chacune au format du livre (le format est celui du livre, la charte n'en change que l'allure).
 **Chartes** : copier `styles/compact.yaml` en `styles/macharte.yaml`, ne garder que ce qui change, puis `style: macharte`.
 **Vos chartes** (interface : « ⚙ Réglages » > onglet « Ajuster » > « Enregistrer comme charte ») : la charte du livre et ses
 ajustements (sauf les pages de début, propres au livre) sont enregistrés sous un nom dans `Documents/Editorium/Chartes/<nom>.yaml`, hors du
