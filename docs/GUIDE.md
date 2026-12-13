@@ -15,7 +15,8 @@ s'ouvre (le moteur : laissez-la ouverte), puis votre navigateur affiche Editoriu
 
 La page d'accueil a deux onglets :
 
-- **Atelier des livres** : vos livres. « Ouvrir », « Changer le texte », « Retirer de la liste » (le dossier n'est pas effacé).
+- **Atelier des livres** : vos livres. Au premier lancement, la liste est vide : « Essayer avec un livre d'exemple » ouvre
+  un court livre déjà chargé, pour découvrir Editorium avec la visite guidée. « Ouvrir », « Changer le texte », « Retirer de la liste » (le dossier n'est pas effacé).
 - **Atelier des chartes** : pour essayer les chartes (l'aspect du livre) sur un texte d'essai et créer la vôtre (voir § 8).
 
 ## 2. Créer un livre et charger son texte

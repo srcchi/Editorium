@@ -1263,6 +1263,7 @@ def list_books(library: Path) -> list[dict]:
     return out
 
 
+EXAMPLE = "Livre d'exemple"  # « Essayer avec un livre d'exemple » de l'accueil vide
 ATELIER = "_atelier"  # dossier de l'atelier des chartes dans la bibliothèque (« _ » : hors de la liste des livres)
 
 
@@ -1319,6 +1320,12 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
     def new_book(q):
         nonlocal pub
         changer()
+        if q.get("exemple") and library is not None:  # accueil vide : le texte d'essai comme un vrai livre (copié une fois, gardé ensuite)
+            import shutil
+            pub = Path(library) / EXAMPLE
+            if not (pub / "config" / "publication.yaml").is_file():
+                shutil.copytree(ROOT / "examples" / "texte-essai", pub, ignore=shutil.ignore_patterns("output"), dirs_exist_ok=True)
+            return
         pub = _library_book(library, str(q["nom"]), create=True)
 
     def workshop(q):

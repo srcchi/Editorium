@@ -903,3 +903,21 @@ def test_server_backs_up_before_a_change_and_reports_errors_anonymously(server, 
     status, body = _ask(s, "GET", "/guide")
     assert status == 200 and "Guide d" in body.decode("utf-8")
     assert json.loads(_ask(s, "GET", "/api/reglages")[1])["sauvegardes"] == itf.backups(pub)
+
+
+def test_empty_home_offers_an_example_book_kept_in_the_list(tmp_path):
+    lib = tmp_path / "lib"
+    s = serve(None, open_browser=False, library=lib)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        assert _ask(s, "POST", "/api/nouveau", {"exemple": True})[0] == 200
+        data = json.loads(_ask(s, "GET", "/api/livre")[1])
+        assert data["titre"] == "Manifeste du parti communiste" and not data.get("atelier") and data["sections"]
+        f = lib / "Livre d'exemple" / "config" / "publication.yaml"
+        f.write_text(f.read_text(encoding="utf-8") + "density: airy\n", encoding="utf-8")
+        assert _ask(s, "POST", "/api/nouveau", {"exemple": True})[0] == 200  # rouvert, pas recopié
+        assert "density: airy" in f.read_text(encoding="utf-8")
+    finally:
+        s.shutdown()
+    from editorium.interface import list_books
+    assert [b["nom"] for b in list_books(lib)] == ["Livre d'exemple"]

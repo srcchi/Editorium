@@ -45,3 +45,21 @@ Filename: "{app}\Editorium.bat"; Description: "Lancer Editorium"; Flags: postins
 [UninstallDelete]
 ; fichiers créés après l'installation (cache des polices, bytecode Python) : le dossier part en entier
 Type: filesandordirs; Name: "{app}"
+
+[Code]
+// Avant de supprimer les fichiers : fermer les programmes lancés DEPUIS ce dossier (Python de l'interface, LuaLaTeX), sinon leurs
+// fichiers verrouillés restent après la désinstallation. Aucun autre programme n'est touché. Le chemin est passé entre apostrophes
+// PowerShell (une apostrophe du chemin doublée).
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
+  Dir: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    Dir := ExpandConstant('{app}') + '\';
+    StringChangeEx(Dir, '''', '''''', True);
+    Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(''' + Dir + ''', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep -Seconds 1"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
+end;
