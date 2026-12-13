@@ -201,3 +201,11 @@ def test_chapter_opening_and_scene_break():
     assert tex.count("\\ouverture{") == 1 and "\\ouverture{L}{'histoire} commence." in tex   # ni la section, ni après une citation
     assert "« Guillemet" in tex and "\\separateur" in tex
     assert "\\ouverture" not in md_to_tex(md)
+
+
+def test_short_notes_go_to_the_margin_only_from_a_paragraph():
+    md = ("# Titre[^1]\n\nTexte[^2] et[^3].\n\n| a[^4] | b |\n|---|---|\n| 1 | 2 |\n\n"
+          "[^1]: Courte un.\n\n[^2]: Courte deux.\n\n[^3]: " + "Longue. " * 10 + "\n\n[^4]: Courte quatre.\n")
+    tex = md_to_tex(md, margin_notes=40)
+    assert tex.count("\\notemarge{") == 1 and "\\notemarge{Courte deux.}" in tex  # ni la longue, ni celles d'un titre ou d'un tableau
+    assert tex.count("\\footnote{") == 3 and "\\notemarge" not in md_to_tex(md)

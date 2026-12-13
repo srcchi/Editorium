@@ -1,0 +1,6 @@
+# Repère : le numéro du chapitre, grand, dans la marge extérieure, à hauteur du titre ; titres à gauche, intertitres numérotés, marge extérieure large.
+margins_mm: {inner: 17, outer: 24, top: 20, bottom: 24}
+margins_follow_format: true
+headings: {align: left, chapter_drop: 4, levels: {section: {family: serif}}}
+numbering: sections
+numbers: {chapter: {label: "{n}", line: margin}}

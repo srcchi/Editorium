@@ -68,7 +68,7 @@ def _lone_image(kids):
     return imgs[0] if len(imgs) == 1 and not rest else None
 
 
-def _inline(tokens, notes: dict, figs: dict | None = None) -> str:
+def _inline(tokens, notes: dict, figs: dict | None = None, margin: int = 0) -> str:
     out = []
     for t in tokens:
         if t.type == "text":
@@ -84,7 +84,7 @@ def _inline(tokens, notes: dict, figs: dict | None = None) -> str:
         elif t.type in ("em_close", "strong_close"):
             out.append("}")
         elif t.type == "footnote_ref":  # appel de note -> \\footnote{texte de la définition}
-            out.append("\\footnote{" + notes[t.meta["id"]] + "}")
+            out.append(("\\notemarge{" if len(notes[t.meta["id"]]) <= margin else "\\footnote{") + notes[t.meta["id"]] + "}")
         elif t.type == "code_inline":
             out.append(r"\texttt{" + escape(t.content) + "}")
         elif t.type == "html_inline" and t.content.startswith("<br"):  # plusieurs alinéas dans une cellule de tableau
@@ -330,7 +330,7 @@ def head_case(text: str) -> str:
 
 
 def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False, rubrics: dict | None = None, tables: dict | None = None,
-              figures: dict | None = None, heads: dict | None = None, opening: bool = False) -> str:
+              figures: dict | None = None, heads: dict | None = None, opening: bool = False, margin_notes: int = 0) -> str:
     """`guillemets` : entoure les citations (blocs `>`) de « » quand elles n'en ont pas déjà.
     `rubrics` : {titre normalisé : mode} ; un titre en mode `page` ou `inline` devient une rubrique (voir rubriques.py).
     `tables` : réglages `tables:` de la charte (largeur, chiffres à droite, en-tête harmonisé ; ceux de styles/defaut.yaml si absent),
@@ -341,7 +341,9 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
     titre de chapitre ou de section reçoit un numéro (rang dans `found`, de 1) et une marque `\\courantchapter{n}{titre}` (ou `courantsection`)
     juste après lui ; le gabarit l'imprime en haut des pages et signale au journal le numéro d'un titre trop long.
     `opening` : le premier mot du premier paragraphe d'un chapitre devient `\\ouverture{initiale}{suite du mot}` (petites capitales ou
-    lettrine, selon la charte) ; un paragraphe qui ne commence pas par une lettre (guillemet, italique…) reste tel quel."""
+    lettrine, selon la charte) ; un paragraphe qui ne commence pas par une lettre (guillemet, italique…) reste tel quel.
+    `margin_notes` : une note d'au plus ce nombre de signes, appelée dans un paragraphe, va dans la marge (`\\notemarge`) ; les autres
+    (longues, ou appelées dans un titre ou un tableau, où LaTeX ne sait pas écrire dans la marge) restent en bas de page. 0 : toutes en bas."""
     rubrics = rubrics or {}
     tables = {"width": "natural", "numbers_right": True, "header": "harmonized"} | (tables or {})
     caption = harmonize = False  # caption : le paragraphe suivant est le titre d'un tableau (TABLE_TITLE)
@@ -450,7 +452,8 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
                 first = next((k for k in kids if k.type == "text" and k.content.strip()), None)
                 if first:
                     first.content = head_case(first.content)
-            text = _inline(kids, notes, figures if body[idx - 1].type == "paragraph_open" else None)
+            para = body[idx - 1].type == "paragraph_open"
+            text = _inline(kids, notes, figures if para else None, margin_notes if para and not caption else 0)
             if opens and body[idx - 1].type == "paragraph_open":
                 opens = False
                 text = re.sub(r"^([^\W\d_])([\w’'-]*)", r"\\ouverture{\1}{\2}", text, count=1)

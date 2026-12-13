@@ -148,13 +148,25 @@ def _headings_tex(cfg: dict, specs: dict) -> tuple[str, dict]:
         if num:  # numéro : forme choisie par la charte ; seul au-dessus du titre (line: own) ou devant lui
             lines.append(f"\\renewcommand\\the{name}{{\\{num['style']}{{{name}}}}}")
             label = f"\\the{name}".join(escape(x) for x in num["label"].split("{n}"))
-        own = (num or {}).get("line") == "own"
+        place = (num or {}).get("line")
+        own, sep = place in ("own", "margin"), "1ex"
         shape = "[display]" if own else "[block]" if name == "chapter" else ""
         label = (label if num else f"\\the{name}") + ("" if own else "\\quad")
-        lines.append(f"\\titleformat{{\\{name}}}{shape}{{{style(specs[name])}}}{{{label}}}{{{'1ex' if own else '0pt'}}}{{}}")
+        if place == "margin":  # seul dans la marge extérieure, sur la ligne de base du titre (la ligne du numéro est reprise par le titre)
+            label, sep = f"\\numeroenmarge{{\\fontsize{{{round(s * 2.8, 2)}pt}}{{{round(s * 2.8, 2)}pt}}\\selectfont {label}}}", "-\\baselineskip"
+        lines.append(f"\\titleformat{{\\{name}}}{shape}{{{style(specs[name])}}}{{{label}}}{{{sep if own else '0pt'}}}{{}}")
         lines.append(f"\\titlespacing*{{\\{name}}}{{0pt}}{{{spacing[name]}}}")
     defs = [f"\\newfontfamily\\hfont{''.join(chr(65 + int(d)) for d in str(i))}{{{name}}}" for name, i in fonts.items()]
     return "\n".join(defs + lines), {"RUBRIC_STYLE": style(specs["rubric"]), "PART_STYLE": style(specs["part"], align=False, sized=False), "PART_ALIGN": _ALIGN[specs["part"]["align"]]}
+
+
+def _margin_notes_tex(cfg: dict) -> str:
+    """Notes dans la marge extérieure (`footnotes.place: margin`) ; marginfix les empile sans chevauchement ni débordement en bas de page."""
+    if cfg["footnotes"]["place"] != "margin":
+        return ""
+    return ("\\usepackage{marginfix}\n\\setlength\\marginparsep{4mm}\\setlength\\marginparpush{4pt}"
+            f"\\setlength\\marginparwidth{{{round(cfg['margins_mm']['outer'] - 4 - cfg['quality']['min_outer_mm'], 1)}mm}}\n"
+            "\\newcommand\\notemarge[1]{\\footnotemark\\marginpar{\\footnotesize\\raggedright\\hyphenpenalty=50\\setlength\\parindent{0pt}\\textsuperscript{\\thefootnote}\\,#1}}")
 
 
 _BLANK_PAGE = "\\thispagestyle{empty}\\null\\clearpage"
@@ -290,7 +302,7 @@ def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
             "JUSTIFY": "" if cfg["justify"] else "\\raggedright",
             "PAGESTYLE": _pagestyle_tex(cfg), "HEADSEP": cfg["running_heads"]["gap_mm"],
             "HEADHEIGHT": round(max(s * cfg["running_heads"]["size_scale"] * 1.2, 12), 2),
-            "OPENING": _OPENING[cfg["opening"]], "SCENE": _scene_tex(cfg["scene_break"]),
+            "MARGIN_NOTES": _margin_notes_tex(cfg), "OPENING": _OPENING[cfg["opening"]], "SCENE": _scene_tex(cfg["scene_break"]),
             "FRONT": _front_tex(cfg), "TITLE": escape(cfg.get("title", "")), "AUTHOR": escape(cfg.get("author", "")), "BODY": body}
     tex = (ROOT / "templates" / "interieur.tex").read_text(encoding="utf-8")
     for k, v in vals.items():
@@ -506,7 +518,8 @@ def _body(cfg: dict, texts: list[str], files: dict | None = None, heads: dict | 
     tables = {**cfg["tables"], "line": table_line(cfg)}
     figures = {**cfg["images"], "files": files or {}}
     return "\n".join(md_to_tex(citations(typed_numbers(t, cfg), q["block_lines"] * LINE_CHARS, q["inline_italic"]), cfg["top_level"],
-                               q["guillemets"] == "auto", answers(cfg["rubrics"]), tables, figures, heads, cfg["opening"] != "none") for t in texts)
+                               q["guillemets"] == "auto", answers(cfg["rubrics"]), tables, figures, heads, cfg["opening"] != "none",
+                               cfg["footnotes"]["margin_max_chars"] if cfg["footnotes"]["place"] == "margin" else 0) for t in texts)
 
 
 def preview(pub, md: str, progress=None, style: str | None = None, out: Path | None = None) -> tuple[Path, int]:

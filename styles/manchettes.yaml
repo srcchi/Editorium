@@ -1,0 +1,7 @@
+# Manchettes : pour un essai : les notes courtes dans la marge extérieure, en face du texte (les longues restent en bas de page) ; corps 10 pt, colonne de texte plus étroite, donc plus de pages.
+margins_mm: {inner: 16, outer: 42, top: 20, bottom: 24}
+margins_follow_format: true
+font: {size_pt: 10, leading: 1.4}
+paragraph: {indent_mm: 4}
+footnotes: {place: margin}
+headings: {align: left, levels: {section: {family: serif, italic: true, bold: false}}}

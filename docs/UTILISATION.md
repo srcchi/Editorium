@@ -132,7 +132,7 @@ Ordre de priorité : `styles/defaut.yaml` < charte (`style:`) < `publication.yam
 ```yaml
 title: Mon livre
 author: Moi
-style: compact        # defaut | litteraire | moderne | sobre | compact | aeree | canon | brochure | poche | roman | lettrine | une charte à vous dans styles/
+style: compact        # defaut | litteraire | moderne | sobre | compact | aeree | canon | brochure | poche | roman | lettrine | repere | manchettes | une charte à vous dans styles/
 profile: cahiers      # profil d'impression (profiles/<nom>.yaml)
 numbering: sections   # none | chapters | sections | subsections : titres numérotés par Editorium
 numbers:              # forme des numéros ; les intertitres repartent à 1 à chaque chapitre
@@ -157,6 +157,10 @@ de couverture. Ces valeurs sont dans `profiles/defaut.yaml` (`printing.bindings`
 **Début de chapitre et changement de scène** : `opening: none | smallcaps | lettrine` (premier mot du premier paragraphe de chaque
 chapitre : tel quel, en petites capitales, ou avec une grande initiale) ; `scene_break: rule | blank | <texte>` (ce que devient `***` dans le
 texte : un filet, un blanc, ou ce texte centré, par exemple `"* * *"`). Les titres et la table des matières ne coupent jamais un mot en fin de ligne.
+
+**Dans la marge** : `numbers: {chapter: {line: margin}}` met le numéro du chapitre dans la marge extérieure ; `footnotes: {place: margin}` y met les
+notes d'au plus `margin_max_chars` signes (240). Restent en bas de page : les notes plus longues et celles d'un titre ou d'un tableau. Il faut une marge
+extérieure d'au moins 30 mm (`margins_mm.outer`), sinon le réglage est refusé. Les notes gardent une seule numérotation.
 
 **Typographie par niveau** (pour comparer des maquettes) : `headings.levels.<niveau>` avec `part`, `chapter`, `section`,
 `subsection`, `subsubsection` ; chacun accepte `family` (`serif`, `sans` ou le nom d'une police installée, ex.
@@ -183,7 +187,7 @@ La liste complète des réglages et leurs valeurs permises : `styles/defaut.yaml
 Une clé inconnue ou une valeur invalide arrête le build avec un message clair.
 
 **Charte par défaut** (`styles/defaut.yaml`) : A5, corps 11 pt, interligne 1,45, alinéa 5 mm, justifié, marges 13 mm extérieure / 18 haut / 20 bas /
-intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes de base, d'allures distinctes (toutes justifiées) : `defaut` (Classique), `litteraire` (« Chapitre I » au-dessus du titre, intertitres « 1. » centrés), `moderne` (« 1. » seul à droite, intertitres « A. », numéro de page en haut), `sobre` (tout à gauche, chapitres et intertitres numérotés, chapitre sur la page suivante). Densité, à part, pour toute charte : `density: tight | normal | airy` (interligne × 0,85 | × 1 | × 1,08). Autres chartes (« Plus de chartes… ») : `compact` (1,2 ; 4 mm), `aeree` (1,55 ; 5 mm), `canon` (marges anciennes 2 : 3 : 4 : 6, grand blanc en bas), `brochure` (10,5 pt, titres gras à gauche numérotés, sans titres courants), `poche` (format 11 x 18 cm, 10 pt), `roman` (pour la fiction : sans numéro, premier mot en petites capitales, scènes séparées par « ⁂ », table des matières à la fin), `lettrine` (grande initiale sur deux lignes au début du chapitre ; paquet TeX `lettrine`) ; elles ne surchargent que ce qui change. Le format d'une charte (Poche) ne s'applique que si le livre n'a pas choisi le sien. « Comparer les chartes » compose chacune au format du livre (le format est celui du livre, la charte n'en change que l'allure).
+intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes de base, d'allures distinctes (toutes justifiées) : `defaut` (Classique), `litteraire` (« Chapitre I » au-dessus du titre, intertitres « 1. » centrés), `moderne` (« 1. » seul à droite, intertitres « A. », numéro de page en haut), `sobre` (tout à gauche, chapitres et intertitres numérotés, chapitre sur la page suivante). Densité, à part, pour toute charte : `density: tight | normal | airy` (interligne × 0,85 | × 1 | × 1,08). Autres chartes (« Plus de chartes… ») : `compact` (1,2 ; 4 mm), `aeree` (1,55 ; 5 mm), `canon` (marges anciennes 2 : 3 : 4 : 6, grand blanc en bas), `brochure` (10,5 pt, titres gras à gauche numérotés, sans titres courants), `poche` (format 11 x 18 cm, 10 pt), `roman` (pour la fiction : sans numéro, premier mot en petites capitales, scènes séparées par « ⁂ », table des matières à la fin), `lettrine` (grande initiale sur deux lignes au début du chapitre ; paquet TeX `lettrine`), `repere` (numéro du chapitre, grand, dans la marge extérieure), `manchettes` (notes courtes dans la marge, en face du texte ; corps 10 pt ; paquet TeX `marginfix`) ; elles ne surchargent que ce qui change. Le format d'une charte (Poche) ne s'applique que si le livre n'a pas choisi le sien. « Comparer les chartes » compose chacune au format du livre (le format est celui du livre, la charte n'en change que l'allure).
 **Chartes** : copier `styles/compact.yaml` en `styles/macharte.yaml`, ne garder que ce qui change, puis `style: macharte`.
 **Vos chartes** (interface : « ⚙ Réglages » > onglet « Ajuster » > « Enregistrer comme charte ») : la charte du livre et ses
 ajustements (sauf les pages de début, propres au livre) sont enregistrés sous un nom dans `Documents/Editorium/Chartes/<nom>.yaml`, hors du

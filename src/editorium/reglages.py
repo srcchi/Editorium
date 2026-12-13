@@ -32,7 +32,7 @@ def _numbers_sample(s: dict) -> str:
     if s["numbering"] == "none":
         return "aucun"
     n, sample = s["numbers"], {"arabic": "1", "Roman": "I", "roman": "i", "Alph": "A", "alph": "a"}
-    out = n["chapter"]["label"].replace("{n}", sample[n["chapter"]["style"]]) + (" (au-dessus du titre)" if n["chapter"].get("line") == "own" else "")
+    out = n["chapter"]["label"].replace("{n}", sample[n["chapter"]["style"]]) + {"own": " (au-dessus du titre)", "margin": " (dans la marge)"}.get(n["chapter"].get("line"), "")
     return out + ("" if s["numbering"] == "chapters" else ", intertitres " + n["section"]["label"].replace("{n}", sample[n["section"]["style"]]))
 
 
@@ -154,7 +154,7 @@ CHAMPS = [
                ("font.sans", "Police sans empattement (titres, si choisie)", "choix", ["Libertinus Sans", "Latin Modern Sans"])]),
     ("Page", [("page.format", "Format du livre (largeur x hauteur)", "format", FORMATS),
               ("page.width_mm", "Largeur de la page (mm)", "num", (90, 250)), ("page.height_mm", "Hauteur de la page (mm)", "num", (130, 330)),
-              ("margins_mm.outer", "Marge extérieure (mm)", "num", (8, 25)), ("margins_mm.top", "Marge du haut (mm)", "num", (10, 30)),
+              ("margins_mm.outer", "Marge extérieure (mm)", "num", (8, 50)), ("margins_mm.top", "Marge du haut (mm)", "num", (10, 30)),
               ("margins_mm.bottom", "Marge du bas (mm)", "num", (10, 30)),
               ("margins_mm.inner", "Marge intérieure, côté reliure (mm ; « auto » : selon l'épaisseur du livre)", "marge", (10, 35)),
               ("margins_follow_format", "Adapter les marges au format (les valeurs ci-dessus sont pour l'A5)", "bool", None),
@@ -169,7 +169,7 @@ CHAMPS = [
     ("Numéros", [("numbering", "Titres numérotés par Editorium", "choix", [["none", "aucun"], ["chapters", "les chapitres"],
                                                                           ["sections", "chapitres et intertitres"], ["subsections", "jusqu'aux sous-intertitres"]]),
                  ("numbers.chapter.style", "Chapitres : chiffres", "choix", _STYLES), ("numbers.chapter.label", "Chapitres : texte du numéro ({n} = le numéro)", "texte", None),
-                 ("numbers.chapter.line", "Chapitres : place du numéro", "choix", [["inline", "devant le titre"], ["own", "seul, au-dessus du titre"]]),
+                 ("numbers.chapter.line", "Chapitres : place du numéro", "choix", [["inline", "devant le titre"], ["own", "seul, au-dessus du titre"], ["margin", "seul, grand, dans la marge extérieure"]]),
                  ("numbers.section.style", "Intertitres : chiffres (repartent à 1 à chaque chapitre)", "choix", _STYLES),
                  ("numbers.section.label", "Intertitres : texte du numéro ({n} = le numéro)", "texte", None),
                  ("numbers.subsection.style", "Sous-intertitres : chiffres", "choix", _STYLES),
@@ -179,6 +179,8 @@ CHAMPS = [
     ("Citations", [("quotes.indent_mm", "Retrait des citations longues (mm)", "num", (0, 25)), ("quotes.italic", "Citations longues en italique", "bool", None),
                    ("quotes.block_lines", "Citation entre guillemets mise en retrait à partir de (lignes ; 0 = jamais)", "int", (0, 10)),
                    ("quotes.inline_italic", "Citation courte en italique", "bool", None), ("quotes.space_pt", "Blanc avant et après une citation longue (pt)", "num", (0, 20))]),
+    ("Notes", [("footnotes.place", "Place des notes", "choix", [["bottom", "en bas de page"], ["margin", "dans la marge (les longues restent en bas)"]]),
+               ("footnotes.margin_max_chars", "Notes dans la marge : signes au plus", "int", (40, 800)), ("footnotes.size_scale", "Taille des notes (× texte)", "num", (0.6, 1.0))]),
     ("Tableaux", [("tables.width", "Largeur des tableaux", "choix", ["natural", "full"]),
                   ("tables.numbers_right", "Chiffres alignés à droite", "bool", None),
                   ("tables.header", "En-tête des tableaux", "choix", ["harmonized", "original"]),

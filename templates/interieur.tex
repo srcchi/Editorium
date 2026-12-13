@@ -41,6 +41,8 @@
 % Ouverture d'un chapitre (1er mot) et séparateur de scène : réglages `opening:` et `scene_break:`.
 <<OPENING>>
 <<SCENE>>
+% Notes dans la marge : réglage `footnotes.place`.
+<<MARGIN_NOTES>>
 % Pages blanches insérées par \cleardoublepage : vraiment vides (ni folio).
 \makeatletter
 \def\cleardoublepage{\clearpage\if@twoside\ifodd\c@page\else\hbox{}\thispagestyle{empty}\newpage\fi\fi}
@@ -68,6 +70,8 @@
 % seul en bas de page ; s'il manque #1 lignes, le titre part avec le tableau.
 % Titre sans numéro à un niveau que la charte numérote (préface parmi des chapitres numérotés : numbers.typed = hide) ; numérotation
 % suspendue le temps du titre, sans groupe (le titre règle des choses pour le paragraphe qui suit).
+% Numéro de chapitre dans la marge extérieure (numbers.chapter.line: margin) : à droite sur une page de droite, à gauche sur une page de gauche.
+\newcommand\numeroenmarge[1]{\leavevmode\smash{\makebox[\textwidth][l]{\if@twoside\ifodd\c@page\hspace*{\textwidth}\rlap{\hspace*{4mm}#1}\else\llap{#1\hspace*{4mm}}\fi\else\hspace*{\textwidth}\rlap{\hspace*{4mm}#1}\fi}}}
 \newcommand\sansnumero{\xdef\numeroavant{\the\c@secnumdepth}\setcounter{secnumdepth}{-2}}
 \newcommand\finsansnumero{\setcounter{secnumdepth}{\numeroavant}}
 \newcommand\avanttableau[1]{\par\begingroup\dimen@#1\baselineskip\advance\dimen@\pagetotal\ifdim\dimen@>\pagegoal\vfil\penalty-\@M\fi\endgroup}

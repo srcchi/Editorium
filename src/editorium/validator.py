@@ -32,6 +32,14 @@ def _opens(raw: str, title: str) -> bool:
     return False
 
 
+def _in_margin(box, page, cfg: dict) -> bool:
+    """La boîte (x0, y0, x1, y1, …) est dans la marge extérieure : note ou numéro de chapitre en marge."""
+    outer = cfg["margins_mm"].get("outer", 0) / _PT_MM
+    if cfg.get("printing", {}).get("recto_only") or page.number % 2 == 0:  # page de droite
+        return box[0] >= page.rect.width - outer
+    return box[2] <= outer
+
+
 def validate(doc, log: str, md: str, cfg: dict) -> list[dict]:
     """doc : document PyMuPDF ; log : interieur.log ; md : texte Markdown source ; cfg : config fusionnée."""
     issues: list[dict] = []
@@ -41,6 +49,8 @@ def validate(doc, log: str, md: str, cfg: dict) -> list[dict]:
 
     n = len(doc)
     raw = [p.get_text() for p in doc]
+    if cfg.get("footnotes", {}).get("place") == "margin":  # notes de la marge après le texte : sinon elles précèdent le titre du chapitre
+        raw = ["\n".join(b[4] for b in sorted(p.get_text("blocks"), key=lambda b: _in_margin(b, p, cfg))) for p in doc]
     pages = [_norm(t) for t in raw]
     page, printing, q = cfg["page"], cfg["printing"], cfg["quality"]
 
@@ -160,6 +170,8 @@ def short_pages(doc, cfg: dict) -> list[dict]:
         for b in p.get_text("dict")["blocks"]:
             for ln in b.get("lines", []):
                 text = "".join(s["text"] for s in ln["spans"]).strip()
+                if _in_margin(ln["bbox"], p, cfg):
+                    continue
                 if text and top - 2 <= ln["bbox"][1] and ln["bbox"][3] <= bottom + 2:  # ni titre courant ni numéro de page
                     out.append((ln["bbox"][1], ln["bbox"][3], max(s["size"] for s in ln["spans"]), text))
         return sorted(out)

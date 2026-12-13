@@ -7,7 +7,8 @@ EXTRA_KEYS = {"title", "author", "style", "profile"}  # clés propres à la publ
 CHOICES = {
     ("numbering",): ("none", "chapters", "sections", "subsections"),
     **{("numbers", lv, "style"): ("arabic", "Roman", "roman", "Alph", "alph") for lv in ("chapter", "section", "subsection")},
-    ("numbers", "chapter", "line"): ("inline", "own"),
+    ("numbers", "chapter", "line"): ("inline", "own", "margin"),
+    ("footnotes", "place"): ("bottom", "margin"),
     ("numbers", "typed"): ("keep", "hide"),
     ("density",): ("tight", "normal", "airy"),
     ("top_level",): ("chapter", "part"),
@@ -28,7 +29,8 @@ CHOICES = {
     ("running_heads", "folio"): ("bottom", "head"),
 }
 BOOLS = [("margins_follow_format",), ("justify",), ("even_pages",), ("ragged_bottom",), ("front", "half_title"), ("front", "title_page"), ("front", "legal"), ("quotes", "italic"), ("quotes", "inline_italic"), ("tables", "numbers_right"), ("printing", "recto_only")]
-POSITIVE = [("page", "width_mm"), ("page", "height_mm"), ("font", "size_pt"), ("headings", "h1_scale"), ("headings", "part_scale"), ("lists", "indent_mm"),
+MARGIN_NOTES_MIN = 30  # mm : en dessous, une colonne de notes dans la marge n'a plus que 2 ou 3 mots par ligne
+POSITIVE = [("footnotes", "margin_max_chars"), ("page", "width_mm"), ("page", "height_mm"), ("font", "size_pt"), ("headings", "h1_scale"), ("headings", "part_scale"), ("lists", "indent_mm"),
             ("headings", "h2_scale"), ("footnotes", "size_scale"), ("tables", "size_scale"), ("tables", "head_scale"), ("images", "max_height"), ("quality", "min_image_dpi"), ("running_heads", "size_scale"),
             ("printing", "page_multiple")]
 NON_NEGATIVE = [("printing", "gutter", "min_inner_mm"), ("quality", "min_outer_mm"), ("quality", "min_inner_mm"),
@@ -114,6 +116,8 @@ def check_config(cfg: dict, reference: dict) -> None:
             errs.append("margins_mm.inner doit être un nombre >= 0 ou auto (marge de reliure calculée selon l'épaisseur)")
         errs += [f"front.{k} doit être un texte" for k in ("subtitle", "translator", "publisher", "copyright", "isbn", "legal_deposit", "printer")
                  if not isinstance(cfg["front"][k], str)]
+        if cfg["footnotes"]["place"] == "margin" and cfg["margins_mm"]["outer"] < MARGIN_NOTES_MIN:
+            errs.append(f"footnotes.place : des notes dans la marge demandent une marge extérieure d'au moins {MARGIN_NOTES_MIN} mm (élargissez-la d'abord, ou remettez les notes en bas de page)")
         pr = cfg["printing"]
         if pr["recto_only"] is True and pr["binding"] in ("perfect", "saddle"):
             errs.append("printing.recto_only : une reliure collée ou agrafée s'imprime recto verso (recto seul : binding spiral ou none)")

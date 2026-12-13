@@ -26,7 +26,7 @@ numbering: none         # none | chapters | sections | subsections : niveaux de 
 numbers:                # forme des numéros (quand `numbering` les demande) ; les intertitres repartent à 1 à chaque chapitre
   chapter: {style: arabic, label: "{n}.", line: inline}  # style : arabic (1) | Roman (I) | roman (i) | Alph (A) | alph (a) ;
   section: {style: arabic, label: "{n}."}                # label : texte autour du numéro {n}, ex. « Chapitre {n} » ;
-  subsection: {style: alph, label: "{n})"}               # line : inline (devant le titre) | own (seul, sur la ligne au-dessus)
+  subsection: {style: alph, label: "{n})"}               # line : inline (devant le titre) | own (seul, sur la ligne au-dessus) | margin (seul, grand, dans la marge extérieure)
   typed: keep           # numéros tapés dans les titres (« I. », « 2) ») : keep (gardés) | hide (remplacés par ceux de la charte ;
                         # un titre sans numéro tapé, comme une préface, reste alors sans numéro)
 opening: none           # début du 1er paragraphe d'un chapitre : none | smallcaps (1er mot en petites capitales) | lettrine (grande initiale
@@ -50,6 +50,8 @@ lists:                  # énumérations (puces, 1. 1) a) A. i) I.)
   bullet: "•"
 footnotes:
   size_scale: 0.85      # corps des notes de bas de page / corps du texte (numérotation : recommence à chaque chapitre)
+  place: bottom         # bottom | margin : notes courtes dans la marge extérieure (30 mm au moins), les autres en bas de page
+  margin_max_chars: 240 # « courte » : signes au plus
 tables:
   size_scale: 0.8       # corps des tableaux / corps du texte
   head_scale: 0.75      # en-tête d'un tableau trop large (ses mots les plus longs ne tiennent pas) / corps du tableau ; 1 = jamais réduit

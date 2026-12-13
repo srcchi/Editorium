@@ -80,3 +80,22 @@ def test_inner_margin_auto_is_recomputed_from_the_page_count(tmp_path):
     assert cfg["margins_mm"]["inner"] == pytest.approx(14 + gutter_mm(cover["pages"], cfg["printing"], papers), abs=0.06)
     assert cover["inner_margin_mm"] == cfg["margins_mm"]["inner"] and any("ESTIMÉE" in w for w in cover["warnings"])
     assert "inner=%smm" % cfg["margins_mm"]["inner"] in (out / "interieur.tex").read_text(encoding="utf-8")
+
+
+def test_margin_styles_place_the_number_and_the_notes_in_the_outer_margin(tmp_path):
+    """Repère : numéro du chapitre dans la marge extérieure, sur la ligne du titre ; Manchettes : la note à côté de son appel, sans défaut au contrôle."""
+    import pymupdf
+    from editorium.validator import _in_margin
+    md = "# Un titre\n\nTexte[^1].\n\n# Autre titre\n\nEncore[^2].\n\n[^1]: Une note.\n\n[^2]: Une autre.\n"
+    for style, wanted in (("repere", "2"), ("manchettes", "autre.")):
+        pub = _pub(tmp_path / style, f"title: T\nauthor: A\nstyle: {style}\ntoc: {{position: none}}\n")
+        (pub / "source").mkdir(exist_ok=True)
+        (pub / "source" / "t.md").write_text(md, encoding="utf-8")
+        with pymupdf.open(build(pub)) as doc:
+            page = next(p for p in doc if "Autre titre" in p.get_text())
+            boxes = page.get_text("words")  # (x0, y0, x1, y1, mot, …)
+            cfg = load_config(pub)
+            assert any(b[4] == wanted and _in_margin(b, page, cfg) for b in boxes), boxes
+        assert "titre_absent" not in (pub / "output" / "controle.yaml").read_text(encoding="utf-8")
+    with pytest.raises(SystemExit, match="marge extérieure"):
+        load_config(_pub(tmp_path / "x", "title: T\nfootnotes: {place: margin}\n"))
