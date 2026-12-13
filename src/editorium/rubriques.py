@@ -61,7 +61,7 @@ def pages_for(pub, choices: dict[str, str]) -> int:
 
     from .build import build
     work = Path(tempfile.mkdtemp()) / "pub"
-    shutil.copytree(pub, work, ignore=shutil.ignore_patterns("output", "reference", "*.odt", "*.docx", "*.rtf", "*.pdf"))
+    shutil.copytree(pub, work, ignore=shutil.ignore_patterns("output", "reference", "_sauvegardes", "*.odt", "*.docx", "*.rtf", "*.pdf"))
     cfg_path = work / "config" / "publication.yaml"
     own = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
     own["rubrics"] = choices

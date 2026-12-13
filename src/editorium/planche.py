@@ -152,7 +152,7 @@ def planche(pub, styles: list[str] | None = None, out_dir=None, with_epreuve: bo
     page = load_config(pub)["page"]  # le format est celui du livre : chaque charte n'en change que l'allure
     for i, style in enumerate(styles):
         copy = work / style
-        shutil.copytree(pub, copy, ignore=shutil.ignore_patterns("output", "reference", "*.odt", "*.docx", "*.rtf", "*.pdf"))
+        shutil.copytree(pub, copy, ignore=shutil.ignore_patterns("output", "reference", "_sauvegardes", "*.odt", "*.docx", "*.rtf", "*.pdf"))
         conf = copy / "config" / "publication.yaml"
         text = conf.read_text(encoding="utf-8")
         for key in ("width_mm", "height_mm"):

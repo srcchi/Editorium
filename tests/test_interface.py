@@ -868,3 +868,38 @@ def test_table_block_gives_its_header_rows_to_the_grid_editor(tmp_path):
     pub = _pub(tmp_path, "# C\n\n<!-- tableau: 2 lignes d'en-tête -->\n| A | < |\n|---|---|\n| a | b |\n| 1 | 2 |\n\n| X |\n|---|\n| y |\n")
     tables = [b for s in book(pub)["sections"] for b in s["blocs"] if b["md"].startswith("|")]
     assert [b["entete"] for b in tables] == [2, 1] and tables[0]["md"].startswith("| A |")
+
+
+def test_backups_are_throttled_kept_and_restored(tmp_path):
+    import editorium.interface as itf
+    pub = _pub(tmp_path)
+    first = itf.backup(pub)
+    assert (first / "source" / "texte.md").read_text(encoding="utf-8") == MD and (first / "config" / "publication.yaml").is_file()
+    assert itf.backup(pub) is None                                    # une seule par demi-heure…
+    (pub / "source" / "texte.md").write_text("# Autre\n", encoding="utf-8")
+    (pub / "source" / "ajout.md").write_text("x\n", encoding="utf-8")
+    itf.restore(pub, first.name)                                      # …sauf avant un retour en arrière
+    assert _text(pub) == MD and not (pub / "source" / "ajout.md").exists()
+    assert len(itf.backups(pub)) == 2 and itf.backups(pub)[0] != first.name   # l'état remplacé est sauvegardé
+    with pytest.raises(ValueError):
+        itf.restore(pub, "../../ailleurs")
+    for _ in range(4):
+        itf.backup(pub, force=True, keep=3)
+    assert len(itf.backups(pub)) == 3
+
+
+def test_server_backs_up_before_a_change_and_reports_errors_anonymously(server, monkeypatch):
+    import os
+    from pathlib import Path
+    import editorium.interface as itf
+    s, pub = server
+    assert _ask(s, "POST", "/api/relu", {"section": "Un", "relu": True})[0] == 200
+    assert len(itf.backups(pub)) == 1
+    itf.ERRORS.append(("2026-01-01", f"Fichier {Path.home() / 'x.md'} de {os.environ.get('USERNAME') or os.environ.get('USER') or 'moi'}"))
+    status, body = _ask(s, "GET", "/api/rapport")
+    r = json.loads(body)
+    assert status == 200 and r["adresse"].endswith("/issues/new") and "Editorium" in r["texte"] and "charte defaut" in r["texte"]
+    assert str(Path.home()) not in r["texte"]
+    status, body = _ask(s, "GET", "/guide")
+    assert status == 200 and "Guide d" in body.decode("utf-8")
+    assert json.loads(_ask(s, "GET", "/api/reglages")[1])["sauvegardes"] == itf.backups(pub)

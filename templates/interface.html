@@ -610,7 +610,10 @@ async function reglages() { // en onglets ; les travaux longs (comparaison, nomb
         + (c.warnings || []).filter(w => w !== c.suggestion_reason).map(w => `<p class="detail">⚠ ${ech(w)}</p>`).join('') + conseil(c.suggestion, c.suggestion_reason) + '<p>Gabarit pour dessiner la couverture : <a href="/couverture.svg" download="couverture.svg">SVG</a> · <a href="/couverture.pdf" download="couverture.pdf">PDF</a></p>'
         : '<p class="detail">Pas encore calculée.</p>'}
       <div class="actions"><button data-act="couverture" ${enCours ? 'disabled' : ''} title="Compose le livre entier pour connaître l’épaisseur du dos">${c ? 'Recalculer' : 'Calculer'} la couverture</button></div>`,
-    texte: `<p class="detail">Remplacer le texte du livre par un autre fichier. L’ancien texte est gardé de côté, pas effacé.</p><div class="reg"><input type="file" id="fichier" accept=".odt,.docx,.rtf,.txt,.epub,.pdf"></div>`,
+    texte: `<p class="detail">Remplacer le texte du livre par un autre fichier. L’ancien texte est gardé de côté, pas effacé.</p><div class="reg"><input type="file" id="fichier" accept=".odt,.docx,.rtf,.txt,.epub,.pdf"></div>
+      <h3 style="margin-top:18px">Sauvegardes</h3>
+      <p class="detail">Editorium copie le texte et les réglages du livre avant de les modifier (au plus une fois toutes les 30 minutes, et toujours avant « Tout remplacer »). Les 30 dernières copies sont gardées, dans le dossier _sauvegardes du livre. Revenir à une copie sauvegarde d’abord l’état actuel : on peut donc revenir en arrière.</p>
+      ${(R.sauvegardes || []).length ? `<ul class="sauv">${R.sauvegardes.map(n => `<li>${ech(n.replace(/^(\d+)-(\d+)-(\d+) (\d+)h(\d+)-[\d-]+$/, '$3/$2/$1 à $4 h $5'))} <button data-restaurer="${ech(n)}">Revenir à cette version</button></li>`).join('')}</ul>` : '<p class="detail">Aucune sauvegarde pour l’instant.</p>'}`,
   };
   const haut = $('.panneau-r', dlg)?.scrollTop;
   dlg.innerHTML = `<h2>Réglages du livre</h2>${travail}
@@ -867,7 +870,21 @@ document.addEventListener('click', async e => {
     <li><b>Rechercher et remplacer</b> : Ctrl+F, dans tout le livre.</li>
     <li><b>Voir le résultat</b> : « Aperçu » (le chapitre affiché, quelques secondes) ou « Générer le PDF du livre » (le livre entier, quelques minutes, possible à tout moment).</li>
     <li><b>Régler</b> l’aspect, le format, le papier et la couverture : ⚙ Réglages.</li></ol>
-    <p class="detail">Tout reste sur votre ordinateur. Le texte du livre est le fichier source/*.md de son dossier.</p><div class="actions"><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
+    <p class="detail">Tout reste sur votre ordinateur. Le texte du livre est le fichier source/*.md de son dossier ; des sauvegardes sont faites automatiquement (⚙ Réglages, onglet « Texte du livre »).</p>
+    <div class="actions"><a href="/guide" target="_blank">Lire le guide complet</a><button data-act="rapport">Signaler un problème</button><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
+  if (d.act === 'rapport') { const r = await (await fetch('/api/rapport')).json(); $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Signaler un problème</h2>
+    <p>Décrivez ce que vous faisiez, ce que vous attendiez et ce qui s’est passé :</p><textarea id="rap-desc" rows="4" style="width:100%"></textarea>
+    <p class="detail">Renseignements techniques joints (pas le texte de votre livre ; votre nom d’utilisateur est masqué). Relisez-les, vous pouvez les modifier :</p>
+    <textarea id="rap-tech" rows="8" style="width:100%;font-family:monospace;font-size:12px">${ech(r.texte)}</textarea>
+    <p class="detail">« Ouvrir sur GitHub » prépare un signalement sur le site du projet : il faut un compte GitHub (gratuit), et le signalement sera <b>public</b>. Sans compte : « Copier » puis envoyez le texte à la personne qui vous a donné Editorium.</p>
+    <div class="actions"><button data-act="rapport-copier">Copier</button><button data-act="rapport-github" data-adresse="${ech(r.adresse)}">Ouvrir sur GitHub</button><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
+  if (d.act === 'rapport-copier' || d.act === 'rapport-github') {
+    const desc = $('#rap-desc').value.trim(), corps = (desc || '(pas de description)') + '\n\n```\n' + $('#rap-tech').value + '\n```';
+    if (d.act === 'rapport-copier') { await navigator.clipboard.writeText(corps).then(() => dire('Rapport copié.'), () => dire('Copie refusée : sélectionnez le texte et faites Ctrl+C.')); return; }
+    const titre = (desc.split('\n')[0] || 'Problème').slice(0, 80); // shortcut: corps coupé à 6000 caractères (limite de longueur d'une adresse), le reste par « Copier »
+    return window.open(`${d.adresse}?title=${encodeURIComponent(titre)}&body=${encodeURIComponent(corps.slice(0, 6000))}`, '_blank'); }
+  if (d.restaurer) { if (!confirm('Revenir à la version du ' + d.restaurer + ' ? L’état actuel est sauvegardé avant.')) return;
+    if (await poster('/api/restaurer', { nom:d.restaurer })) { dire('Version rétablie.'); await charger(); } return reglages(); }
   if (d.act === 'reglages') return reglages();
   if (d.ongletR) { ongletReg = d.ongletR; if (d.groupeR) groupeReg = d.groupeR; return reglages(); }
   if (d.groupe) { groupeReg = d.groupe; return $('#dlg').open || !L.atelier ? reglages() : atelierPage(); }

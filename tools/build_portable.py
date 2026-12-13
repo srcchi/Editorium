@@ -18,7 +18,7 @@ OUT = ROOT / "dist" / "Editorium-portable"
 CACHE = ROOT / "dist" / "_cache"
 DEPS = ["PyYAML", "markdown-it-py", "mdit-py-plugins"]  # pyproject.toml : dependencies (pymupdf à part, voir plus bas)
 APP_DIRS = ["src", "styles", "profiles", "templates", "examples/texte-essai"]  # texte d'essai : atelier des chartes
-APP_DOCS = ["README.md", "docs/UTILISATION.md", "docs/SETUP.md"]
+APP_DOCS = ["README.md", "docs/GUIDE.md", "docs/UTILISATION.md", "docs/SETUP.md"]
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info", "output")
 
 LAUNCHER = """@echo off

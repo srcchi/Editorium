@@ -5,6 +5,7 @@ Une décision qui change le texte garde le passage d'avant et celui d'après (`d
 seule, sans toucher au reste du travail, tant que ce passage n'a pas été modifié entre-temps.
 Le serveur n'écoute que l'ordinateur lui-même (127.0.0.1) et refuse les requêtes venues d'un autre site.
 """
+import collections
 import functools
 import itertools
 import json
@@ -1009,6 +1010,103 @@ def section_md(pub, index: int) -> str:
     return md + "\n\n" + "\n".join(f"[^{n}]: {t}" for n, t in b["notes"].items() if f"[^{n}]" in md) + "\n"
 
 
+BACKUPS = "_sauvegardes"  # dans le dossier du livre : copies datées du texte et des réglages
+
+
+def backup(pub, force: bool = False, every: int = 1800, keep: int = 30) -> Path | None:
+    """Copie datée des fichiers de source/ (pas ses sous-dossiers : images) et de config/ dans <livre>/_sauvegardes/<date heure>/ : avant
+    une modification, au plus une toutes les `every` secondes (sauf `force` : « Tout remplacer », retour à une sauvegarde). Garde les
+    `keep` plus récentes. Rien n'est jamais écrasé : une fausse manipulation lourde se rattrape en revenant à une sauvegarde."""
+    import shutil
+    pub = Path(pub)
+    root = pub / BACKUPS
+    old = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+    if old and not force and time.time() - old[-1].stat().st_mtime < every:
+        return None
+    dest = root / time.strftime("%Y-%m-%d %Hh%M-%S")
+    n = 1
+    while dest.exists():  # deux sauvegardes dans la même seconde (retour à une sauvegarde juste faite) : ne jamais écraser
+        n += 1
+        dest = dest.with_name(time.strftime("%Y-%m-%d %Hh%M-%S") + f"-{n}")
+    for sub in ("source", "config"):
+        (dest / sub).mkdir(parents=True, exist_ok=True)
+        for f in (pub / sub).glob("*"):
+            if f.is_file():
+                shutil.copy2(f, dest / sub / f.name)
+    for d in old[:max(0, len(old) + 1 - keep)]:
+        shutil.rmtree(d, ignore_errors=True)
+    return dest
+
+
+def backups(pub) -> list[str]:
+    """Noms des sauvegardes du livre, la plus récente d'abord."""
+    root = Path(pub) / BACKUPS
+    return sorted((p.name for p in root.iterdir() if p.is_dir()), reverse=True) if root.is_dir() else []
+
+
+def restore(pub, name: str) -> None:
+    """Revient à une sauvegarde : l'état actuel est d'abord sauvegardé lui aussi (on peut revenir en arrière), puis les fichiers de source/
+    et de config/ sont remplacés par ceux de la sauvegarde (un texte .md absent de la sauvegarde est retiré)."""
+    import shutil
+    pub = Path(pub)
+    src = pub / BACKUPS / Path(name).name
+    if not name or not (src / "config").is_dir():
+        raise ValueError("Cette sauvegarde n'existe plus.")
+    backup(pub, force=True)
+    for f in (pub / "source").glob("*.md"):
+        if not (src / "source" / f.name).is_file():
+            f.unlink()
+    for sub in ("source", "config"):
+        for f in (src / sub).glob("*"):
+            shutil.copy2(f, pub / sub / f.name)
+
+
+ERRORS = collections.deque(maxlen=15)  # erreurs imprévues et compositions échouées, pour le rapport d'erreur
+REPO = "https://github.com/srcchi/Editorium"
+
+
+def error_report(pub=None) -> str:
+    """Rapport à joindre à un signalement : version, système, LuaLaTeX, charte et format du livre ouvert, dernières erreurs (avec leur
+    détail), erreurs LuaLaTeX de la dernière composition. Chemins rendus anonymes (dossier personnel -> ~) ; pas de texte du livre."""
+    import os
+    import platform
+    import shutil
+    import subprocess
+    from . import __version__
+    tex = shutil.which("lualatex")
+    try:
+        texv = subprocess.run([tex, "--version"], capture_output=True, text=True, timeout=20).stdout.split("\n")[0] if tex else "absent"
+    except (OSError, subprocess.SubprocessError):
+        texv = "ne répond pas"
+    lines = [f"Editorium {__version__}", f"Système : {platform.platform()}", f"Python : {platform.python_version()}", f"LuaLaTeX : {texv}"]
+    if pub is not None:
+        try:
+            cfg = load_config(Path(pub))
+            lines.append(f"Livre ouvert : charte {cfg['style']}, densité {cfg['density']}, format {cfg['page']['width_mm']} x {cfg['page']['height_mm']} mm, "
+                         f"reliure {cfg['printing']['binding']}")
+        except (SystemExit, Exception) as e:  # une configuration illisible est justement à signaler
+            lines.append(f"Livre ouvert : configuration illisible ({e})")
+        log = Path(pub) / "output" / "interieur.log"
+        if log.is_file():
+            errs = [l for l in log.read_text(encoding="utf-8", errors="replace").split("\n") if l.startswith("!")][:10]
+            lines += ["", "Erreurs LuaLaTeX de la dernière composition :"] + (errs or ["aucune"])
+    lines += ["", f"Dernières erreurs ({len(ERRORS)}) :"] + ([f"--- {when}\n{what}" for when, what in ERRORS] or ["aucune"])
+    text = "\n".join(lines)
+    for private in {str(Path.home()), os.environ.get("USERNAME", ""), os.environ.get("USER", "")} - {""}:
+        text = text.replace(private, "~" if os.sep in private or "/" in private else "<utilisateur>")
+    return text
+
+
+def guide_page() -> bytes:
+    """docs/GUIDE.md mis en page pour le navigateur (lien « Lire le guide complet » de l'Aide)."""
+    f = ROOT / "docs" / "GUIDE.md"
+    body = _MD.render(f.read_text(encoding="utf-8")) if f.is_file() else "<p>Guide absent de cette installation.</p>"
+    return ("<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>Guide d'Editorium</title><style>"
+            "body{font:17px/1.55 Georgia,serif;max-width:46em;margin:2em auto;padding:0 1em;color:#222}"
+            "h1,h2,h3{font-family:sans-serif}h2{margin-top:2em;border-bottom:1px solid #ccc}code{background:#f2f2f2;padding:0 .2em}"
+            "</style></head><body>" + body + "</body></html>").encode("utf-8")
+
+
 class Job:
     """Un travail long à la fois (LuaLaTeX prend de quelques secondes à quelques minutes), fait en arrière-plan : la page en lit l'état.
     `fn()` renvoie les précisions à ajouter à l'état (ex. nombre de pages) ; `self.result` garde ce qui ne doit pas sortir en JSON."""
@@ -1034,6 +1132,8 @@ class Job:
             self.result, more = fn()
             self.state = {**self.state, "etat": "pret", **more}
         except (SystemExit, Exception) as e:  # LuaLaTeX absent, erreur de composition…
+            import traceback
+            ERRORS.append((time.strftime("%Y-%m-%d %H:%M:%S"), f"{self.state.get('tache') or 'composition'} : " + traceback.format_exc()[-3000:]))
             self.state = {**self.state, "etat": "erreur", "message": str(e).strip()[:400]}
 
 
@@ -1283,7 +1383,11 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                "/api/defaire": lambda q: revision.save(pub, {"titres_valides": False}) if q["id"] == LOT else undo(pub, q["id"]),
                "/api/titres": lambda q: revision.save(pub, {"titres_valides": True}),
                "/api/signaler": lambda q: set_signal(pub, str(q["cle"]), bool(q["oui"])),
-               "/api/relu": lambda q: set_read(pub, str(q["section"]), bool(q["relu"]))}
+               "/api/relu": lambda q: set_read(pub, str(q["section"]), bool(q["relu"])),
+               "/api/restaurer": lambda q: restore(pub, str(q["nom"]))}
+    # actions qui ne changent ni le texte ni les réglages du livre ouvert : pas de sauvegarde avant elles
+    reading = {"/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/accueil", "/api/apercu", "/api/pages", "/api/comparer-chartes",
+               "/api/fascicule", "/api/couverture", "/api/supprimer-livre", "/api/importer-livre", "/api/restaurer"}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # pas de journal dans le terminal à chaque clic
@@ -1304,8 +1408,9 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
         def _unexpected(self, e: Exception):  # erreur imprévue : un message à la page (sinon elle reste figée), le détail dans le terminal
             import traceback
             traceback.print_exc()
-            self._send(500, json.dumps({"erreur": f"Erreur inattendue ({type(e).__name__} : {e}). Le détail est dans la fenêtre "
-                                                  "où tourne Editorium."}, ensure_ascii=False).encode("utf-8"))
+            ERRORS.append((time.strftime("%Y-%m-%d %H:%M:%S"), f"{self.command} {self.path} : " + traceback.format_exc()[-3000:]))
+            self._send(500, json.dumps({"erreur": f"Erreur inattendue ({type(e).__name__} : {e}). Pour la signaler : « ? » (Aide), "
+                                                  "puis « Signaler un problème »."}, ensure_ascii=False).encode("utf-8"))
 
         def do_GET(self):
             try:
@@ -1318,6 +1423,10 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(403, b"{}")
             if self.path == "/":
                 return self._send(200, page, "text/html; charset=utf-8")
+            if self.path == "/api/rapport":  # possible sans livre ouvert
+                return self._send(200, json.dumps({"texte": error_report(pub), "adresse": REPO + "/issues/new"}, ensure_ascii=False).encode("utf-8"))
+            if self.path == "/guide":
+                return self._send(200, guide_page(), "text/html; charset=utf-8")
             if pub is None:  # bibliothèque : aucun livre ouvert, seule la liste des livres existe
                 own = set(reglages.styles()) - {p.stem for p in (ROOT / "styles").glob("*.yaml")}
                 body = {"accueil": True, "livres": list_books(library),
@@ -1328,7 +1437,8 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
             if self.path.split("?")[0] == "/apercu.pdf" and apercu.state["etat"] == "pret" and apercu.result and Path(apercu.result).is_file():
                 return self._send(200, Path(apercu.result).read_bytes(), "application/pdf")
             if self.path == "/api/reglages":
-                return self._send(200, json.dumps({**reglages.read(pub), "champs": reglages.champs(pub), "travail": calcul.state}, ensure_ascii=False).encode("utf-8"))
+                return self._send(200, json.dumps({**reglages.read(pub), "champs": reglages.champs(pub), "travail": calcul.state, "sauvegardes": backups(pub)},
+                                                  ensure_ascii=False).encode("utf-8"))
             files = {"/planche.pdf": ("planche/planche.pdf", "application/pdf"), "/epreuve.pdf": ("planche/epreuve.pdf", "application/pdf"), "/fascicule.pdf": ("fascicule/fascicule.pdf", "application/pdf"), "/couverture.pdf": ("couverture.pdf", "application/pdf"),
                      "/couverture.svg": ("couverture.svg", "image/svg+xml")}
             if self.path.split("?")[0] in files and (pub / "output" / files[self.path.split("?")[0]][0]).is_file():
@@ -1355,7 +1465,10 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(409, b"{}")
             try:
                 with action_lock:  # une action à la fois : chacune lit puis réécrit les mêmes fichiers
-                    answer = actions[self.path](json.loads(body or b"{}"))
+                    q = json.loads(body or b"{}")
+                    if pub is not None and self.path not in reading:  # sauvegarde avant de modifier ; toujours avant « Tout remplacer »
+                        backup(pub, force=self.path == "/api/remplacer" and not q.get("blocs"))
+                    answer = actions[self.path](q)
             except (KeyError, ValueError, SystemExit, OSError, TypeError, AttributeError) as e:  # OSError : fichier verrouillé par un autre programme
                 return self._send(400, json.dumps({"erreur": str(e).strip("'")}, ensure_ascii=False).encode("utf-8"))
             except Exception as e:

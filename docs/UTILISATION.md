@@ -2,6 +2,8 @@
 
 Installation : voir `SETUP.md`. Vérification : `python main.py doctor`.
 
+Pour l'interface, pas à pas et sans ligne de commande : `GUIDE.md` (aussi dans l'Aide, « Lire le guide complet »). Sauvegardes automatiques du livre dans `<livre>/_sauvegardes/` (Réglages > Texte du livre pour y revenir) ; « Signaler un problème » dans l'Aide.
+
 Commandes : `build` (génère), `revision` (relecture avant génération), `rubriques` et `numerotations` (choix et corrections détectés),
 `planche` (comparer des maquettes, épreuve à imprimer), `doctor`. Flux conseillé pour un nouveau texte : importer
 (`python main.py importer <dossier>` : .odt, .docx, .rtf, .txt, .epub, .pdf -> `source/<nom>.md`) -> `numerotations --propose` -> `revision` -> `build`.
