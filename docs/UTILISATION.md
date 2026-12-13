@@ -205,6 +205,9 @@ Après la relecture : 1. charte, avec l'épreuve des chartes (le livre composé 
 2. format et titres courants ; 3. pages de début ; 4. « Générer le PDF du livre » ; 5. après le PDF : pages courtes, titres trop longs,
 couverture (dos, gabarit SVG et PDF). Chaque point montre l'état actuel et ouvre l'onglet des Réglages qui le change.
 
+## Modifier un tableau (interface)
+« ✎ Modifier » (ou double-clic) sur un tableau ouvre une grille : une case = un champ (Tab : case suivante ; un retour à la ligne dans une case = `<br>`), « + Ligne », « + Colonne », ✕ pour retirer une ligne ou une colonne ; l'en-tête est en gras ; une case fusionnée s'affiche en une seule case large (on ne crée pas de fusion ici). « Enregistrer » réécrit le tableau Markdown (un Ctrl+Z défait tout) ; « Modifier le texte brut » donne le Markdown.
+
 ## Atelier des chartes (interface)
 
 Page d'accueil, onglet « Atelier des chartes » (l'autre onglet, « Atelier des livres », est la liste des livres) : chaque charte a un bouton « Essayer dans l'atelier », « Reprendre l'atelier » rouvre la dernière séance. Le texte d'essai (`examples/texte-essai` : *Manifeste du parti communiste*, traduction de

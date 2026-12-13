@@ -159,7 +159,10 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
         d.update(question="Différent de la table des matières", detail="Corrigez le titre (✎ Modifier), puis cliquez « Corrigé ».",
                  choix=[{"cle": "accepter", "libelle": "Corrigé"}, {"cle": "designaler", "libelle": "Ne plus signaler"}])
     elif c == "niveau_superieur":
-        d.update(question="Titres de premier niveau : parties ou chapitres ?", detail=item.message.split(" : ")[0].capitalize() + ". Une partie s'ouvre sur sa propre page et regroupe des chapitres.",
+        n, ex = msg(r"^(\d+) titre"), msg(r"« (.*?) »")
+        like = " Ils ressemblent à des parties." if "à des parties" in item.message else " Ils ressemblent à des chapitres." if "à des chapitres" in item.message else ""
+        d.update(question="Titres de premier niveau : parties ou chapitres ?",
+                 detail=f"Le livre a {n} grand{'s' * (n != '1')} titre{'s' * (n != '1')}" + (f", comme « {ex} »" if ex else "") + f".{like} Une partie s'ouvre sur sa propre page et regroupe des chapitres.",
                  choix=[{"cle": "top:part", "libelle": "Des parties"}, {"cle": "top:chapter", "libelle": "Des chapitres"}])
     elif c == "rubrique":
         t, n = item.data.get("titre", ""), item.data.get("fois", 2)
@@ -183,8 +186,15 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  choix=[{"cle": "intertitre", "libelle": "En faire un intertitre"}, keep])
     elif c in ("suite_tapee", "numerotation_incoherente") and path and path.is_file():
         run, inside = _run_of(read(path), item.key)
-        if c == "numerotation_incoherente":
-            d.update(question="Numérotation à vérifier", detail=item.message.split(" : ", 1)[-1].capitalize() + ".")
+        if c == "numerotation_incoherente":  # « ligne 177 : numéro 9 au lieu de 7 (saut) » -> « Le numéro 9 vient après le 6 : il manque le 7. »
+            said = []
+            for e in item.message.split(" : ", 1)[-1].split(" ; "):
+                if m := re.search(r"numéro (\w+) au lieu de (\w+)", e):
+                    said.append(f"le numéro {m[1]} arrive à la place du {m[2]} : un numéro manque ou est mal tapé")
+                elif m := re.search(r"numéro (\w+) répété", e):
+                    said.append(f"le numéro {m[1]} revient deux fois")
+            d.update(question="Numérotation à vérifier", detail=(" ; ".join(said) or "la suite des numéros n'est pas régulière").capitalize()
+                     + ". Corrigez le numéro dans le texte (✎ Modifier), ou laissez tel quel.")
         elif run:
             more = "".join(f" Elle contient la liste « {r.label()} » ({len(r.items)} éléments), à l'intérieur de son élément "
                            f"« {r.parent_item.marker.value} »." for r in inside)
@@ -940,7 +950,7 @@ def book(pub) -> dict:
                 html = html.replace("<p>", '<p class="titre-tableau">', 1)
             sections[-1]["blocs"].append({"id": f"{src.name}:{line}", "niveau": len(h.group(1)) if h else 0, "md": text, "brut": text[h.end():] if h else "",
                                           "texte": _NOTE_REF.sub("", text[h.end():]).replace("\\", "").strip() if h else "", "html": html,
-                                          "titre_tableau": caption})
+                                          "titre_tableau": caption, **({"entete": table_head(head)[0]} if text.startswith("|") else {})})
     flat = [b for s in sections for b in s["blocs"]]
     for a, b in zip(flat, flat[1:]):  # paragraphe juste avant ou après un tableau (ou juste avant son titre) : peut devenir son titre
         a["tableau_voisin"] = a.get("tableau_voisin") or b["md"].startswith("|") or b["titre_tableau"]

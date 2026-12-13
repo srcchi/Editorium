@@ -120,6 +120,10 @@ dialog.grand { width:min(860px, calc(100vw - 32px)); }
 .atelier-g #a-apercu iframe.pdf { height:calc(100vh - 230px); margin-top:0; }
 #colonne.large { max-width:none; }
 @media (max-width:860px) { .atelier-g { grid-template-columns:1fr; } }
+.grille { overflow-x:auto; } .grille table { width:100%; border-collapse:collapse; font:14px/1.35 system-ui, sans-serif; }
+.grille td { border:1px solid var(--trait); padding:0; vertical-align:top; } .grille tr.tete textarea { font-weight:700; }
+.grille textarea { border:0; width:100%; min-width:7em; resize:none; overflow:hidden; font:inherit; padding:5px 7px; background:var(--panneau); display:block; }
+.grille textarea:focus { outline:2px solid var(--vert); outline-offset:-2px; } .grille tr.ctl td, .grille td.ctl { border:0; text-align:center; padding:2px 4px; }
 details.plus summary { cursor:pointer; color:var(--vert); padding:6px 0; }
 iframe.pdf { width:100%; height:72vh; border:1px solid var(--trait); border-radius:6px; margin-top:8px; }
 .reg { display:grid; gap:7px; } .reg label { display:grid; gap:1px; } dialog h3 { font-size:15px; margin:16px 0 6px; } dialog a { color:var(--vert); }
@@ -309,7 +313,9 @@ function rendre() {
   const ici = new Set(L.sections[sec].blocs.map(b => b.id)); sel = edition ? [edition] : sel.filter(id => ici.has(id));
   const at = L.atelier && etape === 'mise'; $('#plan').hidden = at; $('#colonne').classList.toggle('large', at);
   bandeau(); if (at) atelierPage(); else if (etape === 'mise') misePage(); else texte(); if (!at) plan();
-  if (edition) $('.edit')?.focus();
+  if (!edition) grille = null, brut = false; // la grille d'un tableau ne survit pas à la fin de sa modification
+  $$('.grille textarea').forEach(hauteur);
+  if (edition) ($('.edit') || $('.grille textarea'))?.focus();
 }
 function bandeau() { // barre d'outils : à gauche, ce qui agit sur les paragraphes choisis ; à droite, les questions de l'étape et la suite
   const l = liste(), reste = l.filter(p => compte(p) && !fait(p)).length, o = l.findIndex(p => p.id === actif);
@@ -423,8 +429,35 @@ function styles(b) { // style actuel d'abord choisi ; titres : niveaux du livre 
   return [['texte', 'Texte'], ['citation', 'Citation'], ...tableau, ...Object.entries(L.niveaux).map(([n, nom]) => ['niveau:' + n, 'Titre : ' + nom.toLowerCase()])]
     .map(([k, nom]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${ech(nom)}</option>`).join('');
 }
+// Tableau modifié en grille : une case = un champ ; « < » (case fusionnée avec celle de gauche) agrandit la case de gauche ; un saut de ligne
+// dans une case = <br> ; « | » dans une case = « \| ». La ligne « --- » est gardée si le nombre de colonnes ne change pas (alignements).
+let grille = null, brut = false; // tableau en cours de modification : { lignes, sep } ; brut : texte Markdown du tableau plutôt que la grille
+const cases = l => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|').replace(/<br\s*\/?>/g, '\n'));
+function lireGrille(md) {
+  const l = md.split('\n').filter(x => x.trim());
+  const lignes = [l[0], ...l.slice(2)].map(cases), n = Math.max(...lignes.map(r => r.length));
+  return { lignes: lignes.map(r => [...r, ...Array(n - r.length).fill('')]), sep: l[1].trim(), n };
+}
+function ecrireGrille(g) {
+  const n = g.lignes[0].length, l = g.lignes.map(r => '| ' + r.map(c => c.trim().replace(/\|/g, '\\|').replace(/\n+/g, '<br>')).join(' | ') + ' |');
+  return [l[0], cases(g.sep).length === n && g.n === n ? g.sep : '|' + '---|'.repeat(n), ...l.slice(1)].join('\n');
+}
+function editeurGrille(b) {
+  grille ??= lireGrille(b.md);
+  const g = grille, n = g.lignes[0].length, tete = b.entete ?? 1;
+  const large = (r, j) => { let k = 1; while (j + k < r.length && r[j + k] === '<') k++; return k; }; // case + celles fusionnées à sa droite
+  const ligne = (r, i) => `<tr${i < tete ? ' class="tete"' : ''}>` + r.map((c, j) => c === '<' && j ? '' : `<td${large(r, j) > 1 ? ` colspan="${large(r, j)}"` : ''}>`
+      + `<textarea rows="${Math.max(1, c.split('\n').length)}" data-case="${i},${j}" aria-label="Ligne ${i + 1}, colonne ${j + 1}">${ech(c)}</textarea></td>`).join('')
+    + `<td class="ctl">${i ? `<button class="lien" data-grille="-l${i}" title="Supprimer cette ligne" aria-label="Supprimer la ligne ${i + 1}">✕</button>` : ''}</td></tr>`;
+  return `<div class="grille"><table><tr class="ctl">${Array.from({ length:n }, (_, j) => `<td>${n > 1 ? `<button class="lien" data-grille="-c${j}" title="Supprimer cette colonne" aria-label="Supprimer la colonne ${j + 1}">✕</button>` : ''}</td>`).join('')}<td></td></tr>`
+    + g.lignes.map(ligne).join('') + '</table></div>'
+    + `<div class="choix"><button class="fort" data-act="enregistrer">Enregistrer</button><button data-act="abandonner">Annuler</button>`
+    + `<button data-grille="+l">+ Ligne</button><button data-grille="+c">+ Colonne</button><button class="lien" data-grille="brut">Modifier le texte brut</button>`
+    + `<span class="detail">En gras : l’en-tête. Tab : case suivante. *italique*, **gras** comme dans un paragraphe.</span></div>`;
+}
 function editeur(b) { // le texte du paragraphe tel qu'il est écrit (Markdown : *italique*, **gras**, # titre, > citation), corrigé par le navigateur
-  return `<textarea class="edit" lang="fr" spellcheck="true" rows="${Math.min(14, Math.max(3, Math.ceil(b.md.length / 70) + 1))}" aria-label="Texte du paragraphe">${ech(b.md)}</textarea>`
+  if (b.md.startsWith('|') && !brut) return editeurGrille(b);
+  return `<textarea class="edit" lang="fr" spellcheck="true" rows="${Math.min(14, Math.max(3, Math.ceil(b.md.length / 70) + 1))}" aria-label="Texte du paragraphe">${ech(grille && b.md.startsWith('|') ? ecrireGrille(grille) : b.md)}</textarea>`
     + `<div class="choix"><button class="fort" data-act="enregistrer">Enregistrer</button><button data-act="abandonner">Annuler</button><span class="detail">Italique, gras, note : boutons de la barre du haut.</span></div>`;
 }
 function placer() { // chaque bulle en face de son paragraphe, sans recouvrir la précédente
@@ -710,7 +743,7 @@ document.addEventListener('click', async e => {
   if (d.pli) { pliage[d.pli] = b.getAttribute('aria-expanded') !== 'true'; return plan(); }
   if (d.aller) { sec = L.ou[d.aller]; actif = null; rendre(); return document.getElementById(d.aller).scrollIntoView({ block:'start' }); }
   if (d.act === 'prec' || d.act === 'suiv') { const l = liste(), i = l.findIndex(p => p.id === actif), q = l[i + (d.act === 'suiv' ? 1 : -1)]; return q && viser(q.id); }
-  if (d.modif) { edition = d.modif; nouvelles = []; return rendre(); }
+  if (d.modif) { edition = d.modif; nouvelles = []; grille = null; brut = false; return rendre(); }
   if (d.mise) { // entoure la sélection de * ou ** (ou la retire si elle y est déjà)
     const i = $('.edit'), m = d.mise, a = i.selectionStart, z = i.selectionEnd, v = i.value, x = v.slice(a, z);
     if (a === z) return i.focus();
@@ -760,8 +793,15 @@ document.addEventListener('click', async e => {
   if (d.retirer) { if (!confirm('Retirer « ' + d.titre + ' » de la liste ?\nIl est déplacé dans le dossier _corbeille, pas effacé.')) return; if (await poster('/api/supprimer-livre', { nom:d.retirer })) { rendre(); dire('Livre retiré.'); } return; }
   if (d.remplacer) { cibleLivre = d.remplacer; return $('#fichier-livre').click(); }
   if (d.act === 'abandonner') { edition = null; nouvelles = []; return rendre(); }
+  if (d.grille) { const g = grille, k = d.grille, i = Number(k.slice(2)); // grille d'un tableau : lignes, colonnes, texte brut
+    if (k === 'brut') brut = true;
+    else if (k === '+l') g.lignes.push(Array(g.lignes[0].length).fill(''));
+    else if (k === '+c') g.lignes.forEach(r => r.push(''));
+    else if (k.startsWith('-l')) g.lignes.splice(i, 1);
+    else if (k.startsWith('-c')) g.lignes.forEach(r => { if (r[i] !== '<' && r[i + 1] === '<') r[i + 1] = r[i]; r.splice(i, 1); if (r[0] === '<') r[0] = ''; }); // une fusion garde son texte
+    return rendre(); }
   if (d.act === 'enregistrer') {
-    const bl = L.sections.flatMap(s => s.blocs).find(x => x.id === edition), nouveau = $('.edit').value;
+    const bl = L.sections.flatMap(s => s.blocs).find(x => x.id === edition), nouveau = grille && !brut ? ecrireGrille(grille) : $('.edit').value;
     if (nouveau === bl.md) { edition = null; return rendre(); }
     if (!await poster('/api/modifier', { bloc:edition, ancien:bl.md, nouveau, notes:nouvelles })) return rendre();
     edition = null; nouvelles = []; rendre(); return dire('Paragraphe modifié.');
@@ -931,6 +971,9 @@ function montrer(h, m) { // après annuler / rétablir : va au paragraphe touch�
   const el = id && document.getElementById(id); if (!el) return;
   el.scrollIntoView({ block:'center' }); el.classList.add('eclair'); setTimeout(() => el.classList.remove('eclair'), 2500);
 }
+document.addEventListener('input', e => { const c = e.target.dataset?.case; // case de la grille d'un tableau : gardée à chaque frappe
+  if (c && grille) { const [i, j] = c.split(',').map(Number); grille.lignes[i][j] = e.target.value; hauteur(e.target); } });
+const hauteur = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }; // case de la grille : tout son texte visible
 document.addEventListener('change', async e => {
   if (e.target.id === 'fichier' && e.target.files[0]) return importer(e.target.files[0]);
   if (e.target.id === 'fichier-livre' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; return confirm('Remplacer le texte de ce livre par « ' + f.name + ' » ?\nL’ancien est conservé.') ? importerLivre(f, cibleLivre) : undefined; }

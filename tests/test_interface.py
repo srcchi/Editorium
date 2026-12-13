@@ -861,3 +861,10 @@ def test_typed_heading_numbers_question_writes_the_book_configuration(tmp_path):
     assert "typed" not in (yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8")).get("numbers") or {})
     decide(pub, p["id"], "typed:none")
     assert load_config(pub)["numbering"] == "none" and typed_numbers(md, load_config(pub)) == md
+
+
+def test_table_block_gives_its_header_rows_to_the_grid_editor(tmp_path):
+    """La grille de modification d'un tableau met en gras ses lignes d'en-tête : le bloc les donne (indication <!-- tableau: … -->)."""
+    pub = _pub(tmp_path, "# C\n\n<!-- tableau: 2 lignes d'en-tête -->\n| A | < |\n|---|---|\n| a | b |\n| 1 | 2 |\n\n| X |\n|---|\n| y |\n")
+    tables = [b for s in book(pub)["sections"] for b in s["blocs"] if b["md"].startswith("|")]
+    assert [b["entete"] for b in tables] == [2, 1] and tables[0]["md"].startswith("| A |")
