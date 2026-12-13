@@ -7,7 +7,7 @@ import pymupdf
 import pytest
 import yaml
 
-from editorium.build import build, load_config
+from editorium.build import build, load_config, render_tex
 from editorium.validator import _norm
 
 pytestmark = pytest.mark.skipif(not shutil.which("lualatex"), reason="lualatex absent")
@@ -93,3 +93,8 @@ def test_invalid_toc_config(tmp_path):
                                ("toc: {title: ''}\n", "toc.title doit être un texte non vide ou null")]:
         with pytest.raises(SystemExit, match=message):
             load_config(_pub(tmp_path / message[:8], yaml_text))
+
+
+def test_no_empty_toc_page(tmp_path):
+    cfg = load_config(_pub(tmp_path))
+    assert "\\tableofcontents" in render_tex(cfg, "\\chapter{Un}") and "\\tableofcontents" not in render_tex(cfg, "Texte sans titre.")

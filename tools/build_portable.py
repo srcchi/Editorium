@@ -27,6 +27,7 @@ set "ICI=%~dp0"
 set "PATH=%ICI%tex\\bin\\windows;%PATH%"
 set "TEXMFVAR=%ICI%tex\\texmf-var"
 cd /d "%ICI%app"
+echo Demarrage d'Editorium : le navigateur va s'ouvrir. La premiere fois, cela peut prendre une minute.
 "%ICI%python\\python.exe" main.py interface
 if errorlevel 1 pause
 """

@@ -163,7 +163,9 @@ CHAMPS = [
                 ("headings.part_scale", "Taille des titres de partie (× texte)", "num", (1.2, 3.5)), ("headings.h1_scale", "Taille des titres de chapitre (× texte)", "num", (1.0, 2.5)),
                 ("headings.h2_scale", "Taille des intertitres (× texte)", "num", (0.9, 1.6)), ("headings.chapter_drop", "Blanc au-dessus d'un titre de chapitre (× texte)", "num", (0, 10)),
                 ("headings.chapter_after", "Blanc sous un titre de chapitre (× texte)", "num", (0, 6)),
-                ("chapter_start", "Un chapitre commence", "choix", ["right", "any"])]),
+                ("chapter_start", "Un chapitre commence", "choix", ["right", "any"]),
+                ("opening", "Début d'un chapitre", "choix", [["none", "normal"], ["smallcaps", "premier mot en petites capitales"], ["lettrine", "lettrine (grande initiale sur 2 lignes)"]]),
+                ("scene_break", "Séparateur de scène (*** seul sur sa ligne dans le texte)", "choix", [["rule", "filet"], ["blank", "ligne blanche"], ["⁂", "⁂"], ["* * *", "* * *"]])]),
     ("Numéros", [("numbering", "Titres numérotés par Editorium", "choix", [["none", "aucun"], ["chapters", "les chapitres"],
                                                                           ["sections", "chapitres et intertitres"], ["subsections", "jusqu'aux sous-intertitres"]]),
                  ("numbers.chapter.style", "Chapitres : chiffres", "choix", _STYLES), ("numbers.chapter.label", "Chapitres : texte du numéro ({n} = le numéro)", "texte", None),
@@ -349,7 +351,8 @@ def save_style(pub, nom: str, remplacer: bool = False) -> str:
     old = f.read_text(encoding="utf-8") if f.is_file() else ""
     own, style = _yaml(f) if f.is_file() else {}, load_config(pub)["style"]
     data = {} if style == "defaut" else _yaml(style_file(style))
-    moved = [p for p in _SPEC if not p.startswith("front.") and _get(own, p) is not None]
+    # numéros tapés : une propriété du texte de CE livre, pas de la charte
+    moved = [p for p in _SPEC if not p.startswith("front.") and p != "numbers.typed" and _get(own, p) is not None]
     for p in moved:
         node = data
         for k in p.split(".")[:-1]:

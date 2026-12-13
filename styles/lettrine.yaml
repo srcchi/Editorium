@@ -1,0 +1,3 @@
+# Lettrine : la charte Classique, chaque chapitre ouvert par une grande initiale sur deux lignes (fin du premier mot en petites capitales), scènes séparées par « ⁂ ».
+opening: lettrine
+scene_break: "⁂"

@@ -90,8 +90,13 @@ def test_nested_list_when_the_outer_one_resumes():
     assert tex.count("\\begin{liste}{A}") == 1 and "\\begin{liste}{B}{0}{\\Alph{listeB}.}" in tex  # III. dans la même liste
     dash = "a) - Un\n\nb) - Deux\n"
     assert propose(dash, detect(dash))[0].endswith("1. \\- Un\n\n2. \\- Deux\n")  # un tiret, pas une puce
-    # sans reprise de la suite extérieure, rien ne prouve l'imbrication : deux listes séparées, comme avant
-    assert [r.nested for r in detect("1\\. Un\n\n2\\. Deux\n\na) x\n\nb) y\n")] == [False, False]
+    # une suite qui commence juste après le dernier élément d'une autre, sans reprise : le détail de cet élément (2026-12-13)
+    md = "a) Un\n\nb) Deux\n\n1\\) x\n\n2\\) y\n\nTexte.\n"
+    assert [(r.label(), r.nested) for r in detect(md)] == [("a)", False), ("1)", True)]
+    assert "\n2. Deux\n\n   1) x\n\n   2) y\n\nTexte." in propose(md, detect(md))[0]
+    # ni si un paragraphe les sépare, ni si la seconde est coupée de texte
+    assert not any(r.nested for r in detect("a) Un\n\nb) Deux\n\nTexte.\n\n1\\) x\n\n2\\) y\n"))
+    assert not any(r.nested for r in detect("a) Un\n\nb) Deux\n\n1\\) x\n\nTexte.\n\n2\\) y\n"))
     # un paragraphe ordinaire entre les deux : pas d'imbrication non plus
     assert not any(r.nested for r in detect("I. Un\n\nII. Deux\n\nTexte.\n\nA. a\n\nB. b\n\nIII. Trois\n"))
 

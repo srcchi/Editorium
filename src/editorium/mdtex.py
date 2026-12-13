@@ -97,7 +97,7 @@ def _inline(tokens, notes: dict, figs: dict | None = None) -> str:
 
 _SIMPLE = {"paragraph_close": "\n\n", "list_item_open": "\\item ",
            "list_item_close": "\n", "blockquote_open": "\\begin{quote}\n",
-           "blockquote_close": "\\end{quote}\n\n", "hr": "\\bigskip\\hrule\\bigskip\n\n"}
+           "blockquote_close": "\\end{quote}\n\n", "hr": "\\separateur\n\n"}  # séparateur de scène : défini par la charte (scene_break)
 
 
 # Étiquettes des listes numérotées : `1.` `1)` `a)` `A.` `i)` `I.`… (le compteur dépend de la profondeur : listeA, listeB, listeC)
@@ -330,7 +330,7 @@ def head_case(text: str) -> str:
 
 
 def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False, rubrics: dict | None = None, tables: dict | None = None,
-              figures: dict | None = None, heads: dict | None = None) -> str:
+              figures: dict | None = None, heads: dict | None = None, opening: bool = False) -> str:
     """`guillemets` : entoure les citations (blocs `>`) de « » quand elles n'en ont pas déjà.
     `rubrics` : {titre normalisé : mode} ; un titre en mode `page` ou `inline` devient une rubrique (voir rubriques.py).
     `tables` : réglages `tables:` de la charte (largeur, chiffres à droite, en-tête harmonisé ; ceux de styles/defaut.yaml si absent),
@@ -339,7 +339,9 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
     préparés par build) ; sans lui, les images sont ignorées.
     `heads` : titres courants, {"short": {titre: forme courte ou ""}, "found": [titres déjà vus]} (partagé entre les fichiers) : chaque
     titre de chapitre ou de section reçoit un numéro (rang dans `found`, de 1) et une marque `\\courantchapter{n}{titre}` (ou `courantsection`)
-    juste après lui ; le gabarit l'imprime en haut des pages et signale au journal le numéro d'un titre trop long."""
+    juste après lui ; le gabarit l'imprime en haut des pages et signale au journal le numéro d'un titre trop long.
+    `opening` : le premier mot du premier paragraphe d'un chapitre devient `\\ouverture{initiale}{suite du mot}` (petites capitales ou
+    lettrine, selon la charte) ; un paragraphe qui ne commence pas par une lettre (guillemet, italique…) reste tel quel."""
     rubrics = rubrics or {}
     tables = {"width": "natural", "numbers_right": True, "header": "harmonized"} | (tables or {})
     caption = harmonize = False  # caption : le paragraphe suivant est le titre d'un tableau (TABLE_TITLE)
@@ -347,6 +349,7 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
     pending = ""  # titre du tableau qui suit
     mark = None  # marque de titre courant à écrire après le titre en cours
     bare = False  # titre en cours composé sans numéro (\sansnumero … \finsansnumero)
+    heading, opens = "", False  # niveau du titre en cours ; opens : le prochain paragraphe ouvre un chapitre
     levels = _PARTS if top_level == "part" else _LEVELS
     source = re.sub(r"^\|.*<br.*$", lambda m: join_breaks(m.group(0)), source, flags=re.M)  # lignes de tableau
     tokens = MarkdownIt("commonmark").enable("table").use(footnote_plugin).parse(source)
@@ -369,6 +372,8 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
     for idx, t in enumerate(body):
         if idx in skip:
             continue
+        if opens and t.type in ("blockquote_open", "bullet_list_open", "ordered_list_open", "table_open", "heading_open"):
+            opens = False  # le chapitre ne commence pas par un paragraphe : pas d'ouverture
         if t.type == "html_block":
             m = _DIRECTIVE.fullmatch(t.content.strip())
             if m:
@@ -414,6 +419,7 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
                 flush = 0
             if mode == "page":
                 flush = n + 1
+            heading = "" if mode in ("page", "inline") else levels[n] if n < len(levels) else ""
             if mode in ("page", "inline"):
                 out.append("\\rubrique" + mode + "{")
             else:
@@ -433,6 +439,7 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
             out.append("}" + ("\\finsansnumero" if bare else "") + "\n" + (mark or "") + "\n")
             bare = False
             mark = None
+            opens = opening and heading == "chapter"
         elif t.type == "inline":
             kids = t.children
             if figures is not None and body[idx - 1].type == "paragraph_open" and (img := _lone_image(kids)):
@@ -444,6 +451,9 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
                 if first:
                     first.content = head_case(first.content)
             text = _inline(kids, notes, figures if body[idx - 1].type == "paragraph_open" else None)
+            if opens and body[idx - 1].type == "paragraph_open":
+                opens = False
+                text = re.sub(r"^([^\W\d_])([\w’'-]*)", r"\\ouverture{\1}{\2}", text, count=1)
             if body[idx - 1].type in ("th_open", "td_open"):  # « 1 247 » ne se coupe pas dans une colonne étroite
                 text = _THOUSANDS.sub(" ", text)
             if id(t) in quote_ends:  # première / dernière ligne d'une citation : « » si absents

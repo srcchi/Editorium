@@ -88,12 +88,12 @@ def test_pick_pages_ignores_the_table_of_contents(tmp_path):
 def test_epreuve_spreads_are_verso_recto_at_real_size(tmp_path):
     pub = _long_publication(tmp_path)
     out = tmp_path / "sortie"
-    planche(pub, ["defaut", "compromis"], out, with_epreuve=True)
+    planche(pub, ["defaut", "compact"], out, with_epreuve=True)
     with pymupdf.open(out / "epreuve.pdf") as proof:
         assert len(proof) == 8                                                   # 4 types de page x 2 chartes
         assert all(abs(p.rect.width * 25.4 / 72 - 296) < 0.2 and abs(p.rect.height * 25.4 / 72 - 210) < 0.2 for p in proof)
         captions = [t[1] for t in proof.get_toc()]
-    assert captions[0].startswith("defaut - Chapitre") and captions[1].startswith("compromis - Chapitre")   # même type, chartes à la suite
+    assert captions[0].startswith("defaut - Chapitre") and captions[1].startswith("compact - Chapitre")   # même type, chartes à la suite
     for c in captions:
         m = re.search(r"pp\. (\d+)-(\d+)$", c)
         if m:

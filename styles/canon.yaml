@@ -1,0 +1,4 @@
+# Canon : marges des livres anciens (canon de Van de Graaf, popularisé par Tschichold) : intérieure, haut, extérieure, bas dans le rapport 2 : 3 : 4 : 6 (1/9 de la page), grand blanc en bas ; plus de pages, aspect de beau livre.
+margins_mm: {inner: 16, outer: 33, top: 23, bottom: 47}   # A5 : 148/9 ≈ 16, 210/9 ≈ 23 ; le double et le triple pour l'extérieur et le bas
+margins_follow_format: true   # même proportion pour un autre format
+running_heads: {gap_mm: 6}

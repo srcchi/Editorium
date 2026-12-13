@@ -1,6 +1,7 @@
 """Interface de relecture : livre découpé pour l'affichage, décisions qui changent le texte et leur annulation, serveur local."""
 import http.client
 import json
+import re
 import threading
 
 import pytest
@@ -509,17 +510,26 @@ def test_lualatex_pages_are_counted_for_the_progress_bar(monkeypatch, tmp_path):
     assert got == [0.25, 0.99, 2.5 / 3]
 
 
-def test_a_book_cannot_be_closed_while_its_job_runs(server):
+def test_a_running_composition_can_be_cancelled_and_leaving_the_book_cancels_it(server):
     import time
+    from editorium import build
     s, pub = server
-    assert _ask(s, "POST", "/api/pages", {})[0] == 200
-    status, body = _ask(s, "POST", "/api/accueil", {})[:2]
-    assert status == 400 and "en cours" in json.loads(body)["erreur"]
-    for _ in range(120):
-        if json.loads(_ask(s, "GET", "/api/reglages")[1])["travail"]["etat"] != "en cours":
-            break
-        time.sleep(1)
-    assert _ask(s, "POST", "/api/accueil", {})[0] == 200
+    for leave in (False, True):
+        assert _ask(s, "POST", "/api/pages", {})[0] == 200
+        for _ in range(100):  # LuaLaTeX lancé
+            if build._RUNNING:
+                break
+            time.sleep(0.1)
+        if leave:
+            assert _ask(s, "POST", "/api/accueil", {})[0] == 200         # quitter le livre annule sa composition
+        else:
+            assert json.loads(_ask(s, "POST", "/api/annuler-travail", {"travail": "calcul"})[1])["annule"]
+            assert json.loads(_ask(s, "GET", "/api/reglages")[1])["travail"]["etat"] == "aucun"
+        for _ in range(100):  # LuaLaTeX arrêté, sans erreur signalée
+            if not build._RUNNING and not build._CANCELLED:
+                break
+            time.sleep(0.1)
+        assert not build._RUNNING and not build._CANCELLED
 
 
 def test_levels_of_several_titles_change_together_and_undo_as_one(tmp_path):
@@ -540,8 +550,17 @@ def test_levels_of_several_titles_change_together_and_undo_as_one(tmp_path):
         set_levels(pub, 1, [{"bloc": next(b["id"] for s in book(pub)["sections"] for b in s["blocs"] if b["md"] == "texte"), "ancien": "texte"}])
 
 
+def test_an_inner_list_is_shown_indented_with_its_own_numbers(tmp_path):
+    (tmp_path / "source").mkdir(), (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "publication.yaml").write_text("title: T\nauthor: A\n", encoding="utf-8")
+    (tmp_path / "source" / "t.md").write_text("<!-- liste: a) -->\n1. Un\n\n2. Deux\n\n   1) x\n\n   2) y\n\n3. Trois\n\nFin.\n\n1. Autre\n", encoding="utf-8")
+    tags = [re.search(r"<ol[^>]*>", b["html"]) for s in book(tmp_path)["sections"] for b in s["blocs"]]
+    assert [t and t[0] for t in tags] == ['<ol type="a">', '<ol type="a" start="2">', '<ol style="margin-left:1.8em">', '<ol style="margin-left:1.8em" start="2">',
+                                          '<ol type="a" start="3">', None, "<ol>"]
+
+
 def test_books_can_be_put_in_the_bin_and_their_text_replaced_from_the_list(tmp_path):
-    from editorium.interface import list_books, trash_book
+    from editorium.interface import list_books, restore_book, trash_book
     import base64
     lib = tmp_path / "lib"
     for n in ("a", "b"):
@@ -555,6 +574,14 @@ def test_books_can_be_put_in_the_bin_and_their_text_replaced_from_the_list(tmp_p
     assert (lib / "_corbeille" / "a (2)").is_dir()
     with pytest.raises(ValueError):
         trash_book(lib, "inconnu")
+    (lib / "_corbeille" / "b" / "config").mkdir(parents=True)  # un livre retiré dont le nom est repris : remis sans rien écraser
+    (lib / "_corbeille" / "b" / "config" / "publication.yaml").write_text("title: b0\n", encoding="utf-8")
+    restore_book(lib, "b")
+    assert [(b["nom"], b["titre"]) for b in list_books(lib)] == [("b", "b"), ("b (2)", "b0")]
+    trash_book(lib, "b (2)")
+    for nom in ("../b", "inconnu"):  # seulement un livre de la corbeille
+        with pytest.raises(ValueError):
+            restore_book(lib, nom)
     s = serve(None, open_browser=False, library=lib)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     try:

@@ -74,6 +74,7 @@ class Run:
     parent: "Run | None" = field(default=None, repr=False, compare=False)
     parent_item: Item | None = field(default=None, repr=False, compare=False)
     gap: int = field(default=0, repr=False, compare=False)
+    follows: bool = field(default=False, repr=False, compare=False)  # commence juste après le dernier élément de `parent`
 
     def label(self) -> str:
         sample = {"1": "1", "a": "a", "A": "A", "i": "i", "I": "I"}[self.family]
@@ -109,10 +110,14 @@ _HEADING = "\x00"  # entrée « titre » : met fin à une suite de paragraphes
 def _scan(entries, kind: str, level: int = 0) -> list[Run]:
     """Suites de marqueurs dans [(ligne, texte)] ; texte None = paragraphe sans marqueur (écart), _HEADING = titre.
     Une suite d'un autre type qui commence n'interrompt pas la suite en cours : si celle-ci reprend ensuite au numéro
-    attendu, sans paragraphe ordinaire entre les deux, la suite du milieu est à l'intérieur (`nested`)."""
+    attendu, sans paragraphe ordinaire entre les deux, la suite du milieu est à l'intérieur (`nested`). De même pour une suite qui
+    commence juste après le dernier élément d'une autre (« a) … b) … » puis « 1) 2) 3) » : le détail de b)) ; la question de la
+    relecture laisse choisir « tout au même niveau »."""
     runs, stack = [], []  # stack : suites ouvertes, de l'extérieure à l'intérieure
 
     def close(k=0):
+        for r in stack[k:]:
+            r.nested = kind == "liste" and r.parent is not None and r.follows and not r.errors and len(r.items) >= 2 and len(r.parent.items) >= 2 and not any(i.gap for i in r.items[1:])
         runs.extend(r for r in stack[k:] if len(r.items) >= 2)
         del stack[k:]
 
@@ -133,8 +138,8 @@ def _scan(entries, kind: str, level: int = 0) -> list[Run]:
             if k < len(stack) - 1:  # retour à une suite extérieure : seulement sur le numéro attendu
                 if c.value == cur.expected:
                     inner = stack[k + 1]
-                    inner.nested = not cur.gap and len(inner.items) >= 2
                     close(k + 1)
+                    inner.nested = not cur.gap and len(inner.items) >= 2
                     add(cur, c, line, inner)
                     cur.expected += 1
                     continue
@@ -160,7 +165,7 @@ def _scan(entries, kind: str, level: int = 0) -> list[Run]:
                 close()
             parent = stack[-1] if stack else None
             stack.append(Run(kind, c.family, c.delim, level, [Item(line, c)], expected=2,
-                             parent=parent, parent_item=parent and parent.items[-1]))
+                             parent=parent, parent_item=parent and parent.items[-1], follows=bool(parent) and not parent.gap))
         elif stack:
             for r in stack:
                 r.gap += 1

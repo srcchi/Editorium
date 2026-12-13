@@ -193,3 +193,11 @@ def test_header_of_a_too_wide_table_is_smaller():
     assert reduced.count("{\\tableheadstyle\\bfseries ") == 9 and "{\\tableheadstyle\\bfseries Superficie\\par}}" in reduced
     assert "tableheadstyle" not in md_to_tex(narrow, tables={"head_scale": 0.75})
     assert "tableheadstyle" not in md_to_tex(wide, tables={"head_scale": 1})
+
+
+def test_chapter_opening_and_scene_break():
+    md = "# Un\n\nL'histoire commence.\n\nSuite.\n\n***\n\nAutre scène.\n\n## Section\n\nTexte.\n\n# Deux\n\n> Citation d'abord.\n\nPas d'ouverture.\n\n# Trois\n\n« Guillemet » d'abord.\n"
+    tex = md_to_tex(md, opening=True)
+    assert tex.count("\\ouverture{") == 1 and "\\ouverture{L}{'histoire} commence." in tex   # ni la section, ni après une citation
+    assert "« Guillemet" in tex and "\\separateur" in tex
+    assert "\\ouverture" not in md_to_tex(md)

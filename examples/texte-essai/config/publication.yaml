@@ -5,5 +5,6 @@
 title: Manifeste du parti communiste
 author: Karl Marx et Friedrich Engels
 top_level: chapter
+numbers: {typed: hide} # les « I. », « II. » du texte cèdent la place aux numéros de la charte
 front:
   translator: Laura Lafargue

@@ -1,0 +1,18 @@
+# Brochure : pour un texte court ou militant, souvent agrafé : corps 10,5 pt serré, titres gras en sans empattement à gauche, chapitres et intertitres numérotés, pas de titres courants, chapitre sur la page suivante.
+font: {size_pt: 10.5, leading: 1.3}
+margins_mm: {inner: auto, outer: 14, top: 15, bottom: 17}
+paragraph: {indent_mm: 4}
+numbering: sections
+numbers:
+  chapter: {style: arabic, label: "{n}."}
+  section: {style: arabic, label: "{n}."}
+headings:
+  family: sans
+  align: left
+  chapter_drop: 1.5
+  chapter_after: 1.2
+  levels:
+    chapter: {scale: 1.45, bold: true}
+    section: {family: sans, bold: true}
+chapter_start: any
+running_heads: {left: none, right: none}

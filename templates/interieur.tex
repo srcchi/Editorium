@@ -38,6 +38,9 @@
 \setcounter{secnumdepth}{<<SECNUMDEPTH>>}
 % Titres : tailles proportionnelles au corps (\fontsize est fixé dans le document).
 <<HEADINGS>>
+% Ouverture d'un chapitre (1er mot) et séparateur de scène : réglages `opening:` et `scene_break:`.
+<<OPENING>>
+<<SCENE>>
 % Pages blanches insérées par \cleardoublepage : vraiment vides (ni folio).
 \makeatletter
 \def\cleardoublepage{\clearpage\if@twoside\ifodd\c@page\else\hbox{}\thispagestyle{empty}\newpage\fi\fi}
@@ -56,6 +59,7 @@
 \def\@endpart{\newpage\if@twoside\if@openright\null\thispagestyle{empty}\newpage\fi\fi}
 % Table des matières (placée en fin d'ouvrage par `toc.position: end`) : points de conduite, parties en gras.
 \setcounter{tocdepth}{<<TOC_DEPTH>>}
+\renewcommand\@tocrmarg{2.55em plus 1fil} % titre long : passe à la ligne sans couper de mot
 \renewcommand*\l@part[2]{\addpenalty{-\@highpenalty}\addvspace{1.2em \@plus\p@}{\bfseries\@dottedtocline{0}{0em}{0em}{#1}{#2}}}
 \renewcommand*\l@chapter[2]{\addpenalty{-\@highpenalty}\addvspace{0.3em \@plus\p@}\@dottedtocline{0}{<<TOC_CH_INDENT>>}{1.8em}{#1}{#2}}
 \renewcommand*\l@section{\@dottedtocline{1}{<<TOC_SEC_INDENT>>}{2.4em}}

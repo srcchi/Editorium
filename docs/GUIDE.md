@@ -44,7 +44,7 @@ Quand une étape est finie, **Étape suivante →**. Vous pouvez passer une éta
 
 Corriger le texte vous-même :
 
-- **Choisir un paragraphe** : un clic. Maj+clic : une série ; Ctrl+clic : en ajouter un ; Échap : aucun.
+- **Choisir un paragraphe** : un clic. **Plusieurs à la suite** : clic sur le premier, puis touche Maj enfoncée et clic sur le dernier. **Plusieurs séparés** : touche Ctrl enfoncée et clic sur chacun. Échap : ne plus rien choisir.
 - **La barre du haut** agit sur les paragraphes choisis : changer le style (texte, citation, titre de tel niveau), **✎ Modifier**
   (ou double-clic), joindre au paragraphe suivant, ajouter un titre avant, supprimer, ⇤ ⇥ (niveau d'une liste).
 - **Notes** : un clic sur un petit chiffre vert ouvre la note ; le bouton « Notes » les liste toutes.
@@ -52,7 +52,7 @@ Corriger le texte vous-même :
 - **Rechercher et remplacer** : Ctrl+F (ou « Rechercher »), dans tout le livre.
 - **Annuler** : ↶ (Ctrl+Z) ; **rétablir** : ↷ (Ctrl+Y). **Historique** liste toutes les modifications, chacune annulable.
 
-Pour voir ce que donne le passage affiché : **Aperçu** (quelques secondes).
+Pour voir ce que donne le passage affiché : **Aperçu** (quelques secondes). Toute composition en cours peut s'arrêter : « Annuler la composition ».
 
 ## 4. Choisir l'aspect : étape « Mise en page »
 

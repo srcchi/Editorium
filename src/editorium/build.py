@@ -133,7 +133,7 @@ def _headings_tex(cfg: dict, specs: dict) -> tuple[str, dict]:
         else:  # nom de police installée : une commande par police
             fam_cmd = "\\hfont" + "".join(chr(65 + int(d)) for d in str(fonts.setdefault(fam, len(fonts))))
         size = f"\\fontsize{{{round(s * sp['scale'], 2)}pt}}{{{round(s * sp['scale'] * 1.2, 2)}pt}}\\selectfont" if sp["scale"] and sized else ""
-        return ("\\normalfont" + ("\\bfseries" if sp["bold"] else "") + ("\\itshape" if sp["italic"] else "")
+        return ("\\normalfont\\hyphenpenalty=10000 " + ("\\bfseries" if sp["bold"] else "") + ("\\itshape" if sp["italic"] else "")
                 + fam_cmd + (_ALIGN[sp["align"]] if align else "") + size)
 
     h = cfg["headings"]
@@ -243,6 +243,16 @@ def _dedication_tex(cfg: dict) -> str:
     return "\n".join(out)
 
 
+_OPENING = {"none": r"\newcommand\ouverture[2]{#1#2}", "smallcaps": r"\newcommand\ouverture[2]{\textsc{#1#2}}",
+            "lettrine": r"\usepackage{lettrine}\newcommand\ouverture[2]{\lettrine[lines=2]{#1}{#2}}"}  # 1er mot d'un chapitre (mdtex)
+
+
+def _scene_tex(sep: str) -> str:
+    """Séparateur de scène (`***` du Markdown) : filet, ligne blanche, ou texte centré (« ⁂ », « * * * »)."""
+    inner = {"rule": r"\hrule", "blank": ""}.get(sep, r"{\centering " + escape(sep) + r"\par}")
+    return r"\newcommand\separateur{\par\bigskip" + inner + r"\bigskip}"
+
+
 def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
     f, p, m = cfg["font"], cfg["page"], cfg["margins_mm"]
     s, h = f["size_pt"], cfg["headings"]
@@ -251,7 +261,9 @@ def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
     heads, part_vals = _headings_tex(cfg, specs)
     ind = cfg["paragraph"]["indent_mm"]
     toc = cfg["toc"]
-    toc_tex = ("" if toc["position"] == "none" else
+    entries = ["part", "chapter", "section", "subsection"][:{"chapter": 2, "section": 3, "subsection": 4}[toc["depth"]]]
+    empty = body and not re.search(r"\\(?:" + "|".join(entries) + r")[\[{]", body)  # aucun titre à y mettre : pas de page « Table des matières » vide
+    toc_tex = ("" if toc["position"] == "none" or empty else
                (f"\\renewcommand\\contentsname{{{escape(toc['title'])}}}" if toc["title"] else "") + "\\tableofcontents\n")
     ch = "1em" if part else "0em"  # chapitres en retrait sous les parties
     vals = {**part_vals, "TOC": toc_tex if toc["position"] == "end" else "", "TOC_START": toc_tex if toc["position"] == "start" else "", "TOC_DEPTH": {"chapter": 0, "section": 1, "subsection": 2}[toc["depth"]],
@@ -278,6 +290,7 @@ def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
             "JUSTIFY": "" if cfg["justify"] else "\\raggedright",
             "PAGESTYLE": _pagestyle_tex(cfg), "HEADSEP": cfg["running_heads"]["gap_mm"],
             "HEADHEIGHT": round(max(s * cfg["running_heads"]["size_scale"] * 1.2, 12), 2),
+            "OPENING": _OPENING[cfg["opening"]], "SCENE": _scene_tex(cfg["scene_break"]),
             "FRONT": _front_tex(cfg), "TITLE": escape(cfg.get("title", "")), "AUTHOR": escape(cfg.get("author", "")), "BODY": body}
     tex = (ROOT / "templates" / "interieur.tex").read_text(encoding="utf-8")
     for k, v in vals.items():
@@ -288,12 +301,32 @@ def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
 _SHIPOUT = re.compile(r"\[-?\d+(?=[\]{<\s]|$)")  # « [12] » : LuaLaTeX vient de sortir une page (pas « [2026/… » d'une date de paquet)
 
 
+CANCELLED = "Composition annulée."
+_RUNNING: dict = {}  # fil d'exécution -> LuaLaTeX en cours, pour cancel()
+_CANCELLED: set = set()  # fils dont la composition est annulée : leur LuaLaTeX suivant ne démarre pas
+
+
+def cancel(thread_id: int) -> None:
+    """Annule la composition du fil `thread_id` (interface : bouton « Annuler », ou livre quitté) : son LuaLaTeX est arrêté et aucun
+    autre ne démarre dans ce fil (une comparaison de chartes en lance plusieurs). `uncancel` le libère quand son travail est fini."""
+    _CANCELLED.add(thread_id)
+    if (p := _RUNNING.get(thread_id)) is not None:
+        p.kill()
+
+
+def uncancel(thread_id: int) -> None:
+    _CANCELLED.discard(thread_id)
+
+
 def _compile(out: Path, tex: Path, on_page=None) -> None:
     """Lance LuaLaTeX ; `on_page(n)` est appelé à chaque page sortie (n pages depuis le début de cette passe)."""
     lualatex = shutil.which("lualatex")
     if not lualatex:
         raise SystemExit("lualatex introuvable dans le PATH (voir docs/SETUP.md).")
-    p = subprocess.Popen([lualatex, "-interaction=nonstopmode", "-halt-on-error", tex.name], cwd=out, stdout=subprocess.PIPE,
+    me = threading.get_ident()
+    if me in _CANCELLED:
+        raise SystemExit(CANCELLED)
+    p = _RUNNING[me] = subprocess.Popen([lualatex, "-interaction=nonstopmode", "-halt-on-error", tex.name], cwd=out, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     log = []
 
@@ -311,7 +344,11 @@ def _compile(out: Path, tex: Path, on_page=None) -> None:
     except subprocess.TimeoutExpired:
         p.kill()
         raise SystemExit(f"LuaLaTeX n'a pas fini en 30 minutes : arrêté, voir {out / 'interieur.log'}") from None
+    finally:
+        _RUNNING.pop(me, None)
     reader.join()
+    if me in _CANCELLED:
+        raise SystemExit(CANCELLED)
     if code:
         raise SystemExit(f"Échec LuaLaTeX, voir {out / 'interieur.log'}\n{''.join(log)[-800:]}")
 
@@ -469,7 +506,7 @@ def _body(cfg: dict, texts: list[str], files: dict | None = None, heads: dict | 
     tables = {**cfg["tables"], "line": table_line(cfg)}
     figures = {**cfg["images"], "files": files or {}}
     return "\n".join(md_to_tex(citations(typed_numbers(t, cfg), q["block_lines"] * LINE_CHARS, q["inline_italic"]), cfg["top_level"],
-                               q["guillemets"] == "auto", answers(cfg["rubrics"]), tables, figures, heads) for t in texts)
+                               q["guillemets"] == "auto", answers(cfg["rubrics"]), tables, figures, heads, cfg["opening"] != "none") for t in texts)
 
 
 def preview(pub, md: str, progress=None, style: str | None = None, out: Path | None = None) -> tuple[Path, int]:

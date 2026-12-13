@@ -15,6 +15,7 @@ CHOICES = {
     ("toc", "position"): ("none", "start", "end"),
     ("toc", "depth"): ("chapter", "section", "subsection"),
     ("chapter_start",): ("right", "any"),
+    ("opening",): ("none", "smallcaps", "lettrine"),
     ("headings", "align"): ("left", "center"),
     ("printing", "binding"): ("perfect", "saddle", "spiral", "none"),
     ("tables", "width"): ("natural", "full"),

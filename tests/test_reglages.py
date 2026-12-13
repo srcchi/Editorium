@@ -91,7 +91,7 @@ def test_long_text_is_written_whole_and_flow_style_files_still_work(tmp_path):
 def test_compare_table_reads_each_chart_over_a_fresh_default():
     t = compare_table()
     assert t["compact"]["Interligne"] == "1,2" and t["compact"]["Titres de chapitre"] == "à gauche, sans empattement"
-    assert t["compromis"]["Titres de chapitre"] == "centrés, avec empattement"  # rien d'hérité de la charte lue avant
+    assert t["aeree"]["Titres de chapitre"] == "centrés, avec empattement"  # rien d'hérité de la charte lue avant
 
 
 def test_save_the_adjusted_style_under_a_name(tmp_path):

@@ -38,7 +38,7 @@ printing:
 ```
 python main.py doctor                                        # vérifie Python et LuaLaTeX
 python main.py rubriques <livre> [--pages]                   # titres récurrents (« Lecture »…) : réponse et effet sur les pages
-python main.py planche <livre> --chartes defaut,compact,compromis,aeree [--epreuve [--types "Corps de texte,Chapitre"]]
-python main.py build <livre> --style compromis               # une charte (defaut | compact | compromis | aeree)
+python main.py planche <livre> --chartes defaut,compact,aeree [--epreuve [--types "Corps de texte,Chapitre"]]
+python main.py build <livre> --style compact                 # une charte (defaut | compact | aeree | …)
 python -m pytest -q                                          # tous les tests (long : le corpus est compilé)
 ```

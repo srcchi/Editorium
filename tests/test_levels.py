@@ -19,8 +19,8 @@ def _pub(tmp_path, yaml_text):
 def test_default_levels(tmp_path):
     """Défauts du système (charte retenue sur planche) : sections sans empattement 1,05x, alinéa 5 mm."""
     tex = render_tex(load_config(_pub(tmp_path, "title: T\n")), "")
-    assert "\\titleformat{\\section}{\\normalfont\\bfseries\\sffamily\\raggedright\\fontsize{11.55pt}{13.86pt}\\selectfont}" in tex
-    assert "\\titleformat{\\subsection}{\\normalfont\\bfseries\\itshape\\rmfamily\\raggedright}" in tex
+    assert "\\titleformat{\\section}{\\normalfont\\hyphenpenalty=10000 \\bfseries\\sffamily\\raggedright\\fontsize{11.55pt}{13.86pt}\\selectfont}" in tex
+    assert "\\titleformat{\\subsection}{\\normalfont\\hyphenpenalty=10000 \\bfseries\\itshape\\rmfamily\\raggedright}" in tex
     assert "\\setlength{\\parindent}{5mm}" in tex and "\\subsubsection" not in tex and "newfontfamily" not in tex
 
 
@@ -33,9 +33,9 @@ headings:
     subsubsection: {family: "Libertinus Sans", bold: false}
 """))
     tex = render_tex(cfg, "")
-    assert "\\titleformat{\\section}{\\normalfont\\bfseries\\itshape\\sffamily\\centering\\fontsize{15.4pt}{18.48pt}\\selectfont}" in tex
+    assert "\\titleformat{\\section}{\\normalfont\\hyphenpenalty=10000 \\bfseries\\itshape\\sffamily\\centering\\fontsize{15.4pt}{18.48pt}\\selectfont}" in tex
     assert "\\newfontfamily\\hfontA{Libertinus Sans}" in tex
-    assert "\\titleformat{\\subsubsection}{\\normalfont\\hfontA\\raggedright}" in tex
+    assert "\\titleformat{\\subsubsection}{\\normalfont\\hyphenpenalty=10000 \\hfontA\\raggedright}" in tex
     assert "\\setlength{\\parindent}{5mm}" in tex
 
 

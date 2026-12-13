@@ -1,0 +1,6 @@
+# Roman : pour la fiction : chapitres centrés sans numéro sous un grand blanc, premier mot en petites capitales, scènes séparées par « ⁂ », titres courants en petites capitales, table des matières à la fin.
+headings: {chapter_drop: 7, chapter_after: 3, levels: {section: {family: serif, italic: true}}}
+opening: smallcaps
+scene_break: "⁂"
+running_heads: {style: smallcaps}
+toc: {position: end}

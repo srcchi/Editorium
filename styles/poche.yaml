@@ -1,0 +1,7 @@
+# Poche : format de poche 11 x 18 cm, corps 10 pt, marges étroites, chapitres centrés comme la charte Classique ; le livre le plus maniable et le moins cher à imprimer.
+page: {width_mm: 110, height_mm: 180}
+font: {size_pt: 10, leading: 1.35}
+margins_mm: {inner: auto, outer: 10, top: 13, bottom: 15}
+paragraph: {indent_mm: 4}
+headings: {chapter_drop: 3.5, chapter_after: 2}
+running_heads: {size_scale: 0.85, gap_mm: 5}

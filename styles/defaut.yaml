@@ -29,6 +29,9 @@ numbers:                # forme des numéros (quand `numbering` les demande) ; l
   subsection: {style: alph, label: "{n})"}               # line : inline (devant le titre) | own (seul, sur la ligne au-dessus)
   typed: keep           # numéros tapés dans les titres (« I. », « 2) ») : keep (gardés) | hide (remplacés par ceux de la charte ;
                         # un titre sans numéro tapé, comme une préface, reste alors sans numéro)
+opening: none           # début du 1er paragraphe d'un chapitre : none | smallcaps (1er mot en petites capitales) | lettrine (grande initiale
+                        # sur 2 lignes, fin du mot en petites capitales)
+scene_break: rule       # séparateur de scène (*** seul sur sa ligne dans le texte) : rule (filet) | blank (ligne blanche) | un texte centré, ex. "⁂"
 chapter_start: right    # right (page impaire, pages blanches si besoin) | any
 even_pages: true        # nombre de pages pair (contrainte courante des imprimeurs)
 ragged_bottom: true     # page raccourcie pour éviter une ligne isolée : blanc en bas de page (false : espace réparti entre les paragraphes)

@@ -248,9 +248,10 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  choix=[{"cle": "inserer", "libelle": "Insérer"}] + ([{"cle": "image", "libelle": "Mettre l'image d'origine"}] if image else [])
                  + [{"cle": "retirer", "libelle": "Rien ne manque"}])
     elif c == "page_courte":
-        d.update(question="Page courte", detail=f"Dans le dernier PDF, la page {item.data.get('page')} finit une ligne plus haut, pour éviter une ligne "
-                 "seule en haut ou en bas de page. Pour la remplir : ajoutez ou retirez quelques mots dans un paragraphe proche (✎ Modifier), "
-                 "puis refaites le PDF. Ou laissez ce blanc.",
+        d.update(question=f"Petit blanc en bas de la page {item.data.get('page')}", detail="Cette page du dernier PDF s'arrête une ligne avant les autres : on voit "
+                 "un petit blanc en bas. C'est voulu : sans lui, une ligne d'un paragraphe se retrouverait toute seule sur une page, coupée du reste. "
+                 "La plupart des livres ont de ces blancs : vous pouvez le laisser. Pour l'éviter, allongez ou raccourcissez de quelques mots un "
+                 "paragraphe de cette page (✎ Modifier), puis refaites le PDF.",
                  choix=[{"cle": "accepter", "libelle": "Laisser le blanc"}])
     elif c == "courant_long":
         titre = item.data.get("titre", "")
@@ -913,7 +914,7 @@ def book(pub) -> dict:
     pub = Path(pub)
     cfg = load_config(pub)
     cut = 2 if cfg.get("top_level") == "part" else 1  # niveaux de titre qui commencent une nouvelle section affichée
-    sections, kind, notes, texts = [], None, {}, {}
+    sections, kinds, notes, texts = [], {}, {}, {}  # kinds : retrait -> numérotation (« a », « I »…) de la liste en cours à ce niveau
     for src in sorted((pub / "source").glob("*.md")):
         md = texts[src.name] = src.read_text(encoding="utf-8")
         notes.update({m[1]: m[2] for m in re.finditer(r"^\[\^([^\]]+)\]: (.+)$", md, re.M)})
@@ -931,10 +932,13 @@ def book(pub) -> dict:
                 text = text[len(TABLE_TITLE) + 1:]
             d = _DIRECTIVE.match(text)
             if d:
-                kind, text = d.group(1), text[d.end():].lstrip("\n")
-            elif not re.match(r"^\s*\d+[.)] ", text):
-                kind = None
-            html = _render(text, cfg["quotes"]["block_lines"] * LINE_CHARS, cfg["quotes"]["inline_italic"])
+                text = text[d.end():].lstrip("\n")
+            indent = len(text) - len(text.lstrip(" "))
+            item = re.match(r"\s*\d+[.)] ", text)
+            kinds = {k: v for k, v in kinds.items() if k < indent or item and k == indent and not d}  # une liste moins en retrait ferme les intérieures
+            if d:
+                kinds[indent] = d.group(1)
+            html = _render(re.sub(rf"(?m)^ {{{indent}}}", "", text) if item else text, cfg["quotes"]["block_lines"] * LINE_CHARS, cfg["quotes"]["inline_italic"])
             html = html.replace(EM_OPEN, "<em>").replace(EM_CLOSE, "</em>").replace(NOINDENT, "")
             if "<img" in html:  # images de source/ servies par /original/ ; seule dans son paragraphe : figure et sa légende, comme dans le livre
                 html = re.sub(r'<img src="(?![a-z]+:|/)', '<img src="/original/', html)
@@ -942,8 +946,9 @@ def book(pub) -> dict:
                 html = re.sub(r'<p>(<img [^>]*?alt="([^"]*)"[^>]*>)</p>', lambda m: "<figure>"
                               + (f'<figcaption class="titre-figure">{m[2]}</figcaption>' if m[2] and where == "above" else "") + m[1]
                               + (f"<figcaption>{m[2]}</figcaption>" if m[2] and where == "below" else "") + "</figure>", html)
-            if kind and kind != "1":
-                html = html.replace("<ol", f'<ol type="{kind}"', 1)
+            if item:  # chaque élément est affiché à part : sa numérotation et son retrait sont remis ici
+                kind = kinds.get(indent, "1")
+                html = html.replace("<ol", "<ol" + (f' type="{kind}"' if kind != "1" else "") + (f' style="margin-left:{indent * 0.6:.1f}em"' if indent else ""), 1)
             if text.startswith("|"):
                 rows, original, _ = table_head(head)
                 html = _table_html(html, rows, cfg["tables"]["header"] == "harmonized" and not original)
@@ -1112,14 +1117,26 @@ class Job:
     `fn()` renvoie les précisions à ajouter à l'état (ex. nombre de pages) ; `self.result` garde ce qui ne doit pas sortir en JSON."""
 
     def __init__(self):
-        self.lock, self.state, self.result = threading.Lock(), {"etat": "aucun", "numero": 0}, None
+        self.lock, self.state, self.result, self.thread = threading.Lock(), {"etat": "aucun", "numero": 0}, None, None
 
     def start(self, fn, **info) -> None:
         with self.lock:
             if self.state["etat"] == "en cours":
                 raise ValueError("Une composition est déjà en cours : attendez qu'elle finisse.")
             self.state, self.t0 = {"etat": "en cours", "numero": self.state["numero"] + 1, **info}, time.monotonic()
-        threading.Thread(target=self._run, args=(fn,), daemon=True).start()
+        t = threading.Thread(target=self._run, args=(fn,), daemon=True)
+        t.start()
+        self.thread = t.ident
+
+    def cancel(self) -> bool:
+        """Arrête le travail en cours (LuaLaTeX tué) ; son état redevient « aucun ». Faux s'il n'y en avait pas."""
+        from .build import cancel
+        with self.lock:
+            if self.state["etat"] != "en cours" or self.thread is None:
+                return False
+            cancel(self.thread)
+            self.state = {"etat": "aucun", "numero": self.state["numero"]}
+            return True
 
     def avance(self, f: float) -> None:
         """Avancement (0 à 1) et temps restant estimé d'après le temps déjà passé ; la barre ne recule jamais."""
@@ -1128,13 +1145,20 @@ class Job:
         self.state = {**self.state, "avance": round(f, 3), "reste": round(spent * (1 - f) / f) if f >= 0.05 else None}
 
     def _run(self, fn) -> None:
+        from .build import CANCELLED, uncancel
+        n = self.state["numero"]
         try:
             self.result, more = fn()
-            self.state = {**self.state, "etat": "pret", **more}
+            if self.state["numero"] == n and self.state["etat"] == "en cours":  # pas annulé entre-temps
+                self.state = {**self.state, "etat": "pret", **more}
         except (SystemExit, Exception) as e:  # LuaLaTeX absent, erreur de composition…
+            if str(e) == CANCELLED or self.state["numero"] != n or self.state["etat"] != "en cours":
+                return  # annulé : ni erreur à montrer ni à signaler
             import traceback
             ERRORS.append((time.strftime("%Y-%m-%d %H:%M:%S"), f"{self.state.get('tache') or 'composition'} : " + traceback.format_exc()[-3000:]))
             self.state = {**self.state, "etat": "erreur", "message": str(e).strip()[:400]}
+        finally:
+            uncancel(threading.get_ident())
 
 
 _BUILD = threading.Lock()  # deux compositions du livre entier n'écrivent jamais en même temps dans output/
@@ -1253,7 +1277,7 @@ def _new_book(pub: Path) -> None:
 
 
 def list_books(library: Path) -> list[dict]:
-    """Les livres de la bibliothèque : les dossiers qui ont un config/publication.yaml."""
+    """Les livres de la bibliothèque (ou de sa corbeille) : les dossiers qui ont un config/publication.yaml."""
     out = []
     for d in sorted(Path(library).iterdir(), key=lambda p: p.name.lower()) if Path(library).is_dir() else []:
         f = d / "config" / "publication.yaml"
@@ -1274,11 +1298,14 @@ def open_workshop(library: Path) -> Path:
     pub = Path(library) / ATELIER
     if not (pub / "config" / "publication.yaml").is_file():
         shutil.copytree(ROOT / "examples" / "texte-essai", pub, ignore=shutil.ignore_patterns("output"), dirs_exist_ok=True)
+    own = yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8")) or {}
+    if "typed" not in (own.get("numbers") or {}):  # atelier créé avant ce réglage : « 2. I. Bourgeois… » sinon (aucune question n'y est posée)
+        reglages.set_champ(pub, "numbers.typed", "hide")
     return pub
 
 
 def trash_book(library: Path, nom: str) -> None:
-    """Retire un livre de la liste : son dossier est RANGÉ dans `_corbeille/` de la bibliothèque (rien n'est détruit, on peut le remettre à la main)."""
+    """Retire un livre de la liste : son dossier est RANGÉ dans `_corbeille/` de la bibliothèque (rien n'est détruit ; `restore_book` le remet)."""
     import shutil
     book_dir = _library_book(library, nom, create=False)
     bin_dir = Path(library) / "_corbeille"
@@ -1288,6 +1315,19 @@ def trash_book(library: Path, nom: str) -> None:
         n += 1
         target = bin_dir / f"{book_dir.name} ({n})"
     shutil.move(str(book_dir), target)
+
+
+def restore_book(library: Path, nom: str) -> None:
+    """Remet dans la liste un livre retiré ; si un livre porte déjà son nom, il prend « nom (2) »."""
+    import shutil
+    bin_dir = Path(library) / "_corbeille"
+    if nom not in [b["nom"] for b in list_books(bin_dir)]:
+        raise ValueError("Ce livre n'est plus dans la corbeille.")
+    target, n = Path(library) / nom, 1
+    while target.exists():
+        n += 1
+        target = Path(library) / f"{nom} ({n})"
+    shutil.move(str(bin_dir / nom), target)
 
 
 def _library_book(library: Path, nom: str, create: bool) -> Path:
@@ -1307,9 +1347,8 @@ def _library_book(library: Path, nom: str, create: bool) -> Path:
 def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
     page = (ROOT / "templates" / "interface.html").read_bytes()
 
-    def changer():  # un travail de fond appartient à son livre : pas de changement de livre pendant qu'il tourne ; l'état du précédent est oublié
-        if "en cours" in (apercu.state["etat"], calcul.state["etat"]):
-            raise ValueError("Une composition est en cours : attendez qu'elle finisse.")
+    def changer():  # un travail de fond appartient à son livre : quitter le livre l'annule ; l'état du précédent est oublié
+        apercu.cancel(), calcul.cancel()
         apercu.state, calcul.state = {"etat": "aucun", "numero": apercu.state["numero"]}, {"etat": "aucun", "numero": calcul.state["numero"]}
 
     def open_book(q):
@@ -1350,7 +1389,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
         if library is None:
             raise ValueError("Aucune liste de livres ouverte.")
         return import_upload(_library_book(library, str(q["nom"]), create=False), str(q["fichier"]), str(q["donnees"]), True)
-    actions_import = {"/api/supprimer-livre": delete_book, "/api/importer-livre": import_into, "/api/niveaux": lambda q: set_levels(pub, int(q["niveau"]), q["titres"]),
+    actions_import = {"/api/supprimer-livre": delete_book, "/api/remettre-livre": lambda q: restore_book(library, str(q["nom"])), "/api/importer-livre": import_into, "/api/niveaux": lambda q: set_levels(pub, int(q["niveau"]), q["titres"]),
                       "/api/casse": lambda q: set_case(pub, str(q["casse"]), q["titres"]),
                       "/api/importer": lambda q: import_upload(pub, str(q["nom"]), str(q["donnees"]), bool(q.get("remplacer")))}
     apercu, calcul = Job(), Job()  # aperçu PDF ; comparaison des chartes ou calcul de la couverture (jamais en même temps)
@@ -1391,10 +1430,11 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                "/api/titres": lambda q: revision.save(pub, {"titres_valides": True}),
                "/api/signaler": lambda q: set_signal(pub, str(q["cle"]), bool(q["oui"])),
                "/api/relu": lambda q: set_read(pub, str(q["section"]), bool(q["relu"])),
-               "/api/restaurer": lambda q: restore(pub, str(q["nom"]))}
+               "/api/restaurer": lambda q: restore(pub, str(q["nom"])),
+               "/api/annuler-travail": lambda q: {"annule": (apercu if q.get("travail") == "apercu" else calcul).cancel()}}
     # actions qui ne changent ni le texte ni les réglages du livre ouvert : pas de sauvegarde avant elles
     reading = {"/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/accueil", "/api/apercu", "/api/pages", "/api/comparer-chartes",
-               "/api/fascicule", "/api/couverture", "/api/supprimer-livre", "/api/importer-livre", "/api/restaurer"}
+               "/api/fascicule", "/api/couverture", "/api/supprimer-livre", "/api/remettre-livre", "/api/importer-livre", "/api/restaurer", "/api/annuler-travail"}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # pas de journal dans le terminal à chaque clic
@@ -1436,7 +1476,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(200, guide_page(), "text/html; charset=utf-8")
             if pub is None:  # bibliothèque : aucun livre ouvert, seule la liste des livres existe
                 own = set(reglages.styles()) - {p.stem for p in (ROOT / "styles").glob("*.yaml")}
-                body = {"accueil": True, "livres": list_books(library),
+                body = {"accueil": True, "livres": list_books(library), "corbeille": list_books(library / "_corbeille"),
                         "chartes": [{"nom": n, "description": d, "perso": n in own, "base": n in BASE_STYLES} for n, d in reglages.styles().items()]}
                 return self._send(409 if self.path.startswith("/api/") else 404, json.dumps(body, ensure_ascii=False).encode("utf-8"))
             if self.path == "/api/apercu":
@@ -1468,7 +1508,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(403, b"{}")
             if self.path not in actions:
                 return self._send(404, b"{}")
-            if pub is None and self.path not in ("/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/supprimer-livre", "/api/importer-livre"):
+            if pub is None and self.path not in ("/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/supprimer-livre", "/api/remettre-livre", "/api/importer-livre"):
                 return self._send(409, b"{}")
             try:
                 with action_lock:  # une action à la fois : chacune lit puis réécrit les mêmes fichiers
