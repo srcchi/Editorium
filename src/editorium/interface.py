@@ -1196,7 +1196,7 @@ def _book_at(pub, index, progress=None):
 def _chapter(pub, index, progress=None):
     from .build import preview
     pdf, pages = preview(pub, section_md(pub, index), progress)
-    return pdf, {"pages": pages}
+    return pdf, {"pages": pages, "page": _page_of(pdf, section_md(pub, index))}
 
 
 def import_upload(pub, nom: str, donnees: str, remplacer: bool = False) -> dict:
@@ -1330,6 +1330,14 @@ def restore_book(library: Path, nom: str) -> None:
     shutil.move(str(bin_dir / nom), target)
 
 
+def empty_trash(library: Path) -> None:
+    """Efface POUR DE BON les livres de la corbeille : seulement ceux que l'accueil montre, rien d'autre de ce que le dossier contiendrait."""
+    import shutil
+    bin_dir = Path(library) / "_corbeille"
+    for b in list_books(bin_dir):
+        shutil.rmtree(bin_dir / b["nom"])
+
+
 def _library_book(library: Path, nom: str, create: bool) -> Path:
     nom = re.sub(r'[\\/:*?"<>|]', "", nom).strip().strip(".")
     if not nom:
@@ -1389,7 +1397,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
         if library is None:
             raise ValueError("Aucune liste de livres ouverte.")
         return import_upload(_library_book(library, str(q["nom"]), create=False), str(q["fichier"]), str(q["donnees"]), True)
-    actions_import = {"/api/supprimer-livre": delete_book, "/api/remettre-livre": lambda q: restore_book(library, str(q["nom"])), "/api/importer-livre": import_into, "/api/niveaux": lambda q: set_levels(pub, int(q["niveau"]), q["titres"]),
+    actions_import = {"/api/supprimer-livre": delete_book, "/api/remettre-livre": lambda q: restore_book(library, str(q["nom"])), "/api/vider-corbeille": lambda q: empty_trash(library), "/api/importer-livre": import_into, "/api/niveaux": lambda q: set_levels(pub, int(q["niveau"]), q["titres"]),
                       "/api/casse": lambda q: set_case(pub, str(q["casse"]), q["titres"]),
                       "/api/importer": lambda q: import_upload(pub, str(q["nom"]), str(q["donnees"]), bool(q.get("remplacer")))}
     apercu, calcul = Job(), Job()  # aperçu PDF ; comparaison des chartes ou calcul de la couverture (jamais en même temps)
@@ -1434,7 +1442,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                "/api/annuler-travail": lambda q: {"annule": (apercu if q.get("travail") == "apercu" else calcul).cancel()}}
     # actions qui ne changent ni le texte ni les réglages du livre ouvert : pas de sauvegarde avant elles
     reading = {"/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/accueil", "/api/apercu", "/api/pages", "/api/comparer-chartes",
-               "/api/fascicule", "/api/couverture", "/api/supprimer-livre", "/api/remettre-livre", "/api/importer-livre", "/api/restaurer", "/api/annuler-travail"}
+               "/api/fascicule", "/api/couverture", "/api/supprimer-livre", "/api/remettre-livre", "/api/vider-corbeille", "/api/importer-livre", "/api/restaurer", "/api/annuler-travail"}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # pas de journal dans le terminal à chaque clic
@@ -1462,6 +1470,8 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
         def do_GET(self):
             try:
                 self._get()
+            except ConnectionError:  # page rechargée ou quittée avant la réponse : rien à signaler
+                pass
             except Exception as e:
                 self._unexpected(e)
 
@@ -1508,7 +1518,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(403, b"{}")
             if self.path not in actions:
                 return self._send(404, b"{}")
-            if pub is None and self.path not in ("/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/supprimer-livre", "/api/remettre-livre", "/api/importer-livre"):
+            if pub is None and self.path not in ("/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/supprimer-livre", "/api/remettre-livre", "/api/vider-corbeille", "/api/importer-livre"):
                 return self._send(409, b"{}")
             try:
                 with action_lock:  # une action à la fois : chacune lit puis réécrit les mêmes fichiers

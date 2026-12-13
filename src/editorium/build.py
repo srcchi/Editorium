@@ -492,12 +492,16 @@ def long_heads(log: str, found: list[str], cfg: dict) -> list[str]:
 UNNUMBERED = "<!-- sans numéro -->"  # repère posé avant un titre que la charte ne numérote pas (cf. typed_numbers)
 
 
-def typed_numbers(md: str, cfg: dict) -> str:
+def typed_numbers(md: str, cfg: dict, whole: str = "") -> str:
     """`numbers.typed: hide` : aux niveaux que la charte numérote, les numéros tapés des titres (suites cohérentes « I. », « II. »…) sont
     retirés, la charte met les siens ; à ces niveaux, un titre sans numéro tapé (préface, préambule) reste sans numéro. Le texte n'est
-    pas modifié : seulement ce qui est composé."""
+    pas modifié : seulement ce qui est composé. `whole` : le livre entier, si `md` n'en est qu'un extrait (un « II. » seul n'est pas une suite)."""
     if cfg["numbers"]["typed"] != "hide" or cfg["numbering"] == "none":
         return md
+    if whole:
+        before, after = whole.split("\n"), typed_numbers(whole, cfg).replace(UNNUMBERED + "\n", UNNUMBERED + "\0").split("\n")
+        titles = {a: b.replace("\0", "\n") for a, b in zip(before, after) if a.startswith("#")}
+        return "\n".join(titles.get(l, l) for l in md.split("\n"))
     from .numerotations import detect
     deepest = _NUMBERING[cfg["numbering"]] + 1 + (cfg["top_level"] == "part")  # niveaux de « # » numérotés (les parties aussi)
     lines, done = md.split("\n"), set()
@@ -522,6 +526,17 @@ def _body(cfg: dict, texts: list[str], files: dict | None = None, heads: dict | 
                                cfg["footnotes"]["margin_max_chars"] if cfg["footnotes"]["place"] == "margin" else 0) for t in texts)
 
 
+def _chapters_before(md: str, whole: str, cfg: dict) -> int:
+    """Nombre de chapitres numérotés du livre avant l'extrait `md` : son premier chapitre porte alors son vrai numéro."""
+    mark = "#" * (1 + (cfg["top_level"] == "part")) + " "
+    first = next((l for l in md.split("\n") if l.startswith(mark)), None)
+    old = whole.split("\n")
+    if first not in old:
+        return 0
+    new = typed_numbers("\n".join(old[:old.index(first)]), cfg, whole).split("\n")
+    return sum(l.startswith(mark) and (not i or new[i - 1] != UNNUMBERED) for i, l in enumerate(new))
+
+
 def preview(pub, md: str, progress=None, style: str | None = None, out: Path | None = None) -> tuple[Path, int]:
     """PDF provisoire d'un extrait (un chapitre) dans output/apercu/ (ou `out`) : charte du livre (ou `style`, au format du livre, avec
     ses ajustements), mais marge intérieure estimée sans connaître la tranche, pas de pages blanches d'imprimeur, numéros de page et de
@@ -540,7 +555,9 @@ def preview(pub, md: str, progress=None, style: str | None = None, out: Path | N
     out.mkdir(parents=True, exist_ok=True)
     tex = out / "interieur.tex"
     files = prepare_images(pub, out, [md], cfg["quality"]["min_image_dpi"])
-    tex.write_text(render_tex({**cfg, "toc": {**cfg["toc"], "position": "none"}}, _body(cfg, [md], files)), encoding="utf-8")
+    whole = "\n\n".join(p.read_text(encoding="utf-8") for p in sorted((pub / "source").glob("*.md")))
+    body = _body({**cfg, "numbers": {**cfg["numbers"], "typed": "keep"}}, [typed_numbers(md, cfg, whole)], files)
+    tex.write_text(render_tex({**cfg, "toc": {**cfg["toc"], "position": "none"}}, f"\\setcounter{{chapter}}{{{_chapters_before(md, whole, cfg)}}}\n" + body), encoding="utf-8")
     _compile(out, tex, _Bar(progress, _guess_pages(md), 1).page)
     with pymupdf.open(out / "interieur.pdf") as doc:
         return out / "interieur.pdf", len(doc)

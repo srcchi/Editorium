@@ -99,3 +99,12 @@ def test_margin_styles_place_the_number_and_the_notes_in_the_outer_margin(tmp_pa
         assert "titre_absent" not in (pub / "output" / "controle.yaml").read_text(encoding="utf-8")
     with pytest.raises(SystemExit, match="marge extérieure"):
         load_config(_pub(tmp_path / "x", "title: T\nfootnotes: {place: margin}\n"))
+
+
+def test_an_excerpt_keeps_the_number_it_has_in_the_book(tmp_path):
+    """Aperçu d'un chapitre seul : « II. Deux » perd son numéro tapé comme dans le livre entier, et porte le 2 (la préface n'en a pas)."""
+    from editorium.build import _chapters_before, typed_numbers
+    cfg = load_config(_pub(tmp_path, "title: T\nnumbering: chapters\nnumbers: {typed: hide}\n"))
+    whole = "# Préface\n\nTexte.\n\n# I. Un\n\nTexte.\n\n# II. Deux\n\nTexte.\n"
+    assert typed_numbers("# II. Deux\n\nTexte.\n", cfg, whole) == "# Deux\n\nTexte.\n" and _chapters_before("# II. Deux\n\nTexte.\n", whole, cfg) == 1
+    assert typed_numbers("# Préface\n", cfg, whole).endswith("\n# Préface\n") and _chapters_before("# I. Un\n", whole, cfg) == 0

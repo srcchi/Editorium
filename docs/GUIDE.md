@@ -5,8 +5,8 @@ format de poche (A5 ou autre), et les mesures de la couverture. Tout se passe su
 
 Le chemin, en bref : **créer un livre → charger le texte → répondre aux questions → choisir l'aspect → générer le PDF**.
 
-À la première ouverture d'un livre, une **visite guidée** montre ce chemin dans l'interface, bulle par bulle. Pour la revoir :
-« ? » (Aide), puis « Visite guidée ».
+Au premier lancement, une **visite guidée** suit ce chemin avec vous, bulle par bulle, de l'accueil au PDF : chaque bulle parle de l'écran
+affiché. Pour la revoir : « Revoir la visite guidée » sur l'accueil, ou « ? » (Aide), puis « Visite guidée ».
 
 ## 1. Lancer Editorium
 

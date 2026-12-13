@@ -560,7 +560,7 @@ def test_an_inner_list_is_shown_indented_with_its_own_numbers(tmp_path):
 
 
 def test_books_can_be_put_in_the_bin_and_their_text_replaced_from_the_list(tmp_path):
-    from editorium.interface import list_books, restore_book, trash_book
+    from editorium.interface import empty_trash, list_books, restore_book, trash_book
     import base64
     lib = tmp_path / "lib"
     for n in ("a", "b"):
@@ -582,6 +582,9 @@ def test_books_can_be_put_in_the_bin_and_their_text_replaced_from_the_list(tmp_p
     for nom in ("../b", "inconnu"):  # seulement un livre de la corbeille
         with pytest.raises(ValueError):
             restore_book(lib, nom)
+    (lib / "_corbeille" / "à moi").mkdir()  # pas un livre : jamais montré, donc jamais effacé
+    empty_trash(lib)
+    assert [d.name for d in (lib / "_corbeille").iterdir()] == ["à moi"] and [b["nom"] for b in list_books(lib)] == ["b"]
     s = serve(None, open_browser=False, library=lib)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     try:
