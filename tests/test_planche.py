@@ -42,8 +42,9 @@ def test_pick_pages_one_page_per_level(tmp_path):
 def test_planche_two_styles(tmp_path):
     pub = tmp_path / "p"
     shutil.copytree(DEMO, pub, ignore=shutil.ignore_patterns("output"))
-    pdf, results = planche(pub, ["defaut", "compact"], tmp_path / "sortie")
-    assert [r["style"] for r in results] == ["defaut", "compact"] and all(r["ok"] for r in results)
+    pdf, results = planche(pub, ["defaut", "compact", "defaut@airy"], tmp_path / "sortie")  # « @airy » : la même charte, aérée
+    assert [r["style"] for r in results] == ["defaut", "compact", "defaut@airy"] and all(r["ok"] for r in results)
+    assert results[2]["pages"] >= results[0]["pages"]
     assert (tmp_path / "sortie" / "defaut.pdf").exists() and not (tmp_path / "sortie" / "_travail").exists()
     with pymupdf.open(pdf) as sheet:
         assert len(sheet) == 1  # une seule page, une ligne par charte

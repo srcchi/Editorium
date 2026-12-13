@@ -5,7 +5,11 @@ Les clés connues et leur structure sont celles de styles/defaut.yaml et profile
 """
 EXTRA_KEYS = {"title", "author", "style", "profile"}  # clés propres à la publication, absentes des défauts
 CHOICES = {
-    ("numbering",): ("none", "chapters", "sections"),
+    ("numbering",): ("none", "chapters", "sections", "subsections"),
+    **{("numbers", lv, "style"): ("arabic", "Roman", "roman", "Alph", "alph") for lv in ("chapter", "section", "subsection")},
+    ("numbers", "chapter", "line"): ("inline", "own"),
+    ("numbers", "typed"): ("keep", "hide"),
+    ("density",): ("tight", "normal", "airy"),
     ("top_level",): ("chapter", "part"),
     ("quotes", "guillemets"): ("auto", "never"),
     ("toc", "position"): ("none", "start", "end"),
@@ -116,6 +120,8 @@ def check_config(cfg: dict, reference: dict) -> None:
                  if pr[k] is not None and not (_number(pr[k]) and pr[k] > 0)]
         if cfg["front"]["legal"] and not cfg["front"]["title_page"]:
             errs.append("front.legal : les mentions légales vont au verso de la page de titre (activer front.title_page)")
+        errs += [f"numbers.{lv}.label doit être un texte qui contient {{n}} (la place du numéro), ex. « Chapitre {{n}} »"
+                 for lv in ("chapter", "section", "subsection") if not (isinstance(cfg["numbers"][lv]["label"], str) and "{n}" in cfg["numbers"][lv]["label"])]
         errs += _levels(cfg["headings"].get("levels")) + _rubrics(cfg.get("rubrics"))
         errs += [f"running_heads.short : la forme courte de « {k} » doit être un texte (\"\" = rien)"
                  for k, v in (cfg["running_heads"].get("short") or {}).items() if not isinstance(v, str)]

@@ -844,3 +844,20 @@ def test_list_items_go_down_or_up_one_level(tmp_path):
     pub = pub2
     apply_many(pub2, "niveau-plus", blocs("1. allemande,", "2. anglaise."))
     assert "\n\n   <!-- liste: 1) -->\n   1. allemande,\n\n   2. anglaise.\n" in _text(pub2)
+
+
+def test_typed_heading_numbers_question_writes_the_book_configuration(tmp_path):
+    """La charte numérote et le texte aussi : question « Numéros des titres en double » ; la réponse va dans la configuration, annulable ;
+    composés, les numéros tapés disparaissent et un titre sans numéro tapé (préambule) reste sans numéro."""
+    from editorium.build import load_config, typed_numbers, UNNUMBERED
+    md = "# Préambule\n\nA.\n\n# I. Un\n\nB.\n\n# II. — Deux\n\nC.\n"
+    pub = _pub(tmp_path, md, "title: T\nauthor: A\ntop_level: chapter\nnumbering: chapters\n")
+    p = _point(pub, "structure:numeros_tapes")
+    assert p["question"] == "Numéros des titres en double" and "I. Un" in p["detail"]
+    decide(pub, p["id"], "typed:hide")
+    assert load_config(pub)["numbers"]["typed"] == "hide" and _point(pub, p["id"])["choisi"] == "typed:hide"  # gardée, répondue
+    assert typed_numbers(md, load_config(pub)) == f"{UNNUMBERED}\n# Préambule\n\nA.\n\n# Un\n\nB.\n\n# Deux\n\nC.\n"
+    undo(pub, p["id"])
+    assert "typed" not in (yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8")).get("numbers") or {})
+    decide(pub, p["id"], "typed:none")
+    assert load_config(pub)["numbering"] == "none" and typed_numbers(md, load_config(pub)) == md

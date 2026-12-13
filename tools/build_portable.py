@@ -2,9 +2,10 @@
 
 Tout est local (rien n'est publié). Seul réseau : le téléchargement, une fois, de Python « embeddable » depuis python.org (gardé dans
 `dist/_cache`). Lancer depuis la racine du dépôt, avec le Python et le TeX Live qui servent au développement :
-    python tools/build_portable.py [--zip]
+    python tools/build_portable.py [--zip]   (--zip : dist/Editorium-portable-<version>.zip, dossier Editorium-<version> dedans)
 Le dossier obtenu se double-clique (`Editorium.bat`) sur un Windows 64 bits SANS Python ni TeX installés.
 """
+import re
 import shutil
 import subprocess
 import sys
@@ -91,8 +92,13 @@ def main() -> None:
     (OUT / "LISEZMOI.txt").write_text(HELLO, encoding="utf-8")
     size = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file()) / 1e6
     print(f"{OUT} : {size:.0f} Mo")
-    if "--zip" in sys.argv:
-        print(shutil.make_archive(str(OUT), "zip", OUT.parent, OUT.name))
+    if "--zip" in sys.argv:  # dist/Editorium-portable-<version>.zip, qui s'extrait en un dossier Editorium-<version>
+        version = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M)[1]
+        archive = ROOT / "dist" / f"Editorium-portable-{version}.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(OUT.rglob("*")):
+                z.write(f, Path(f"Editorium-{version}") / f.relative_to(OUT))
+        print(archive)
 
 
 if __name__ == "__main__":

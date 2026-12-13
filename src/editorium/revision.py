@@ -208,6 +208,23 @@ def _top_level(name: str, md: str, declared: bool) -> list[Item]:
                  "Répondre par `top_level: part` ou `top_level: chapter` dans config/publication.yaml.", name)]
 
 
+def _typed(name: str, md: str, cfg: dict, declared: bool) -> list[Item]:
+    """La charte numérote les titres et le texte a déjà des numéros tapés (« I. Bourgeois… ») : lesquels garder ? Question posée tant que
+    `numbers.typed` n'est pas écrit dans config/publication.yaml (cf. build.typed_numbers)."""
+    from .build import _NUMBERING
+    if declared or cfg["numbering"] == "none":
+        return []
+    deepest = _NUMBERING[cfg["numbering"]] + 1 + (cfg["top_level"] == "part")
+    runs = [r for r in numbering_runs(md) if r.kind == "titres" and r.level <= deepest]
+    if not runs:
+        return []
+    first = md.split("\n")[runs[0].items[0].line - 1].lstrip("# ")
+    return [Item("structure", "doute", "numeros_tapes", "numeros",
+                 f"{sum(len(r.items) for r in runs)} titre(s) ont un numéro tapé (« {first[:50]} ») et la charte numérote aussi : "
+                 "`numbers.typed: hide` (ceux de la charte), `keep` (les deux) ou `numbering: none` (ceux du texte) dans config/publication.yaml.",
+                 f"{name}:{runs[0].items[0].line}", {"exemple": first[:60]})]
+
+
 def _toc(name: str, md: str) -> list[Item]:
     return [Item("table_des_matieres", "doute", "table_presente", "toc",
                  "une « Table des matières » figure dans le texte : la garder, la retirer ou la régénérer ?", f"{name}:{ln}")
@@ -368,10 +385,11 @@ def collect(pub) -> list[Item]:
     sources = sorted((pub / "source").glob("*.md"))
     items = _work(cfg) + _toc_file(pub / "source", [(f.name, f.read_text(encoding="utf-8")) for f in sources])
     signals = read_state(pub).get("signales", [])
-    declared = "top_level" in (yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8")) or {})
+    own = yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8")) or {}
+    declared, typed = "top_level" in own, "typed" in (own.get("numbers") or {})
     for src in sources:
         md = src.read_text(encoding="utf-8")
-        items += _top_level(src.name, md, declared) + _toc(src.name, md) + _structure(src.name, md, cfg.get("rubrics")) + _levels_guess(src.name, md) + _phrases(src.name, md) + _signaled(src.name, md, signals)
+        items += _top_level(src.name, md, declared) + _typed(src.name, md, cfg, typed) + _toc(src.name, md) + _structure(src.name, md, cfg.get("rubrics")) + _levels_guess(src.name, md) + _phrases(src.name, md) + _signaled(src.name, md, signals)
         items += _lists(src.name, md) + _tables(src.name, md)
     texts = [(f.name, f.read_text(encoding="utf-8")) for f in sources]
     items += _short_pages(pub, texts) + _long_heads(pub, texts, cfg)

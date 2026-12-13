@@ -116,10 +116,11 @@ dialog.grand { width:min(860px, calc(100vw - 32px)); }
 .panneau-r { min-height:360px; }
 .atelier-g { display:grid; grid-template-columns:minmax(320px, 430px) 1fr; gap:22px; align-items:start; }
 .atelier-c { font:14.5px/1.45 system-ui, sans-serif; display:grid; gap:10px; align-content:start; min-width:0; }
-.atelier-c .reg label.ligne2 .champ { width:6em; } .atelier-c select { max-width:13em; }
+.atelier-c .reg label.ligne2 .champ { width:6em; } .atelier-c [data-rev] { padding:0 6px; font-size:12.5px; } .atelier-c select { max-width:13em; }
 .atelier-g #a-apercu iframe.pdf { height:calc(100vh - 230px); margin-top:0; }
 #colonne.large { max-width:none; }
 @media (max-width:860px) { .atelier-g { grid-template-columns:1fr; } }
+details.plus summary { cursor:pointer; color:var(--vert); padding:6px 0; }
 iframe.pdf { width:100%; height:72vh; border:1px solid var(--trait); border-radius:6px; margin-top:8px; }
 .reg { display:grid; gap:7px; } .reg label { display:grid; gap:1px; } dialog h3 { font-size:15px; margin:16px 0 6px; } dialog a { color:var(--vert); }
 dialog h2 { font-size:18px; margin-bottom:10px; }
@@ -261,8 +262,8 @@ function accueil() { // liste des livres (Documents/Editorium) : ouvrir ou en cr
     .map(([k, n]) => `<button role="tab" data-accueil="${k}" aria-selected="${ongletAccueil === k}">${n}</button>`).join('') + '</div>';
   if (ongletAccueil === 'chartes') {
     $('#colonne').innerHTML = `<div class="general">${onglets}<p class="detail">Une charte fixe l’aspect d’un livre : format, police, interligne, marges, titres. Essayez-la sur un texte d’essai, ajustez-la, puis enregistrez-la sous un nom : elle sera proposée pour tous vos livres. Les chartes fournies ne changent jamais : on en fait une copie.</p>`
-      + L.chartes.map(c => `<div class="livre-ligne"><span><b>${ech(c.description.split(' :')[0] || c.nom)}</b> <span class="detail">${c.perso ? '(la vôtre) ' : ''}${ech(c.description.split(' :').slice(1).join(' :').split('. ')[0].replace(/\.?\s*$/, '.'))}</span></span>`
-        + `<span class="actions-l"><button class="fort" data-atelier="${ech(c.nom)}">Essayer dans l’atelier</button></span></div>`).join('')
+      + (lc => lc(L.chartes.filter(c => c.base)) + `<details class="plus"><summary>Plus de chartes (${L.chartes.filter(c => !c.base).length})</summary>${lc(L.chartes.filter(c => !c.base))}</details>`)(l => l.map(c => `<div class="livre-ligne"><span><b>${ech(c.description.split(' :')[0] || c.nom)}</b> <span class="detail">${c.perso ? '(la vôtre) ' : ''}${ech(c.description.split(' :').slice(1).join(' :').split(/\.\s(?!»)/)[0].replace(/\.?\s*$/, '.'))}</span></span>`
+        + `<span class="actions-l"><button class="fort" data-atelier="${ech(c.nom)}">Essayer dans l’atelier</button></span></div>`).join(''))
       + `<div class="livre-ligne"><span><b>Reprendre l’atelier</b> <span class="detail">— là où vous l’avez laissé</span></span><span class="actions-l"><button data-act="atelier">Ouvrir</button></span></div></div>`;
     return;
   }
@@ -478,7 +479,7 @@ async function atelierPage(recompose) {
   if (!groupes.some(g => g.nom === groupeReg)) groupeReg = groupes[0]?.nom;
   const g = groupes.find(x => x.nom === groupeReg), nomCharte = (R.chartes[R.charte] || R.charte).split(' :')[0];
   if (!$('#a-apercu')) { $('#colonne').innerHTML = '<div class="atelier-g"><div id="a-reglages" class="atelier-c"></div><div id="a-apercu" class="atelier-c"></div></div>'; recompose = true; }
-  $('#a-reglages').innerHTML = `<div class="reg"><label class="ligne2">Charte <select id="a-charte">${Object.entries(R.chartes).map(([k, d]) => `<option value="${ech(k)}" ${k === R.charte ? 'selected' : ''}>${ech(d.split(' :')[0] || k)}</option>`).join('')}</select></label>`
+  $('#a-reglages').innerHTML = `<div class="reg"><label class="ligne2">Charte <select id="a-charte">${optChartes(R, R.charte)}</select></label>`
     + `<label class="ligne2">Passage montré <select id="a-passage">${L.sections.map((s, i) => `<option value="${i}" ${i === sec ? 'selected' : ''}>${sup(s.nom)}</option>`).join('')}</select></label></div>`
     + `<div class="groupes-r">${groupes.map(x => `<button data-groupe="${ech(x.nom)}" aria-pressed="${x === g}">${ech(x.nom)}${nb(x) ? `<span class="nb">${nb(x)}</span>` : ''}</button>`).join('')}</div>`
     + (g ? `<div class="reg">${g.champs.map(f => champ(f)).join('')}</div>` : '')
@@ -523,12 +524,15 @@ async function apercu(livre) { // PDF fabriqué en arrière-plan ; la page deman
   }
 }
 function tableChartes(R, res) { // une colonne par charte, une ligne par caractéristique ; la colonne choisie est teintée
-  const noms = Object.keys(R.tableau), lignes = Object.keys(R.tableau[noms[0]]), c = k => k === R.charte ? ' class="choisie"' : '';
+  const noms = chartesMontrees(R), lignes = Object.keys(R.tableau[noms[0]]), c = k => k === R.charte ? ' class="choisie"' : '';
   const ligne = (titre, f) => `<tr><th scope="row">${ech(titre)}</th>${noms.map(k => `<td${c(k)}>${f(k)}</td>`).join('')}</tr>`;
   return `<div class="defile"><table class="chartes"><thead><tr><td></td>${noms.map(k => `<th${c(k)}><label><input type="radio" name="charte" value="${ech(k)}" ${k === R.charte ? 'checked' : ''}> ${ech((R.chartes[k] || k).split(' :')[0].replace(/ *\(.*\)/, ''))}</label></th>`).join('')}</tr></thead><tbody>`
     + lignes.map(l => ligne(l, k => ech(R.tableau[k][l]))).join('')
     + (Object.keys(res).length ? ligne('Nombre de pages', k => !res[k] ? '—' : res[k].ok ? `<b>${res[k].pages}</b>` : 'échec')
-      + ligne('Problèmes de mise en page', k => res[k]?.ok ? ech(res[k].problemes) : '') : '') + '</tbody></table></div>';
+      + ligne('Problèmes de mise en page', k => res[k]?.ok ? ech(res[k].problemes) : '') : '') + '</tbody></table></div>'
+    + (res[R.charte + '@tight'] || res[R.charte + '@airy'] ? `<p class="detail">Selon la densité, avec « ${ech(R.chartes[R.charte].split(' :')[0])} » : `
+      + [['tight', 'serrée'], ['normal', 'normale'], ['airy', 'aérée']].map(([d, n]) => { const r = d === R.densite ? res[R.charte] : res[R.charte + '@' + d];
+        return `${n} ${r?.ok ? `<b>${r.pages}</b> p.` : '—'}${d === R.densite ? ' (actuelle)' : ''}`; }).join(' · ') + ' — « Densité » se règle dans l’onglet Ajuster, groupe Texte.</p>' : '');
 }
 let ongletReg = 'charte', groupeReg = null; // onglet des Réglages et groupe de « Ajuster », gardés quand la fenêtre se redessine
 async function reglages() { // en onglets ; les travaux longs (comparaison, nombre de pages, couverture) se suivent en arrière-plan
@@ -549,9 +553,9 @@ async function reglages() { // en onglets ; les travaux longs (comparaison, nomb
   const pages = `<div class="actions"><button data-act="pages" ${enCours ? 'disabled' : ''}>Compter les pages</button>${t.tache === 'pages' && t.etat === 'pret' ? `<span><b>${t.pages} pages</b>, ${t.problemes ? t.problemes + ' problème' + (t.problemes > 1 ? 's' : '') + ' de mise en page' : 'aucun problème de mise en page'}</span>` : ''}</div>${t.tache === 'pages' && t.etat === 'pret' ? conseil(t.suggestion, t.raison) : ''}`;
   const panneau = {
     charte: `<p class="detail">La charte fixe l’aspect du livre ; celle de ce livre est teintée. Pour la modifier pour ce livre seulement : onglet « Ajuster ».</p>${tableChartes(R, res)}
-      <div class="actions"><button data-act="comparer-chartes" ${enCours ? 'disabled' : ''} title="Compose le livre entier avec chaque charte (plusieurs minutes)">Compter les pages de chaque charte</button>${t.resultats ? '<a href="/planche.pdf" target="_blank">Voir les chartes côte à côte (PDF)</a>' : ''}</div>
+      <div class="actions"><button data-act="comparer-chartes" ${enCours ? 'disabled' : ''} title="Compose le livre entier avec chaque charte (plusieurs minutes)">Compter les pages de chaque charte</button>${t.resultats ? '<a href="/planche.pdf" target="_blank">Voir les chartes côte à côte (PDF)</a>' : ''}<button class="lien" data-act="toutes-chartes">${toutesChartes ? 'Seulement les chartes de base' : `Plus de chartes (${Object.keys(R.chartes).length - chartesMontrees(R).length})`}</button></div>
       <section class="carte"><h3>Fascicule d’essai à imprimer</h3><p class="detail">8 pages du passage affiché, pour chaque charte cochée, rangées pour faire un petit livret (2 feuilles par charte). Imprimez <b>recto verso, retournement sur le bord court, à taille réelle</b> (100 %, jamais « ajuster à la page »), puis pliez les 2 feuilles au milieu, l’une dans l’autre.</p>
-      <div class="fasc">${Object.entries(R.chartes).map(([n, d]) => `<label><input type="checkbox" name="fasc" value="${ech(n)}" ${n === R.charte ? 'checked' : ''}> ${ech(d.split(' :')[0] || n)}</label>`).join(' ')}</div>
+      <div class="fasc">${chartesMontrees(R).map(n => [n, R.chartes[n]]).map(([n, d]) => `<label><input type="checkbox" name="fasc" value="${ech(n)}" ${n === R.charte ? 'checked' : ''}> ${ech(d.split(' :')[0] || n)}</label>`).join(' ')}</div>
       <div class="actions"><button data-act="fascicule" ${enCours ? 'disabled' : ''}>Fabriquer le fascicule</button>${t.tache === 'fascicule' && t.etat === 'pret' ? '<a href="/fascicule.pdf" target="_blank">Ouvrir le fascicule (PDF à imprimer)</a>' : ''}</div></section>`,
     ajuster: `<p class="detail">Changements de la charte « ${ech(nomCharte)} » pour ce livre seulement. « rétablir » remet la valeur de la charte.</p>
       <div class="groupes-r">${groupes.map(x => `<button data-groupe="${ech(x.nom)}" aria-pressed="${x === g}">${ech(x.nom)}${nb(modif(x))}</button>`).join('')}</div>
@@ -589,13 +593,18 @@ const VALEURS = { left:'à gauche', center:'centrés', serif:'avec empattement',
   start:'en début d’ouvrage', end:'en fin d’ouvrage', chapter:'parties et chapitres', section:'jusqu’aux intertitres', subsection:'jusqu’aux sous-intertitres',
   here:'à sa place dans le texte', float:'en haut d’une page (le texte ne s’interrompt pas)', below:'sous la figure',
   natural:'largeur du contenu, centrés', full:'toute la largeur du texte', harmonized:'uniformisé : gras droit, majuscule initiale', original:'tel que dans le fichier' }; // valeurs de la configuration, en clair
+// <option> des chartes : celles de base d'abord, les autres dans un groupe à part
+const optChartes = (R, choisie) => { const o = ([k, d]) => `<option value="${ech(k)}" ${k === choisie ? 'selected' : ''}>${ech(String(d).split(' :')[0] || k)}</option>`, l = Object.entries(R.chartes);
+  return l.filter(([k]) => R.base.includes(k)).map(o).join('') + `<optgroup label="Autres chartes">${l.filter(([k]) => !R.base.includes(k)).map(o).join('')}</optgroup>`; };
+const chartesMontrees = R => Object.keys(R.chartes).filter(k => toutesChartes || R.base.includes(k) || k === R.charte); // tableau et fascicule
+let toutesChartes = false;
 function champ(f) { // un réglage de la charte : saisie selon le type, repère « modifié » et retour à la valeur de la charte
   const propre = Object.fromEntries(f.type === 'choix' ? f.arg.filter(Array.isArray) : []); // libellés propres au champ : [valeur, libellé]
   const v = f.valeur, id = `data-champ="${ech(f.chemin)}"`, nom = x => x === true ? 'oui' : x === false ? 'non' : propre[x] || VALEURS[x] || String(x).replace('.', ',');
   const ctl = f.type === 'bool' ? `<input type="checkbox" ${id} ${v ? 'checked' : ''}>`
     : f.type === 'choix' ? `<select ${id}>${f.arg.map(o => Array.isArray(o) ? o[0] : o).map(o => `<option value="${ech(o)}" ${o === v ? 'selected' : ''}>${ech(nom(o))}</option>`).join('')}</select>`
-    : `<input class="champ" size="${f.type === 'texte' ? 28 : 6}" ${id} value="${ech(v == null ? '' : nom(v))}">`;
-  return `<label class="ligne2"><span>${ech(f.libelle)}${f.modifie ? ` <span class="detail">(charte : ${ech(nom(f.base))}) <button data-rev="${ech(f.chemin)}">rétablir</button></span>` : ''}</span>${ctl}</label>`;
+    : `<input class="champ" size="${f.type === 'texte' ? 28 : 6}" ${id} value="${ech(v == null ? '' : f.type === 'texte' ? v : nom(v))}">`; // un texte tel quel : « {n}. » garde son point
+  return `<label class="ligne2"><span>${ech(f.libelle)}${f.modifie ? ` <span class="detail">(charte : ${ech(f.type === 'texte' ? f.base : nom(f.base))}) <button data-rev="${ech(f.chemin)}">rétablir</button></span>` : ''}</span>${ctl}</label>`;
 }
 let prepDepuisReglages = false;
 async function preparer(nouveau) { // format, reliure, papier, charte : à la création du livre (choix de l'utilisateur), puis depuis ⚙ Réglages
@@ -608,7 +617,7 @@ async function preparer(nouveau) { // format, reliure, papier, charte : à la cr
     <label class="ligne2">Reliure <select id="p-reliure" style="min-width:24em">${opt(R.reliures, R.reliure)}</select></label>
     <label class="ligne2" id="p-recto-l">Imprimer d’un seul côté de la feuille (sinon recto verso) <input type="checkbox" id="p-recto" ${R.recto ? 'checked' : ''}></label>
     <label class="ligne2">Papier <select id="p-papier">${opt(Object.entries(R.papiers).map(([k, x]) => [k, `${k} (${x.grammage} g)`]), R.papier)}</select></label>
-    <label class="ligne2">Charte (l’aspect du livre) <select id="p-charte">${opt(Object.entries(R.chartes).map(([k, t]) => [k, String(t).split(' :')[0]]), R.charte)}</select></label></div>
+    <label class="ligne2">Charte (l’aspect du livre) <select id="p-charte">${optChartes(R, R.charte)}</select></label></div>
     <div class="actions"><button class="fort" data-act="preparer-ok">Valider</button>${nouveau ? '<button data-act="fermer">Plus tard</button>' : '<button data-act="reglages">← Retour aux réglages</button>'}</div>`;
   prepDepuisReglages = !nouveau;
   majPreparer(); if (!dlg.open) dlg.showModal();
@@ -833,6 +842,7 @@ document.addEventListener('click', async e => {
   if (d.act === 'fascicule') { const c = $$('input[name=fasc]:checked').map(x => x.value); if (!c.length) return dire('Cochez au moins une charte.');
     if (await poster('/api/fascicule', { chartes:c, section:sec })) return reglages(); return; }
   if (d.act === 'comparer-chartes' || d.act === 'couverture' || d.act === 'pages') { if (await poster({ couverture: '/api/couverture', pages: '/api/pages' }[d.act] || '/api/comparer-chartes', {})) return reglages(); return; }
+  if (d.act === 'toutes-chartes') { toutesChartes = !toutesChartes; return reglages(); }
   if (d.act === 'comparer') return comparer();
   if (d.act === 'valider') { await poster('/api/titres', {}); $('#dlg').close(); dire('Titres validés.', LOT); return suivant(); }
   if (d.act === 'pistes') { pistes = true; rendre(); return dire('Questions peu probables affichées. Elles ne comptent pas dans l’avancement.'); }

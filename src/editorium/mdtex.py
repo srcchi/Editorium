@@ -346,6 +346,7 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
     row = head = cap_start = 0
     pending = ""  # titre du tableau qui suit
     mark = None  # marque de titre courant à écrire après le titre en cours
+    bare = False  # titre en cours composé sans numéro (\sansnumero … \finsansnumero)
     levels = _PARTS if top_level == "part" else _LEVELS
     source = re.sub(r"^\|.*<br.*$", lambda m: join_breaks(m.group(0)), source, flags=re.M)  # lignes de tableau
     tokens = MarkdownIt("commonmark").enable("table").use(footnote_plugin).parse(source)
@@ -419,7 +420,8 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
                 kids = body[idx + 1].children
                 plain = [k for k in kids if k.type != "footnote_ref"]
                 short = "" if len(plain) == len(kids) else "[{" + _inline(plain, {}).strip() + "}]"  # titre sans note pour la table des matières
-                out.append("\\" + (levels[n] if n < len(levels) else "paragraph") + short + "{")
+                bare = idx and body[idx - 1].type == "html_block" and body[idx - 1].content.strip() == "<!-- sans numéro -->"  # cf. build.typed_numbers
+                out.append(("\\sansnumero" if bare else "") + "\\" + (levels[n] if n < len(levels) else "paragraph") + short + "{")
                 level = levels[n] if n < len(levels) else ""
                 if heads is not None and level in ("chapter", "section"):
                     title = body[idx + 1].content.strip()
@@ -428,7 +430,8 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
                     text = _inline(plain, {}).strip() if alt is None else escape(alt)
                     mark = f"\\courant{level}{{{len(heads['found'])}}}{{{text}}}\n"
         elif t.type == "heading_close":
-            out.append("}\n" + (mark or "") + "\n")
+            out.append("}" + ("\\finsansnumero" if bare else "") + "\n" + (mark or "") + "\n")
+            bare = False
             mark = None
         elif t.type == "inline":
             kids = t.children

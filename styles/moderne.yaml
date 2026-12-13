@@ -1,0 +1,12 @@
+# Moderne : chapitres « 3. » en sans empattement alignés à droite, intertitres « A. » en gras à gauche, titres courants en italique, numéro de page en haut, côté extérieur.
+# (Inspirée d'une édition de poche des années 1970 : numéro de chapitre seul au-dessus du titre, folio en tête.)
+numbering: sections
+numbers:
+  chapter: {style: arabic, label: "{n}.", line: own}
+  section: {style: Alph, label: "{n}."}
+headings:
+  family: sans
+  levels:
+    chapter: {align: right, bold: false, scale: 1.6}
+    section: {family: sans, align: left, scale: 1.05}
+running_heads: {left: title, right: chapter, style: italic, folio: head}

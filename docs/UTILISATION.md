@@ -132,7 +132,12 @@ title: Mon livre
 author: Moi
 style: compromis      # defaut | compact | compromis | aeree | une charte à vous dans styles/
 profile: cahiers      # profil d'impression (profiles/<nom>.yaml)
-numbering: chapters   # none | chapters | sections
+numbering: sections   # none | chapters | sections | subsections : titres numérotés par Editorium
+numbers:              # forme des numéros ; les intertitres repartent à 1 à chaque chapitre
+  chapter: {style: Roman, label: "Chapitre {n}", line: own}  # arabic | Roman | roman | Alph | alph ; {n} = le numéro ; own = seul au-dessus du titre
+  section: {style: arabic, label: "{n}."}
+  typed: hide         # numéros tapés dans les titres : keep (gardés) | hide (remplacés par ceux de la charte ; un titre sans
+                      # numéro tapé, comme une préface, reste alors sans numéro). Question « Numéros des titres en double » à la relecture.
 top_level: part       # chapter (défaut : # = chapitre) | part (# = partie, ## = chapitre, ### = section…)
 chapter_start: right  # right (page impaire) | any
 margins_mm: {inner: 22, outer: 15}
@@ -172,7 +177,7 @@ La liste complète des réglages et leurs valeurs permises : `styles/defaut.yaml
 Une clé inconnue ou une valeur invalide arrête le build avec un message clair.
 
 **Charte par défaut** (`styles/defaut.yaml`) : A5, corps 11 pt, interligne 1,45, alinéa 5 mm, justifié, marges 13 mm extérieure / 18 haut / 20 bas /
-intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes fournies (toutes justifiées) : `compact` (1,2 ; 4 mm), `compromis` (1,35 ; 6 mm), `aeree` (1,55 ; 5 mm) ; elles ne surchargent que ce qui change. « Comparer les chartes » compose chacune au format du livre (le format est celui du livre, la charte n'en change que l'allure).
+intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes de base, d'allures distinctes (toutes justifiées) : `defaut` (Classique), `litteraire` (« Chapitre I » au-dessus du titre, intertitres « 1. » centrés), `moderne` (« 1. » seul à droite, intertitres « A. », numéro de page en haut), `sobre` (tout à gauche, chapitres et intertitres numérotés, chapitre sur la page suivante). Densité, à part, pour toute charte : `density: tight | normal | airy` (interligne × 0,85 | × 1 | × 1,08). Autres chartes (« Plus de chartes… ») : `compact` (1,2 ; 4 mm), `compromis` (1,35 ; 6 mm), `aeree` (1,55 ; 5 mm) ; elles ne surchargent que ce qui change. « Comparer les chartes » compose chacune au format du livre (le format est celui du livre, la charte n'en change que l'allure).
 **Chartes** : copier `styles/compact.yaml` en `styles/macharte.yaml`, ne garder que ce qui change, puis `style: macharte`.
 **Vos chartes** (interface : « ⚙ Réglages » > onglet « Ajuster » > « Enregistrer comme charte ») : la charte du livre et ses
 ajustements (sauf les pages de début, propres au livre) sont enregistrés sous un nom dans `Documents/Editorium/Chartes/<nom>.yaml`, hors du

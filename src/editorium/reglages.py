@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 from . import build as _build
-from .build import ROOT, _merge, _yaml, load_config, style_file, style_names
+from .build import BASE_STYLES, ROOT, _merge, _yaml, load_config, style_file, style_names
 
 KEYS = {"style": ["style"], "papier": ["printing", "interior", "paper"], "epaisseur": ["printing", "interior", "caliper_mm"],
         "multiple": ["printing", "page_multiple"], "reliure": ["printing", "binding"], "recto": ["printing", "recto_only"]}
@@ -27,6 +27,15 @@ def styles() -> dict:
     return out
 
 
+def _numbers_sample(s: dict) -> str:
+    """Exemple en clair des numéros d'une charte : « Chapitre II (au-dessus du titre), intertitres 1. »."""
+    if s["numbering"] == "none":
+        return "aucun"
+    n, sample = s["numbers"], {"arabic": "1", "Roman": "I", "roman": "i", "Alph": "A", "alph": "a"}
+    out = n["chapter"]["label"].replace("{n}", sample[n["chapter"]["style"]]) + (" (au-dessus du titre)" if n["chapter"].get("line") == "own" else "")
+    return out + ("" if s["numbering"] == "chapters" else ", intertitres " + n["section"]["label"].replace("{n}", sample[n["section"]["style"]]))
+
+
 def compare_table() -> dict:
     """{charte : {ligne du tableau comparatif : valeur en clair}}, telle que fournie (sans les retouches du livre)."""
     out = {}
@@ -38,8 +47,9 @@ def compare_table() -> dict:
         out[name] = {"Taille du texte": f"{num(s['font']['size_pt'])} pt", "Interligne": num(s["font"]["leading"]),
                      "Alinéa": f"{num(s['paragraph']['indent_mm'])} mm",
                      "Marges extérieure / haut / bas": f"{num(m['outer'])} / {num(m['top'])} / {num(m['bottom'])} mm",
-                     "Titres de chapitre": ("centrés" if chap.get("align", h["align"]) == "center" else "à gauche") + ", "
-                     + ("sans empattement" if chap.get("family", h["family"]) == "sans" else "avec empattement")}
+                     "Titres de chapitre": {"center": "centrés", "right": "à droite"}.get(chap.get("align", h["align"]), "à gauche") + ", "
+                     + ("sans empattement" if chap.get("family", h["family"]) == "sans" else "avec empattement"),
+                     "Numéros des titres": _numbers_sample(s)}
     return out
 
 
@@ -133,8 +143,11 @@ def set_setting(pub, key: str, value) -> None:
 FORMATS = [["110x180", "11 x 18 cm (poche)"], ["130x200", "13 x 20 cm"], ["135x215", "13,5 x 21,5 cm"], ["140x205", "14 x 20,5 cm (roman)"],
            ["148x210", "14,8 x 21 cm (A5)"], ["150x230", "15 x 23 cm"], ["170x240", "17 x 24 cm (essai, manuel)"]]  # A4 retiré (choix de l'utilisateur, 2026-12-12 : autoédition = formats de livre)
 
+_STYLES = [["arabic", "1, 2, 3"], ["Roman", "I, II, III"], ["roman", "i, ii, iii"], ["Alph", "A, B, C"], ["alph", "a, b, c"]]
+
 CHAMPS = [
-    ("Texte", [("font.size_pt", "Taille du texte (pt)", "num", (8, 14)), ("font.leading", "Interligne (× taille du texte)", "num", (1.0, 2.0)),
+    ("Texte", [("density", "Densité (l'interligne de la charte, resserré ou aéré)", "choix", [["tight", "serrée (moins de pages)"], ["normal", "normale"], ["airy", "aérée"]]),
+               ("font.size_pt", "Taille du texte (pt)", "num", (8, 14)), ("font.leading", "Interligne (× taille du texte)", "num", (1.0, 2.0)),
                ("paragraph.indent_mm", "Alinéa (mm)", "num", (0, 15)), ("justify", "Texte justifié", "bool", None),
                ("font.main", "Police du texte", "choix", [["Libertinus Serif", "Libertinus Serif"], ["TeX Gyre Pagella", "Palatino (TeX Gyre Pagella)"],
                                                           ["Latin Modern Roman", "Latin Modern Roman"]]),
@@ -150,8 +163,17 @@ CHAMPS = [
                 ("headings.part_scale", "Taille des titres de partie (× texte)", "num", (1.2, 3.5)), ("headings.h1_scale", "Taille des titres de chapitre (× texte)", "num", (1.0, 2.5)),
                 ("headings.h2_scale", "Taille des intertitres (× texte)", "num", (0.9, 1.6)), ("headings.chapter_drop", "Blanc au-dessus d'un titre de chapitre (× texte)", "num", (0, 10)),
                 ("headings.chapter_after", "Blanc sous un titre de chapitre (× texte)", "num", (0, 6)),
-                ("numbering", "Numérotation des titres", "choix", ["none", "chapters", "sections"]),
                 ("chapter_start", "Un chapitre commence", "choix", ["right", "any"])]),
+    ("Numéros", [("numbering", "Titres numérotés par Editorium", "choix", [["none", "aucun"], ["chapters", "les chapitres"],
+                                                                          ["sections", "chapitres et intertitres"], ["subsections", "jusqu'aux sous-intertitres"]]),
+                 ("numbers.chapter.style", "Chapitres : chiffres", "choix", _STYLES), ("numbers.chapter.label", "Chapitres : texte du numéro ({n} = le numéro)", "texte", None),
+                 ("numbers.chapter.line", "Chapitres : place du numéro", "choix", [["inline", "devant le titre"], ["own", "seul, au-dessus du titre"]]),
+                 ("numbers.section.style", "Intertitres : chiffres (repartent à 1 à chaque chapitre)", "choix", _STYLES),
+                 ("numbers.section.label", "Intertitres : texte du numéro ({n} = le numéro)", "texte", None),
+                 ("numbers.subsection.style", "Sous-intertitres : chiffres", "choix", _STYLES),
+                 ("numbers.subsection.label", "Sous-intertitres : texte du numéro ({n} = le numéro)", "texte", None),
+                 ("numbers.typed", "Numéros tapés dans les titres du texte", "choix",
+                  [["keep", "gardés (on peut lire les deux)"], ["hide", "remplacés par ceux de la charte"]])]),
     ("Citations", [("quotes.indent_mm", "Retrait des citations longues (mm)", "num", (0, 25)), ("quotes.italic", "Citations longues en italique", "bool", None),
                    ("quotes.block_lines", "Citation entre guillemets mise en retrait à partir de (lignes ; 0 = jamais)", "int", (0, 10)),
                    ("quotes.inline_italic", "Citation courte en italique", "bool", None), ("quotes.space_pt", "Blanc avant et après une citation longue (pt)", "num", (0, 20))]),
@@ -381,7 +403,7 @@ def read(pub) -> dict:
     papers = _yaml(ROOT / "profiles" / "papiers.yaml")
     inner = cfg["printing"]["interior"]
     cover = pub / "output" / "couverture.yaml"
-    return {"chartes": styles(), "perso": [n for n in style_names() if not (ROOT / "styles" / f"{n}.yaml").is_file()],
+    return {"chartes": styles(), "base": list(BASE_STYLES), "densite": cfg["density"], "perso": [n for n in style_names() if not (ROOT / "styles" / f"{n}.yaml").is_file()],
             "tableau": compare_table(), "charte": cfg["style"],"papiers": papers, "papier": inner["paper"], "epaisseur": inner.get("caliper_mm"),
             "multiple": cfg["printing"]["page_multiple"], "reliures": RELIURES, "reliure": cfg["printing"]["binding"],
             "recto": cfg["printing"]["recto_only"], "formats": FORMATS, "format": f"{cfg['page']['width_mm']:g}x{cfg['page']['height_mm']:g}",

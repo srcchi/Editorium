@@ -1,0 +1,13 @@
+# Littéraire : « Chapitre IV » au-dessus du titre centré, intertitres « 1. » centrés qui repartent à 1 à chaque chapitre, citations en italique sans retrait, numéro de page en bas.
+# (Inspirée d'une édition classique de texte politique : chapitre en chiffres romains annoncé seul, sections numérotées centrées.)
+numbering: sections
+numbers:
+  chapter: {style: Roman, label: "Chapitre {n}", line: own}
+  section: {style: arabic, label: "{n}."}
+headings:
+  family: serif
+  align: center
+  levels:
+    chapter: {scale: 1.4}
+    section: {family: serif, align: center, scale: 1.05}
+quotes: {indent_mm: 0, italic: true}

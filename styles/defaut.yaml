@@ -1,10 +1,12 @@
-# Défaut : A5, corps 11 pt, interligne 1,45 (confortable), alinéa 5 mm, chapitres centrés, sections en sans empattement. Les autres chartes et config/publication.yaml modifient ces valeurs.
+# Classique : chapitres centrés sans numéro, intertitres en sans empattement, numéro de page en bas (A5, corps 11 pt, interligne 1,45, alinéa 5 mm). Les autres chartes et config/publication.yaml modifient ces valeurs.
 language: french
 page: {width_mm: 148, height_mm: 210}
 margins_mm: {inner: auto, outer: 13, top: 18, bottom: 20}   # inner: auto = extérieure + supplément de reliure selon la tranche
 margins_follow_format: false  # true : marges ci-dessus pensées pour l'A5, mises à l'échelle du format (largeur / 148, hauteur / 210 ; 10 mm au moins)
 font: {main: "Libertinus Serif", sans: "Libertinus Sans", size_pt: 11, leading: 1.45}  # leading = interligne / corps
 justify: true            # corps de texte justifié : règle de toutes les chartes fournies
+density: normal         # tight (serrée : moins de pages) | normal | airy (aérée) : multiplie l'interligne de la charte
+density_leading: {tight: 0.85, normal: 1.0, airy: 1.08}  # facteurs ; un interligne écrit dans le livre l'emporte
 headings:               # échelles relatives au corps du texte
   family: serif         # serif | sans
   align: center         # chapitres : left | center
@@ -20,7 +22,13 @@ rubrics: {}            # réponses de l'utilisateur pour les titres récurrents 
 paragraph:
   indent_mm: 5          # alinéa (mm) ; null = défaut LaTeX (15 pt)
 top_level: chapter    # chapter | part : ce que représente le niveau # (part : # = partie, ## = chapitre, ### = section…)
-numbering: none         # none | chapters | sections : numérotation automatique des titres
+numbering: none         # none | chapters | sections | subsections : niveaux de titres numérotés automatiquement
+numbers:                # forme des numéros (quand `numbering` les demande) ; les intertitres repartent à 1 à chaque chapitre
+  chapter: {style: arabic, label: "{n}.", line: inline}  # style : arabic (1) | Roman (I) | roman (i) | Alph (A) | alph (a) ;
+  section: {style: arabic, label: "{n}."}                # label : texte autour du numéro {n}, ex. « Chapitre {n} » ;
+  subsection: {style: alph, label: "{n})"}               # line : inline (devant le titre) | own (seul, sur la ligne au-dessus)
+  typed: keep           # numéros tapés dans les titres (« I. », « 2) ») : keep (gardés) | hide (remplacés par ceux de la charte ;
+                        # un titre sans numéro tapé, comme une préface, reste alors sans numéro)
 chapter_start: right    # right (page impaire, pages blanches si besoin) | any
 even_pages: true        # nombre de pages pair (contrainte courante des imprimeurs)
 ragged_bottom: true     # page raccourcie pour éviter une ligne isolée : blanc en bas de page (false : espace réparti entre les paragraphes)

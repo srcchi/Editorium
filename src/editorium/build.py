@@ -27,9 +27,13 @@ def style_file(name: str) -> Path:
     return own if own.is_file() else USER_STYLES / f"{name}.yaml"
 
 
+BASE_STYLES = ("defaut", "litteraire", "moderne", "sobre")  # chartes proposées d'abord, d'allures bien distinctes (choix de l'utilisateur, 2026-12-12)
+
+
 def style_names() -> list[str]:
-    """Les chartes : `defaut`, celles du programme, puis celles de l'utilisateur (un nom du programme l'emporte)."""
-    names = sorted((p.stem for p in (ROOT / "styles").glob("*.yaml")), key=lambda n: (n != "defaut", n))
+    """Les chartes : celles de base, les autres du programme, puis celles de l'utilisateur (un nom du programme l'emporte)."""
+    rank = {n: i for i, n in enumerate(BASE_STYLES)}
+    names = sorted((p.stem for p in (ROOT / "styles").glob("*.yaml")), key=lambda n: (rank.get(n, len(rank)), n))
     mine = sorted(p.stem for p in USER_STYLES.glob("*.yaml")) if USER_STYLES.is_dir() else []
     return names + [n for n in mine if n not in names]
 
@@ -70,6 +74,9 @@ def load_config(pub: Path, style: str | None = None, profile: str | None = None,
         if not path.is_file():
             raise SystemExit(f"Style inconnu : {style!r}. Styles disponibles : {', '.join(style_names())}")
         cfg = _merge(cfg, _yaml(path))
+    factor = (cfg.get("density_leading") or {}).get(own.get("density", cfg.get("density")))
+    if factor:  # densité : l'interligne de la charte, resserré ou aéré ; celui écrit dans le livre (fusionné ensuite) l'emporte
+        cfg["font"]["leading"] = round(max(1.1, cfg["font"]["leading"] * factor), 2)
     profile = profile or own.get("profile", "defaut")
     cfg["printing"] = _load_printing(profile)
     binding = (own.get("printing") or {}).get("binding", cfg["printing"]["binding"])
@@ -95,7 +102,7 @@ def scale_margins(cfg: dict) -> None:
             m[k] = max(round(m[k] * (p["width_mm"] if ref == 148 else p["height_mm"]) / ref, 1), low if k != "inner" else 0)
 
 
-_NUMBERING = {"none": -1, "chapters": 0, "sections": 1}
+_NUMBERING = {"none": -1, "chapters": 0, "sections": 1, "subsections": 2}
 _CHAPTER_START = {"right": "right", "any": "any"}
 
 
@@ -137,8 +144,14 @@ def _headings_tex(cfg: dict, specs: dict) -> tuple[str, dict]:
     for name in ("chapter", "section", "subsection", "subsubsection"):
         if name not in specs or name == "rubric":  # sous-sous-section : réglage de la classe `book` sauf si la charte la définit
             continue
-        shape = "[block]" if name == "chapter" else ""
-        lines.append(f"\\titleformat{{\\{name}}}{shape}{{{style(specs[name])}}}{{\\the{name}\\quad}}{{0pt}}{{}}")
+        num = cfg["numbers"].get(name)
+        if num:  # numéro : forme choisie par la charte ; seul au-dessus du titre (line: own) ou devant lui
+            lines.append(f"\\renewcommand\\the{name}{{\\{num['style']}{{{name}}}}}")
+            label = f"\\the{name}".join(escape(x) for x in num["label"].split("{n}"))
+        own = (num or {}).get("line") == "own"
+        shape = "[display]" if own else "[block]" if name == "chapter" else ""
+        label = (label if num else f"\\the{name}") + ("" if own else "\\quad")
+        lines.append(f"\\titleformat{{\\{name}}}{shape}{{{style(specs[name])}}}{{{label}}}{{{'1ex' if own else '0pt'}}}{{}}")
         lines.append(f"\\titlespacing*{{\\{name}}}{{0pt}}{{{spacing[name]}}}")
     defs = [f"\\newfontfamily\\hfont{''.join(chr(65 + int(d)) for d in str(i))}{{{name}}}" for name, i in fonts.items()]
     return "\n".join(defs + lines), {"RUBRIC_STYLE": style(specs["rubric"]), "PART_STYLE": style(specs["part"], align=False, sized=False), "PART_ALIGN": _ALIGN[specs["part"]["align"]]}
@@ -427,13 +440,35 @@ def long_heads(log: str, found: list[str], cfg: dict) -> list[str]:
     return list(dict.fromkeys(t for t in out if t))
 
 
+UNNUMBERED = "<!-- sans numéro -->"  # repère posé avant un titre que la charte ne numérote pas (cf. typed_numbers)
+
+
+def typed_numbers(md: str, cfg: dict) -> str:
+    """`numbers.typed: hide` : aux niveaux que la charte numérote, les numéros tapés des titres (suites cohérentes « I. », « II. »…) sont
+    retirés, la charte met les siens ; à ces niveaux, un titre sans numéro tapé (préface, préambule) reste sans numéro. Le texte n'est
+    pas modifié : seulement ce qui est composé."""
+    if cfg["numbers"]["typed"] != "hide" or cfg["numbering"] == "none":
+        return md
+    from .numerotations import detect
+    deepest = _NUMBERING[cfg["numbering"]] + 1 + (cfg["top_level"] == "part")  # niveaux de « # » numérotés (les parties aussi)
+    lines, done = md.split("\n"), set()
+    for r in detect(md):
+        if r.kind == "titres" and r.level <= deepest:
+            for it in r.items:
+                lines[it.line - 1] = "#" * r.level + " " + it.marker.rest.lstrip("—–- ")  # « I. — Le socialisme » : le tiret part aussi
+                done.add(it.line - 1)
+    levels = {len(lines[i]) - len(lines[i].lstrip("#")) for i in done}
+    return "\n".join(UNNUMBERED + "\n" + l if i not in done and (m := re.match(r"(#{1,6}) ", l)) and len(m[1]) in levels else l
+                     for i, l in enumerate(lines))
+
+
 def _body(cfg: dict, texts: list[str], files: dict | None = None, heads: dict | None = None) -> str:
     """Corps LaTeX des textes ; `heads` reçoit dans `found` les titres de chapitre et de section, dans l'ordre (titres courants)."""
     q = cfg["quotes"]
     heads = {"short": cfg["running_heads"].get("short") or {}, "found": []} if heads is None else heads
     tables = {**cfg["tables"], "line": table_line(cfg)}
     figures = {**cfg["images"], "files": files or {}}
-    return "\n".join(md_to_tex(citations(t, q["block_lines"] * LINE_CHARS, q["inline_italic"]), cfg["top_level"],
+    return "\n".join(md_to_tex(citations(typed_numbers(t, cfg), q["block_lines"] * LINE_CHARS, q["inline_italic"]), cfg["top_level"],
                                q["guillemets"] == "auto", answers(cfg["rubrics"]), tables, figures, heads) for t in texts)
 
 
@@ -504,7 +539,7 @@ def build(pub, style: str | None = None, profile: str | None = None, progress=No
     with pymupdf.open(pdf) as doc:
         pages, rect = len(doc), doc[0].rect
         issues = validate(doc, (out / "interieur.log").read_text(encoding="utf-8", errors="replace"),
-                          "\n".join(sources), cfg)
+                          "\n".join(typed_numbers(x, cfg) for x in sources), cfg)  # les titres tels que composés
         short = short_pages(doc, cfg) if cfg["ragged_bottom"] else []  # questions de la relecture (revision._short_pages)
     issues += image_issues(sources, files, (cfg["page"]["width_mm"] - m["inner"] - m["outer"]) / 10, cfg["quality"]["min_image_dpi"])
     (out / "pages_courtes.yaml").write_text(yaml.safe_dump(short, allow_unicode=True, sort_keys=False), encoding="utf-8")

@@ -1,0 +1,14 @@
+# Sobre : pour un essai ou une brochure : titres en sans empattement alignés à gauche, chapitres et intertitres numérotés « 1. », un chapitre commence sur la page suivante (pas forcément à droite).
+numbering: sections
+numbers:
+  chapter: {style: arabic, label: "{n}."}
+  section: {style: arabic, label: "{n}."}
+headings:
+  family: sans
+  align: left
+  chapter_drop: 2
+  chapter_after: 1.5
+  levels:
+    chapter: {scale: 1.4}
+    section: {family: sans}
+chapter_start: any

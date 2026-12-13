@@ -20,7 +20,7 @@ import yaml
 from markdown_it import MarkdownIt
 
 from . import reglages, revision, rubriques
-from .build import ROOT, load_config
+from .build import BASE_STYLES, ROOT, load_config
 from .importers.odt import MERGED, MISSING_RE, TABLE_HEAD, TABLE_TITLE, table_directive, table_head
 from .mdtex import EM_CLOSE, EM_OPEN, LINE_CHARS, NOINDENT, citations, head_case
 from .numerotations import detect as numbering_runs, propose
@@ -170,6 +170,12 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  choix=[{"cle": "rubrique:section", "libelle": "Comme les autres titres (conseillé)"},
                         {"cle": "rubrique:page", "libelle": "Seul sur sa page, le texte reprend à la page suivante"},
                         {"cle": "rubrique:inline", "libelle": "Petit titre centré, sans saut de page"}])
+    elif c == "numeros_tapes":
+        d.update(question="Numéros des titres en double",
+                 detail=f"Les titres ont des numéros tapés dans le texte (« {item.data.get('exemple', '')} »), et la charte en met aussi : "
+                 "on lirait les deux. Le choix vaut pour tout le livre ; le texte n'est pas modifié.",
+                 choix=[{"cle": "typed:hide", "libelle": "Garder ceux de la charte (conseillé)"},
+                        {"cle": "typed:none", "libelle": "Garder ceux du texte"}, {"cle": "typed:keep", "libelle": "Garder les deux"}])
     elif c == "table_presente":
         d.update(question="Table des matières écrite dans le texte", detail="Le livre a déjà sa propre table des matières (⚙ Réglages). Si celle-ci fait double emploi, supprimez-la.", choix=[{"cle": "accepter", "libelle": "La garder"}])
     elif c == "intertitre_incorpore":
@@ -289,6 +295,12 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
         f = pub / "config" / "publication.yaml"
         key = reglages._scalar(item.data["titre"])
         return f, reglages.set_yaml_value(f.read_text(encoding="utf-8"), ["rubrics", key], choice[9:])
+    if choice.startswith("typed:"):  # numéros des titres : ceux de la charte (hide), du texte (numbering: none) ou les deux (keep)
+        f = pub / "config" / "publication.yaml"
+        path, v = (["numbering"], "none") if choice == "typed:none" else (["numbers", "typed"], choice[6:])
+        if v not in ("none", "hide", "keep"):
+            raise ValueError(f"Choix inconnu : {choice}")
+        return f, reglages.set_yaml_value(f.read_text(encoding="utf-8"), path, v)
     if choice.startswith("top:") or choice in ("titre", "auteur"):
         f = pub / "config" / "publication.yaml"
         old = f.read_text(encoding="utf-8")
@@ -1107,7 +1119,10 @@ def _compare_styles(pub, progress=None):
     """Compose le livre avec chaque charte (planche) : nombre de pages et problèmes de chacune ; `output/planche/planche.pdf` les met côte à côte.
     L'épreuve à imprimer est à part (fascicule d'essai) : elle n'a pas besoin du livre entier."""
     from .planche import planche
-    out, results = planche(pub, progress=progress)
+    cfg = load_config(Path(pub))  # les chartes de base, celle du livre si elle n'en est pas, et celle-ci aux deux autres densités
+    style = cfg["style"]
+    other = [f"{style}@{d}" for d in ("tight", "normal", "airy") if d != cfg["density"]]
+    out, results = planche(pub, list(BASE_STYLES) + ([style] if style not in BASE_STYLES else []) + other, progress=progress)
     return out, {"resultats": [{"charte": x["style"], "ok": x["ok"], "pages": x["pages"], "problemes": x["issues"]} for x in results]}
 
 
@@ -1296,7 +1311,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
             if pub is None:  # bibliothèque : aucun livre ouvert, seule la liste des livres existe
                 own = set(reglages.styles()) - {p.stem for p in (ROOT / "styles").glob("*.yaml")}
                 body = {"accueil": True, "livres": list_books(library),
-                        "chartes": [{"nom": n, "description": d, "perso": n in own} for n, d in reglages.styles().items()]}
+                        "chartes": [{"nom": n, "description": d, "perso": n in own, "base": n in BASE_STYLES} for n, d in reglages.styles().items()]}
                 return self._send(409 if self.path.startswith("/api/") else 404, json.dumps(body, ensure_ascii=False).encode("utf-8"))
             if self.path == "/api/apercu":
                 return self._send(200, json.dumps(apercu.state, ensure_ascii=False).encode("utf-8"))

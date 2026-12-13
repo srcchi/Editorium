@@ -3,6 +3,8 @@
 \setmainfont{<<FONT>>}
 \setsansfont{<<SANSFONT>>}
 \usepackage[<<LANGUAGE>>]{babel}
+% babel-french prend tout numéro en chiffres romains majuscules de la table des matières pour une partie (« Première partie ») : faux pour des chapitres en I, II… ; nos parties écrivent elles-mêmes leur entrée (\@part).
+\ifdefined\frenchsetup\frenchsetup{TocPartNameFull=false}\fi
 \usepackage[paperwidth=<<WIDTH>>mm,paperheight=<<HEIGHT>>mm,inner=<<INNER>>mm,outer=<<OUTER>>mm,top=<<TOP>>mm,bottom=<<BOTTOM>>mm,headheight=<<HEADHEIGHT>>pt,headsep=<<HEADSEP>>mm]{geometry}
 \usepackage{microtype}
 \usepackage{fancyhdr}
@@ -60,6 +62,10 @@
 \renewcommand*\l@subsection{\@dottedtocline{2}{<<TOC_SUB_INDENT>>}{3.2em}}
 % Titre suivi d'un tableau : longtable passe à la page suivante si son en-tête et sa 1re ligne ne tiennent pas, et le titre restait
 % seul en bas de page ; s'il manque #1 lignes, le titre part avec le tableau.
+% Titre sans numéro à un niveau que la charte numérote (préface parmi des chapitres numérotés : numbers.typed = hide) ; numérotation
+% suspendue le temps du titre, sans groupe (le titre règle des choses pour le paragraphe qui suit).
+\newcommand\sansnumero{\xdef\numeroavant{\the\c@secnumdepth}\setcounter{secnumdepth}{-2}}
+\newcommand\finsansnumero{\setcounter{secnumdepth}{\numeroavant}}
 \newcommand\avanttableau[1]{\par\begingroup\dimen@#1\baselineskip\advance\dimen@\pagetotal\ifdim\dimen@>\pagegoal\vfil\penalty-\@M\fi\endgroup}
 \makeatother
 \title{<<TITLE>>}

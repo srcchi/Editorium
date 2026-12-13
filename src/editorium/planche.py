@@ -10,7 +10,7 @@ from pathlib import Path
 import pymupdf
 import yaml
 
-from .build import ROOT, build, load_config, style_names
+from .build import BASE_STYLES, ROOT, build, load_config, style_names
 from .reglages import set_yaml_value
 from .validator import _headings, _norm
 
@@ -139,8 +139,8 @@ def planche(pub, styles: list[str] | None = None, out_dir=None, with_epreuve: bo
     """Compile `pub` avec chaque charte et écrit `planche.pdf` (+ un PDF par charte) dans `out_dir`
     (par défaut `<pub>/output/planche`). Une charte qui ne compile pas est signalée, les autres continuent. `progress` : voir build."""
     pub = Path(pub).resolve()
-    styles = styles or available_styles()
-    inconnus = [s for s in styles if s not in available_styles()]
+    styles = styles or list(BASE_STYLES)
+    inconnus = [s for s in styles if s.partition("@")[0] not in available_styles()]  # « charte@densité » : la charte à une autre densité
     if inconnus:
         raise SystemExit(f"Style inconnu : {', '.join(inconnus)}. Styles disponibles : {', '.join(available_styles())}")
     out = Path(out_dir) if out_dir else pub / "output" / "planche"
@@ -157,16 +157,19 @@ def planche(pub, styles: list[str] | None = None, out_dir=None, with_epreuve: bo
         text = conf.read_text(encoding="utf-8")
         for key in ("width_mm", "height_mm"):
             text = set_yaml_value(text, ["page", key], page[key])
+        name, _, density = style.partition("@")
+        if density:
+            text = set_yaml_value(text, ["density"], density)
         conf.write_text(text, encoding="utf-8")
         res = {"style": style, "ok": False, "pages": 0, "issues": "-", "picks": [], "pdf": None, "width": 1, "height": 1}
         try:
-            pdf = build(copy, style, progress=progress and (lambda f, i=i: progress((i + f) / len(styles))))
+            pdf = build(copy, name, progress=progress and (lambda f, i=i: progress((i + f) / len(styles))))
             shutil.copy(pdf, out / f"{style}.pdf")
             issues = yaml.safe_load((copy / "output" / "controle.yaml").read_text(encoding="utf-8")) or []
             with pymupdf.open(out / f"{style}.pdf") as doc:
                 res.update(ok=True, pages=len(doc), pdf=out / f"{style}.pdf", width=doc[0].rect.width, height=doc[0].rect.height,
                            issues="aucun problème" if not issues else f"{len(issues)} problème(s)",
-                           picks=pick_pages(doc, md, load_config(copy, style)))
+                           picks=pick_pages(doc, md, load_config(copy, name)))
         except SystemExit as e:  # police inconnue, erreur LaTeX… : on continue avec les autres chartes
             print(f"[{style}] échec : {str(e).splitlines()[0]}")
         results.append(res)

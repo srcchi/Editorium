@@ -50,3 +50,22 @@ def test_part_page_is_centered_alone_and_followed_by_blank(tmp_path, margins):
     w = pix.width
     ink = [y for y in range(pix.height) if min(pix.samples[y * w:(y + 1) * w]) < 128]
     assert abs((ink[0] + ink[-1]) / 2 - pix.height / 2) / 200 * 25.4 < 1.0  # à moins de 1 mm du milieu
+
+
+def test_numbers_follow_the_charter(tmp_path):
+    """Numéros de la charte : « Chapitre II » seul au-dessus du titre, intertitres qui repartent à 1 à chaque chapitre ; label sans {n} refusé."""
+    if not shutil.which("lualatex"):
+        pytest.skip("lualatex absent")
+    import pymupdf
+    (tmp_path / "source").mkdir(), (tmp_path / "config").mkdir()
+    (tmp_path / "source" / "texte.md").write_text("# Un\n\n## Alpha\n\nA.\n\n## Beta\n\nB.\n\n# Deux\n\n## Gamma\n\nC.\n", encoding="utf-8")
+    conf = tmp_path / "config" / "publication.yaml"
+    conf.write_text('title: T\nauthor: A\nnumbering: sections\nnumbers:\n  chapter: {style: Roman, label: "Chapitre {n}", line: own}\n'
+                    '  section: {style: Alph, label: "{n}."}\n', encoding="utf-8")
+    lines = [x.strip() for p in pymupdf.open(build(tmp_path)) for x in p.get_text().splitlines() if x.strip()]
+    assert "Chapitre II" in lines and lines[lines.index("Chapitre II") + 1] == "Deux"  # seul sur sa ligne, au-dessus du titre
+    pairs = list(zip(lines, lines[1:]))
+    assert ("B.", "Beta") in pairs and ("A.", "Gamma") in pairs  # lettres ; reprise à A au chapitre suivant
+    conf.write_text('title: T\nauthor: A\nnumbering: chapters\nnumbers:\n  chapter: {label: "Chapitre"}\n', encoding="utf-8")
+    with pytest.raises(SystemExit, match="contient"):
+        build(tmp_path)
