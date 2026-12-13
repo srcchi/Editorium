@@ -191,6 +191,11 @@ details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font
 .livre-ligne { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
 .livre-ligne .actions-l { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 @media (max-width:860px) { .fin-section { margin-right:0; } }
+#tuto { position:fixed; z-index:50; width:min(340px, calc(100vw - 24px)); background:var(--vert); color:#fff; border-radius:10px; padding:14px 16px; box-shadow:0 10px 30px #0005; }
+#tuto p { margin:4px 0 10px; } #tuto small { opacity:.8; }
+#tuto .actions { display:flex; gap:8px; justify-content:flex-end; margin:0; } #tuto button { background:#fff; color:var(--vert); border:0; }
+#tuto button.lien { background:none; color:#fff; margin-right:auto; }
+.tuto-cible { outline:3px solid #e0a43a !important; outline-offset:3px; border-radius:6px; }
 </style>
 </head>
 <body>
@@ -210,6 +215,7 @@ details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font
   <span id="c-n" class="detail" aria-live="polite"></span></div>
 <dialog id="dlg"></dialog>
 <div id="message" role="status" hidden></div>
+<div id="tuto" role="dialog" aria-live="polite" aria-label="Visite guidée" hidden></div>
 <script>
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ech = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -871,7 +877,8 @@ document.addEventListener('click', async e => {
     <li><b>Voir le résultat</b> : « Aperçu » (le chapitre affiché, quelques secondes) ou « Générer le PDF du livre » (le livre entier, quelques minutes, possible à tout moment).</li>
     <li><b>Régler</b> l’aspect, le format, le papier et la couverture : ⚙ Réglages.</li></ol>
     <p class="detail">Tout reste sur votre ordinateur. Le texte du livre est le fichier source/*.md de son dossier ; des sauvegardes sont faites automatiquement (⚙ Réglages, onglet « Texte du livre »).</p>
-    <div class="actions"><a href="/guide" target="_blank">Lire le guide complet</a><button data-act="rapport">Signaler un problème</button><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
+    <div class="actions"><a href="/guide" target="_blank">Lire le guide complet</a><button data-act="visite">Visite guidée</button><button data-act="rapport">Signaler un problème</button><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
+  if (d.act === 'visite') { $('#dlg').close(); return visite(0); }
   if (d.act === 'rapport') { const r = await (await fetch('/api/rapport')).json(); $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Signaler un problème</h2>
     <p>Décrivez ce que vous faisiez, ce que vous attendiez et ce qui s’est passé :</p><textarea id="rap-desc" rows="4" style="width:100%"></textarea>
     <p class="detail">Renseignements techniques joints (pas le texte de votre livre ; votre nom d’utilisateur est masqué). Relisez-les, vous pouvez les modifier :</p>
@@ -1018,6 +1025,66 @@ addEventListener('resize', () => L && placer());
 document.addEventListener('dblclick', e => { const pb = e.target.closest('#colonne .bloc');
   if (pb && !edition && !e.target.closest('a, mark, sup.note, button')) { getSelection()?.removeAllRanges(); edition = pb.id; nouvelles = []; rendre(); } });
 document.addEventListener('mousedown', e => { if (e.shiftKey && e.target.closest('#colonne .bloc') && !e.target.closest('textarea')) e.preventDefault(); });
+// Visite guidée : une bulle accrochée à un élément de la page, du texte chargé au PDF du livre. Elle avance seule quand l'action
+// qu'elle décrit est faite (fini), sinon par « Suivant » ; une étape sans son élément à l'écran est sautée (quand). Où on en est :
+// localStorage (propre au navigateur), « fini » après la dernière bulle ou « Terminer » ; relancée depuis l'Aide.
+const faites = () => L.points.filter(fait).length;
+const VISITE = [
+  { cible:'#fichier', quand:() => !L.sections.length, fini:() => L.sections.length > 0,
+    titre:'Le texte du livre', texte:'Choisissez le fichier du texte (.odt, .docx, .rtf, .txt, .epub ou .pdf). Il n’est jamais modifié : Editorium travaille sur sa copie.' },
+  { cible:'#etapes', titre:'Les étapes de la relecture',
+    texte:'Editorium a relevé ce qui mérite votre avis, rangé par étape : titres, listes, tableaux… Le petit texte sous chaque étape dit ce qu’il reste.' },
+  { cible:['#colonne [data-pt]:not(.faite)', '#colonne [data-pt]'], quand:() => !!$('#colonne [data-pt]'), fini:t => faites() > t.base, titre:'Une question',
+    texte:'Chaque bulle pose une question sur le passage en face. Cliquez sur la réponse qui convient ; « ? » explique pourquoi la question est posée. Rien ne change sans votre réponse.' },
+  { cible:'#bandeau', quand:() => etape !== 'mise', titre:'Corriger vous-même',
+    texte:'Un clic sur un paragraphe le choisit (Maj+clic : une série). Cette barre change alors son style (texte, citation, titre), le modifie, le joint au suivant ou le supprime. Double-clic : le modifier.' },
+  { cible:'#outils .icone', titre:'Annuler',
+    texte:'Une erreur ? ↶ annule (Ctrl+Z), ↷ refait. « Historique » liste toutes les modifications ; chacune s’annule à part.' },
+  { cible:'[data-act=etape-suiv]', quand:() => etape !== 'mise', titre:'Étape suivante',
+    texte:'Quand une étape est finie, passez à la suivante. Les questions restantes peuvent attendre : on y revient à tout moment.' },
+  { cible:'#etapes [data-etape=mise]', fini:() => etape === 'mise', titre:'L’aspect du livre',
+    texte:'Après la relecture : « Charte et mise en page ». Cliquez dessus quand vous êtes prêt (la visite reprendra là).' },
+  { cible:['#colonne .general > div:nth-child(2)', '#colonne'], quand:() => etape === 'mise', titre:'Charte et nombre de pages',
+    texte:'Choisissez la charte (police, marges, titres) et la densité. « Compter les pages de chaque charte » compose le livre avec chacune : utile quand le nombre de pages compte.' },
+  { cible:'[data-act=pdf-livre]', titre:'Le PDF du livre',
+    texte:'Compose le livre entier (une à quelques minutes ; l’interface reste utilisable). Possible à tout moment ; tant que des questions restent ouvertes, le PDF est dit provisoire. Ensuite, l’étape « Après le PDF » signale les pages courtes.' },
+  { cible:'[data-act=aide]', titre:'Besoin d’aide ?',
+    texte:'L’aide, le guide complet, « Signaler un problème » et cette visite se retrouvent ici. Bonne édition !' },
+];
+const T = { i:null, base:0 };
+const visible = e => e && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
+const cible = v => [].concat(v.cible).map(s => $(s)).find(visible); // la 1re des cibles à l'écran
+function visite(i) { // aller à la bulle i (ou la suivante qui s'applique) ; au-delà de la fin : visite terminée
+  $$('.tuto-cible').forEach(e => e.classList.remove('tuto-cible'));
+  while (i < VISITE.length && L && !L.accueil && VISITE[i].quand && !VISITE[i].quand()) i++;
+  T.i = i < VISITE.length ? i : null; T.base = L?.points ? faites() : 0;
+  localStorage.setItem('editorium-visite', T.i == null ? 'fini' : T.i);
+  const c = T.i != null && cible(VISITE[T.i]); if (c) c.scrollIntoView({ block:'nearest' });
+  tuto();
+}
+function tuto() {
+  const el = $('#tuto'), v = VISITE[T.i];
+  if (!v || !L || L.accueil || L.atelier || $('#dlg').open) { el.hidden = true; return; }
+  if (v.fini && v.fini(T)) return visite(T.i + 1);
+  if (v.quand && !v.quand()) return visite(T.i + 1);
+  const c = cible(v), vu = !!c;
+  $$('.tuto-cible').forEach(e => e !== c && e.classList.remove('tuto-cible'));
+  if (vu) c.classList.add('tuto-cible');
+  const cle = T.i + v.titre;
+  if (el.dataset.cle !== cle) { el.dataset.cle = cle; el.innerHTML = `<small>Visite guidée · ${T.i + 1} / ${VISITE.length}</small><strong style="display:block">${v.titre}</strong><p>${v.texte}</p>`
+    + `<div class="actions"><button class="lien" data-tuto="fin">Terminer la visite</button><button data-tuto="suiv">${T.i === VISITE.length - 1 ? 'Fin' : 'Suivant'}</button></div>`; }
+  el.hidden = false;
+  const r = vu ? c.getBoundingClientRect() : null, w = el.offsetWidth, h = el.offsetHeight, H = innerHeight, W = innerWidth;
+  let top = !r ? H - h - 16 : r.bottom + 12 + h < H ? r.bottom + 12 : r.top - 12 - h > 0 ? r.top - 12 - h : Math.min(H - h - 16, Math.max(16, r.top + 12));
+  const left = Math.max(12, Math.min(W - w - 12, r ? r.left : W - w - 16));
+  el.style.top = top + 'px'; el.style.left = left + 'px';
+}
+$('#tuto').addEventListener('click', e => { const b = e.target.closest('[data-tuto]'); if (!b) return; e.stopPropagation();
+  visite(b.dataset.tuto === 'fin' ? VISITE.length : T.i + 1); });
+setInterval(() => { // suit le défilement, les fenêtres ouvertes et les réponses données ; démarre à la 1re ouverture d'un livre
+  const vu = localStorage.getItem('editorium-visite');
+  if (T.i == null && vu !== 'fini' && L && !L.accueil && !L.atelier) return visite(+vu || 0);
+  if (T.i != null) tuto(); }, 400);
 charger().then(() => { rendre(); suivant(); const lot = L.points.find(p => p.id === LOT); if (etape === 'titres' && lot && !fait(lot)) comparer(); });
 </script>
 </body>
