@@ -2,10 +2,9 @@
 
 Titres = styles « Titre n » / « Heading n » du document ; notes de bas de page natives -> `[^n]` + définitions ; tableaux (\\cell, \\row) -> tableaux.
 Tout ce qui précède le premier titre est ignoré (page de titre). Une image (\\pict) devient un repère « image ou équation absente »,
-avec son original si elle est en PNG ou JPEG (Word joint aussi une copie .wmf, ignorée). Usage : python tools/rtf2md.py in.rtf texte.md
+avec son original si elle est en PNG ou JPEG (Word joint aussi une copie .wmf, ignorée).
 """
 import re
-import sys
 
 from .odt import convert_native, is_table, keep_image
 
@@ -160,15 +159,3 @@ def parse(rtf: str, images=None):
     if table or row:
         close_table()
     return paras, notes
-
-
-if __name__ == "__main__":
-    rtf = open(sys.argv[1], encoding="latin-1").read()
-    paras, notes = parse(rtf)
-    md, stats = convert_native(paras)
-    if notes:
-        from .odt import md_escape
-        md += "\n" + "\n".join(f"[^{i}]: {md_escape(t)}" for i, t in enumerate(notes, 1)) + "\n"
-        stats["notes"] = len(notes)
-    open(sys.argv[2], "w", encoding="utf8").write(md)
-    print(stats)

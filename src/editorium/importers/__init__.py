@@ -103,7 +103,8 @@ def _pdf(path: Path, images=None):
 
 def _docx(path: Path, images=None):
     md, stats, guesses = docx.convert(path, images=images)
-    return md, stats, [f"titres devinés (centré + gras, sans style) : {', '.join(guesses)}"] + [TIP] if guesses else []
+    warn = ["page de titre non importée (page de garde de Word)"] if stats.pop("page_de_garde", 0) else []
+    return md, stats, warn + ([f"titres devinés (centré + gras, sans style) : {', '.join(guesses)}", TIP] if guesses else [])
 
 
 def convert(path, images=None) -> tuple[str, dict, list[str]]:

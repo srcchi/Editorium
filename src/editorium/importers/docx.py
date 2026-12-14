@@ -2,15 +2,13 @@
 
 Titres = styles « Heading n » (# x n) ; italique/gras conservés ; notes de bas de page -> `[^n]` ; listes (puces,
 1. 1) a) A. i) I.) -> listes Markdown (directive `<!-- liste: a) -->` pour les types sans équivalent Markdown) ;
-paragraphes en retrait et en italique -> citations `>`. tableaux -> tableaux Markdown. Ignorés : cadres d'une cellule (couverture), table des matières intégrée (bloc <w:sdt>) et
-le paragraphe de titre qui la précède. Les paragraphes SANS style de titre mais centrés en forme directe, courts et en
+paragraphes en retrait et en italique -> citations `>`. tableaux -> tableaux Markdown. Ignorés : cadres d'une cellule (couverture), table des matières intégrée (bloc <w:sdt>) avec
+son titre, page de garde Word (signalée). Les paragraphes SANS style de titre mais centrés en forme directe, courts et en
 gras (« Préface », « Biographie… ») sont promus titres et SIGNALÉS (heuristique, à relire) : niveau 2, ou un niveau sous
-le dernier titre s'il est de niveau >= 3. `--set-level "Texte=N"` (répétable) force le niveau d'un titre deviné.
-Usage : importers/docx.py in.docx texte.md [--heading-offset N] [--set-level "Index=2"]
+le dernier titre s'il est de niveau >= 3.
 """
 import posixpath
 import re
-import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -43,7 +41,7 @@ def _numbering(z) -> dict:
 
 
 def _esc(text: str) -> str:
-    return re.sub(r"([\\*_`])", r"\\\1", text)
+    return re.sub(r"([\\*_`]|<(?=[A-Za-z/!?]|$))", r"\\\1", text)  # « < » : sinon lu comme une balise HTML, et perdu
 
 
 SUP = dict(zip("0123456789+-−=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ⁿⁱ"))
@@ -51,7 +49,7 @@ SUB = dict(zip("0123456789+-−=()", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌
 
 
 def omml(e) -> str:
-    """Équation Word (m:oMath) en texte linéaire : (a+b)/c, x², x^(a+b), √(x), ∑ᵢ… Une proposition, vérifiée à la relecture :
+    """Équation Word (m:oMath) en texte : {a+b//c} (fraction à barre), x², x^(a+b), √(x), ∑ᵢ… Une proposition, vérifiée à la relecture :
     accents, matrices et alignements ne sont pas rendus (leur texte seul)."""
     tag = e.tag[len(M):] if e.tag.startswith(M) else ""
     part = lambda name: omml(e.find(M + name)) if e.find(M + name) is not None else ""
@@ -61,7 +59,9 @@ def omml(e) -> str:
     if tag == "t":
         return e.text or ""
     if tag == "f":
-        return f"{wrap(part('num'))}/{wrap(part('den'))}"
+        if prop("fPr", "type", "bar") in ("lin", "skw"):  # écrite en ligne dans Word
+            return f"{wrap(part('num'))}/{wrap(part('den'))}"
+        return f"{{{part('num')}//{part('den')}}}"
     if tag in ("sSup", "sSub", "sSubSup"):
         return part("e") + script(part("sub"), SUB, "_") + script(part("sup"), SUP, "^")
     if tag == "rad":
@@ -99,8 +99,8 @@ def _segments(p, notes, footnotes, pic=None):
                 out.append(" ")
             elif c.tag == W + "noBreakHyphen":
                 out.append("‑")
-            elif c.tag == W + "footnoteReference":
-                fid = c.get(W + "id")
+            elif c.tag in (W + "footnoteReference", W + "endnoteReference"):  # note de fin : comme une note de bas de page
+                fid = ("fin" if c.tag == W + "endnoteReference" else "") + c.get(W + "id")
                 if fid in footnotes:
                     notes.append(footnotes[fid])
                     out.append(f"[^{len(notes)}]")
@@ -146,9 +146,32 @@ def _lead_escape(s: str) -> str:
     return re.sub(r"^(\d+)([.)])", r"\1\\\2", re.sub(r"^([#>+-])", r"\\\1", s))
 
 
-def convert(path, offset=0, forced=None, images=None):
+TOC_HEAD = re.compile(r"^[#* ]*(table des mati[èe]res|sommaire|table of contents|contents)[ .:*]*$", re.I)
+
+
+def _gallery(sdt) -> str:
+    g = next(sdt.iter(W + "docPartGallery"), None)
+    return g.get(W + "val", "") if g is not None else ""
+
+
+def _flat(body):
+    """Les blocs du document. Un contrôle de contenu Word (<w:sdt> : bibliographie, zone de formulaire…) est remplacé par son contenu, sauf
+    une table des matières ou une page de garde, rendues telles quelles : `convert` les écarte."""
+    before = ""
+    for k in body:
+        if k.tag == W + "sdt":
+            fields = " ".join(i.text or "" for i in k.iter(W + "instrText"))
+            if _gallery(k) in ("Table of Contents", "Cover Pages") or re.search(r"\bTOC\b", fields) or TOC_HEAD.search(before):
+                yield k
+            else:
+                yield from _flat(k.find(W + "sdtContent") if k.find(W + "sdtContent") is not None else [])
+        else:
+            yield k
+        before = "".join(t.text or "" for t in k.iter(W + "t")) if k.tag == W + "p" else ""
+
+
+def convert(path, images=None):
     """`images` (dictionnaire, facultatif) reçoit les originaux des images perdues ({"originaux/<nom>": octets})."""
-    forced = forced or {}
     z = zipfile.ZipFile(path)
     rels = {e.get("Id"): e.get("Target") for e in ET.fromstring(z.read("word/_rels/document.xml.rels"))} \
         if "word/_rels/document.xml.rels" in z.namelist() else {}
@@ -159,17 +182,19 @@ def convert(path, offset=0, forced=None, images=None):
 
     nums = _numbering(z)
     footnotes = {}
-    if "word/footnotes.xml" in z.namelist():
-        for f in ET.fromstring(z.read("word/footnotes.xml")):
+    for part, mark in (("word/footnotes.xml", ""), ("word/endnotes.xml", "fin")):
+        for f in ET.fromstring(z.read(part)) if part in z.namelist() else []:
             if f.get(W + "type") is None:  # ni séparateur ni continuation
-                footnotes[f.get(W + "id")] = _inline(_segments(f, [], {}))
+                footnotes[mark + f.get(W + "id")] = _inline(_segments(f, [], {}))
     body = ET.fromstring(z.read("word/document.xml")).find(W + "body")
     notes, blocks, stats, guesses = [], [], {}, []
     last = 0  # niveau du dernier titre
     counts, cur_list = {}, None  # numérotation des listes (continue comme dans Word) et liste en cours
-    for k in body:
-        if k.tag == W + "sdt":  # table des matières intégrée : retirée, ainsi que son titre
-            if blocks and blocks[-1][0] in ("p", "g") and len(blocks[-1][1]) < 45:
+    for k in _flat(body):
+        if k.tag == W + "sdt":  # table des matières ou page de garde (cf. _flat) : retirée, ainsi que le titre de la table
+            if "Cover" in _gallery(k):
+                stats["page_de_garde"] = 1
+            elif blocks and TOC_HEAD.search(blocks[-1][1]):
                 blocks.pop()
             continue
         if k.tag == W + "tbl":
@@ -194,7 +219,7 @@ def convert(path, offset=0, forced=None, images=None):
             if not plain:  # titre vide = espaceur : ignoré
                 stats["titres_vides_ignores"] = stats.get("titres_vides_ignores", 0) + 1
                 continue
-            level = min(int(m.group(1)) + offset, 6)
+            level = min(int(m.group(1)), 6)
             stats[f"h{level}"] = stats.get(f"h{level}", 0) + 1
             last = level
             blocks.append(("h", "#" * level + " " + _lead_escape(plain)))
@@ -204,7 +229,7 @@ def convert(path, offset=0, forced=None, images=None):
         jc = ppr.find(W + "jc") if ppr is not None else None
         if (not style and jc is not None and jc.get(W + "val") == "center" and len(plain) <= 80
                 and all(b for t, _, b in segs if t.strip())):
-            level = forced.get(plain) or (last + 1 if last >= 3 + offset else 2 + offset)
+            level = last + 1 if last >= 3 else 2
             guesses.append(f"{plain} (niveau {level})")
             blocks.append(("g", "#" * level + " " + _lead_escape(plain)))  # `last` inchangé : les voisins restent frères
             continue
@@ -243,13 +268,3 @@ def convert(path, offset=0, forced=None, images=None):
         md += "\n" + "\n".join(f"[^{i}]: {t}" for i, t in enumerate(notes, 1)) + "\n"
         stats["notes"] = len(notes)
     return md, stats, guesses
-
-
-if __name__ == "__main__":
-    off = int(sys.argv[sys.argv.index("--heading-offset") + 1]) if "--heading-offset" in sys.argv else 0
-    forced = {a.rsplit("=", 1)[0]: int(a.rsplit("=", 1)[1]) for i, a in enumerate(sys.argv) if i and sys.argv[i - 1] == "--set-level"}
-    md, stats, guesses = convert(sys.argv[1], off, forced)
-    open(sys.argv[2], "w", encoding="utf8").write(md)
-    print(stats)
-    if guesses:
-        print("Titres devinés (centré + gras, sans style) — à relire :", guesses)

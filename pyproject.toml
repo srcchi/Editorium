@@ -1,18 +1,19 @@
 [project]
 name = "editorium"
-version = "0.1.9"
+version = "0.1.10"
 description = "Assistant à l'auto-édition : Markdown + YAML -> PDF A5 (LuaLaTeX)"
 requires-python = ">=3.10"
 classifiers = ["License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)"]
 dependencies = ["PyYAML", "markdown-it-py", "mdit-py-plugins", "pymupdf"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "pytest-xdist"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # lancement ordinaire sans les tests lents (corpus composé en entier) ; avant une version : python -m pytest -m ""
-addopts = "-m 'not slow'"
+# -n auto : un processus par cœur (pytest-xdist) ; « -n 0 » pour tout voir dans un seul processus
+addopts = "-m 'not slow' -n auto --dist worksteal"
 markers = ["slow: compose des PDF avec LuaLaTeX (corpus entier, chartes comparées, table des matières) ; lancés avec -m slow ou -m \"\""]
 
 [tool.pyright]  # Pylance : ignorer la version portable (dist/, ~7 000 fichiers) et les sorties des livres ; les deux derniers = défauts de Pylance

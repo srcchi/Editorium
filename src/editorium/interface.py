@@ -7,6 +7,7 @@ Le serveur n'écoute que l'ordinateur lui-même (127.0.0.1) et refuse les requê
 """
 import collections
 import functools
+import html
 import itertools
 import json
 import re
@@ -21,24 +22,38 @@ import yaml
 from markdown_it import MarkdownIt
 
 from . import reglages, revision, rubriques
-from .build import BASE_STYLES, ROOT, load_config
+from . import build as _build
+from .build import BASE_STYLES, ROOT, load_config, write
 from .importers.odt import MERGED, MISSING_RE, TABLE_HEAD, TABLE_TITLE, table_directive, table_head
 from .mdtex import EM_CLOSE, EM_OPEN, LINE_CHARS, NOINDENT, citations, head_case
 from .numerotations import detect as numbering_runs, propose
 
 _MD = MarkdownIt("commonmark", {"html": True}).enable("table")
+# HTML laissé tel quel dans la page : `<br>`, les repères `<!-- … -->` et les appels de note de _render. Le reste est montré comme du texte :
+# un fichier importé ne doit pas pouvoir agir dans l'interface (`<img onerror=…>`).
+_SAFE_HTML = re.compile(r'(<br\s*/?>|<!--(?!-?>)(?:(?!--!?>)[\s\S])*-->|<sup class="note" data-n="[^"<>&]*" tabindex="0">|</sup>)')
+
+
+def _html_token(self, tokens, idx, options, env) -> str:
+    return "".join(p if k % 2 else html.escape(p) for k, p in enumerate(_SAFE_HTML.split(tokens[idx].content)))
+
+
+_MD.add_render_rule("html_inline", _html_token)
+_MD.add_render_rule("html_block", _html_token)
 _DIRECTIVE = re.compile(r"<!--\s*liste\s*:\s*([1aAiI])\s*[.)]\s*-->")
 _NOTE_REF = re.compile(r"\[\^([^\]]+)\]")
-STEPS = {"titres": "Titres", "phrases": "Titres à confirmer", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Titre, auteur, papier", "mise": "Mise en page", "pages": "Pages courtes",
-         "courants": "Titres courants"}
+STEPS = {"titres": "Titres", "phrases": "Titres à confirmer", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Titre, auteur, papier", "mise": "Mise en page", "pdf": "PDF provisoire",
+         "courants": "Finitions"}
 _STEP_OF = {"table_des_matieres": "titres", "structure": "titres", "phrases": "phrases", "listes": "listes", "tableaux": "tableaux",
-            "oeuvre": "livre", "impression": "livre", "pages": "pages", "courants": "courants"}
+            "oeuvre": "livre", "impression": "livre", "courants": "courants"}
 # Palette pour écrire une formule sans copier-coller : seulement des signes que la police du livre (Libertinus) dessine
-SYMBOLES = [("Opérations", "+ − × ÷ · ± = ≠ ≈ ≡ < > ≤ ≥ ∞ √ ∑ ∏ ∫ ∂ ∆ ∇ ° ′ ″ ‰ ½ ¼ ¾"),
+# « {//} » : fraction à barre (mdtex)
+SYMBOLES = [("Opérations", "{//} + − × ÷ · ± = ≠ ≈ ≡ < > ≤ ≥ ∞ √ ∑ ∏ ∫ ∂ ∆ ∇ ° ′ ″ ‰ ½ ¼ ¾"),
             ("Exposants", "⁰ ¹ ² ³ ⁴ ⁵ ⁶ ⁷ ⁸ ⁹ ⁺ ⁻ ⁼ ⁽ ⁾ ⁿ ⁱ"), ("Indices", "₀ ₁ ₂ ₃ ₄ ₅ ₆ ₇ ₈ ₉ ₊ ₋ ₌ ₍ ₎ ₙ ₓ ₐ ₑ ₒ"),
             ("Flèches et logique", "→ ← ↔ ⇒ ⇐ ⇔ ↑ ↓ ∈ ∉ ⊂ ⊃ ∪ ∩ ∅ ∀ ∃ ¬ ∧ ∨ ∝ ∼"),
             ("Grec", "α β γ δ ε ζ η θ ι κ λ μ ν ξ π ρ σ τ υ φ χ ψ ω Γ Δ Θ Λ Ξ Π Σ Φ Ψ Ω")]
 LOT = "titres:lot"  # validation groupée des titres (pas un élément du moteur : rien ne bloque la génération)
+PALETTE = [[n, s.split()] for n, s in SYMBOLES]
 
 
 def _blocks(md: str) -> list[tuple[int, str]]:
@@ -112,10 +127,10 @@ def _line(pub, where: str) -> tuple[Path, int] | tuple[None, None]:
     return Path(pub) / "source" / name, int(ln)
 
 
-def _run_of(md: str, key: str):
-    """La suite de numéros d'un élément « listes » et ses suites intérieures (même clé que revision._lists)."""
-    runs, lines = numbering_runs(md), md.split("\n")
-    run = next((r for r in runs if r.kind == "liste" and f"{r.label()}-{revision._slug(lines[r.items[0].line - 1], 30)}" == key), None)
+def _run_of(md: str, ln: int):
+    """La suite de numéros d'un élément « listes », qui commence à la ligne `ln`, et ses suites intérieures."""
+    runs = numbering_runs(md)
+    run = next((r for r in runs if r.kind == "liste" and r.items[0].line == ln), None)
     inside = [r for r in runs if r.nested and r.parent is run] if run else []
     return run, inside
 
@@ -150,6 +165,12 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
         d.update(question="Quel niveau pour ce titre ?", detail=f"Un niveau est sauté : {nom(b)} juste après un {nom(a)}.", choix=niveaux(current) + [keep])
     elif c == "phrase_titre":  # seulement les boutons, comme validé sur la maquette
         d.update(detail="", choix=niveaux() + [{"cle": "accepter", "libelle": "Texte"}])
+        if item.data.get("tableau"):
+            above = _caption_above(lines_of(path), ln) if path and path.is_file() and ln else ""
+            d.update(detail="Cette ligne est juste au-dessus d'un tableau\u00a0: c'est peut-être son titre."
+                     + (f" S'il commence à la ligne du dessus (« {_short(above)} »), choisissez « Titre du tableau, avec la ligne du dessus »." if above else ""),
+                     choix=[{"cle": "titre-tableau", "libelle": "Titre du tableau"}]
+                     + ([{"cle": "titre-tableau-2", "libelle": "Titre du tableau, avec la ligne du dessus"}] if above else []) + d["choix"])
     elif c == "hors_table":
         d.update(question="Absent de la table des matières", detail="Ce titre n'est pas dans la table des matières du document : est-ce bien un titre ?", choix=[{"cle": "accepter", "libelle": "Le garder"}] + niveaux(current) + [texte])
     elif c == "titre_introuvable":
@@ -186,7 +207,7 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
         d.update(question="En faire un intertitre ?", detail=f"« {msg(r'« (.*?) » ouvre')} » ouvre le paragraphe.",
                  choix=[{"cle": "intertitre", "libelle": "En faire un intertitre"}, keep])
     elif c in ("suite_tapee", "numerotation_incoherente") and path and path.is_file():
-        run, inside = _run_of(read(path), item.key)
+        run, inside = _run_of(read(path), ln)
         if c == "numerotation_incoherente":  # « ligne 177 : numéro 9 au lieu de 7 (saut) » -> « Le numéro 9 vient après le 6 : il manque le 7. »
             said = []
             for e in item.message.split(" : ", 1)[-1].split(" ; "):
@@ -244,15 +265,15 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
                  + ("Ci-dessous, telle qu'elle est dans le document d'origine." if image else
                     "Le champ propose l'équation du document lue en texte : vérifiez-la (fractions, exposants) avant d'insérer." if texte else
                     "Retrouvez-la dans le document d'origine (cherchez ces mots), puis écrivez-la ici."),
-                 champ={"libelle": "Formule ou texte", "valeur": texte}, rang=item.data.get("rang", 0), symboles=[[n, s.split()] for n, s in SYMBOLES],
+                 champ={"libelle": "Formule ou texte", "valeur": texte}, rang=item.data.get("rang", 0), symboles=PALETTE,
                  choix=[{"cle": "inserer", "libelle": "Insérer"}] + ([{"cle": "image", "libelle": "Mettre l'image d'origine"}] if image else [])
                  + [{"cle": "retirer", "libelle": "Rien ne manque"}])
-    elif c == "page_courte":
-        d.update(question=f"Petit blanc en bas de la page {item.data.get('page')}", detail="Cette page du dernier PDF s'arrête une ligne avant les autres : on voit "
-                 "un petit blanc en bas. C'est voulu : sans lui, une ligne d'un paragraphe se retrouverait toute seule sur une page, coupée du reste. "
-                 "La plupart des livres ont de ces blancs : vous pouvez le laisser. Pour l'éviter, allongez ou raccourcissez de quelques mots un "
-                 "paragraphe de cette page (✎ Modifier), puis refaites le PDF.",
-                 choix=[{"cle": "accepter", "libelle": "Laisser le blanc"}])
+    elif c == "formule_image":
+        d.update(question="Formule en image", image="/original/" + item.data["image"],
+                 detail="Une petite image dans la ligne : c'est souvent un signe ou une formule que le fichier d'origine gardait en image. Écrite en texte, "
+                 "elle a la police et la taille du livre. Sinon, l'image reste telle quelle.",
+                 champ={"libelle": "Formule ou texte", "valeur": ""}, symboles=PALETTE,
+                 choix=[{"cle": "inserer", "libelle": "Remplacer par ce texte"}, {"cle": "accepter", "libelle": "Garder l'image"}])
     elif c == "courant_long":
         titre = item.data.get("titre", "")
         d.update(question="Titre courant trop long", detail=f"« {titre} » est trop long pour le haut des pages : rien n'y est imprimé. "
@@ -315,9 +336,8 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
         return f, reglages.set_yaml_value(f.read_text(encoding="utf-8"), path, v)
     if choice.startswith("top:") or choice in ("titre", "auteur"):
         f = pub / "config" / "publication.yaml"
-        old = f.read_text(encoding="utf-8")
-        entry = {"top_level": choice[4:]} if choice.startswith("top:") else {"title" if choice == "titre" else "author": value}
-        return f, old + ("" if old.endswith("\n") or not old else "\n") + yaml.safe_dump(entry, allow_unicode=True)
+        key, v = ("top_level", choice[4:]) if choice.startswith("top:") else ("title" if choice == "titre" else "author", value)
+        return f, reglages.set_yaml_value(f.read_text(encoding="utf-8"), [key], v)
     path, ln = _line(pub, item.where)
     if not path:
         raise ValueError("Cette question ne correspond à aucune ligne du texte.")
@@ -336,7 +356,7 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
             choice, value = "inserer", f"![]({item.data['image']})"
         if choice == "inserer" and not value.strip():
             raise ValueError("Écrivez d'abord la formule ou le texte.")
-        marks = list(MISSING_RE.finditer(line))
+        marks = list((revision.INLINE_IMAGE if item.code == "formule_image" else MISSING_RE).finditer(line))
         k = item.data.get("rang", 0)
         if k >= len(marks):
             raise ValueError("La place de cette formule a changé : rechargez la page.")
@@ -350,7 +370,7 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
         rest = re.sub(r"^[—–-]\s+", "", line[len(m.group(1)) + 1:].lstrip())
         lines[ln - 1:ln] = ["#" * min(prev + 1, 6) + " " + m.group(1), "", rest]
     elif choice in ("convertir", "convertir-plat"):
-        run, inside = _run_of(md, item.key)
+        run, inside = _run_of(md, ln)
         if not run:
             raise ValueError("Cette liste a changé : rechargez la page.")
         if choice == "convertir-plat":
@@ -394,29 +414,42 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
 _CONTEXT = 40  # caractères gardés avant et après la zone changée, pour la retrouver même si elle est vide (repère retiré)
 
 
-def _region(old: str, new: str) -> dict:
-    """La plus petite zone qui change entre deux textes, au caractère près : {ligne, contexte, avant, apres, suite}."""
+def _same(old: str, new: str) -> tuple[int, int]:
+    """Nombre de caractères identiques au début et à la fin de deux textes."""
     p = 0
     while p < min(len(old), len(new)) and old[p] == new[p]:
         p += 1
     s = 0
     while s < min(len(old), len(new)) - p and old[-1 - s] == new[-1 - s]:
         s += 1
+    return p, s
+
+
+def _region(old: str, new: str) -> dict:
+    """La plus petite zone qui change entre deux textes, au caractère près : {ligne, contexte, avant, apres, suite}."""
+    p, s = _same(old, new)
     return {"ligne": new.count("\n", 0, p) + 1, "contexte": new[max(0, p - _CONTEXT):p], "avant": old[p:len(old) - s], "apres": new[p:len(new) - s],
             "suite": new[len(new) - s:len(new) - s + _CONTEXT]}
 
 
-def _find(text: str, rec: dict) -> int | None:
-    """Position (caractère) du contexte suivi de la zone d'après, la plus proche de la ligne de la décision."""
-    for target, lead in ((rec["contexte"] + rec["apres"] + rec["suite"], 0), (rec["apres"] + rec["suite"], len(rec["contexte"])) if len(rec["apres"] + rec["suite"]) >= 10 else ("", 0),
-                         (rec["contexte"] + rec["apres"], 0) if len(rec["apres"]) >= 10 else ("", 0)):
-        hits, i = [], text.find(target)  # essais suivants sans le contexte, puis sans la suite : le texte voisin a pu être modifié depuis
-        while i >= 0 and target:
-            hits.append(i - lead)  # position où le contexte AURAIT commencé : les appelants y ajoutent sa longueur
-            i = text.find(target, i + 1)
-        if hits:
-            return min(hits, key=lambda i: abs(text.count("\n", 0, max(i + lead, 0)) + 1 - rec["ligne"]))
-    return None
+def _regions(old: str, new: str) -> list[dict]:
+    """Une zone (cf. `_region`) par ligne changée, quand les deux textes ont les mêmes lignes, de la dernière à la première : leur contexte est
+    celui du texte au moment où chacune serait changée, ce qui permet de les annuler dans l'ordre inverse. Une seule zone garderait, pour un mot
+    remplacé partout, le livre entier deux fois."""
+    out, i, j = [], len(old), len(new)  # fin de la ligne en cours, dans chaque texte
+    lines = list(zip(old.split("\n"), new.split("\n"), strict=True))
+    for n in range(len(lines), 0, -1):
+        a, b = lines[n - 1]
+        if a != b:
+            p, s = _same(a, b)
+            at = i - len(a) + p
+            out.append({"ligne": n, "contexte": old[max(0, at - _CONTEXT):at], "avant": a[p:len(a) - s], "apres": b[p:len(b) - s],
+                        "suite": new[j - s:j - s + _CONTEXT]})
+        i, j = i - len(a) - 1, j - len(b) - 1
+    return out
+
+
+_find = revision.find
 
 
 def decide(pub, item_id: str, choice: str, value: str = "") -> None:
@@ -426,7 +459,8 @@ def decide(pub, item_id: str, choice: str, value: str = "") -> None:
         raise ValueError("Écrivez d'abord la formule ou le texte.")
     if item_id in _state(pub).get("decisions", {}) or item_id in revision.accepted(pub):
         undo(pub, item_id)
-    items = {i.id: i for i in revision.collect(pub)}
+    found = revision.collect(pub)
+    items = {i.id: i for i in found}
     if item_id not in items:
         raise ValueError("Cette question n'existe plus (le texte a changé) : rechargez la page.")
     item = items[item_id]
@@ -438,11 +472,17 @@ def decide(pub, item_id: str, choice: str, value: str = "") -> None:
     point = describe(pub, item, load_config(pub)) | {"etape": _STEP_OF[item.stage], "niveau": item.level}
     f, new = _edit(pub, item, choice, value)
     zone = _region(f.read_text(encoding="utf-8"), new)
-    f.write_text(new, encoding="utf-8", newline="\n")
+    write(f, new)
     decisions = _state(pub).get("decisions", {})
     decisions[item_id] = {"choix": choice, "valeur": value, "fichier": str(f.relative_to(pub)).replace("\\", "/"), **zone, "point": point}
     revision.save(pub, {"decisions": decisions})
-    if item_id in {i.id for i in revision.collect(pub)}:  # le point demeure (ex. titre gardé en titre) : la décision vaut acceptation
+    base = getattr(item.key, "base", "")
+    alike = lambda l: sum(i.code == item.code and (i.id == item_id or base != "" and getattr(i.key, "base", "") == base) for i in l)
+    left = revision.collect(pub)
+    if alike(left) < alike(found):  # la question a disparu : sa place est gardée, pour qu'une jumelle ne prenne pas son identifiant (revision._Seen)
+        decisions[item_id]["base"] = str(base)
+        revision.save(pub, {"decisions": decisions})
+    elif item_id in {i.id for i in left}:  # elle demeure (ex. titre gardé en titre) : la décision vaut acceptation
         revision.accept(pub, [item_id], motif=f"décision dans l'interface : {choice}")
 
 
@@ -458,7 +498,7 @@ def undo(pub, item_id: str) -> None:
         if i is None:
             raise ValueError("Ce passage a été modifié depuis cette réponse : impossible de l'annuler automatiquement. Corrigez-le à la main (✎ Modifier).")
         i += len(rec["contexte"])
-        f.write_text(text[:i] + rec["avant"] + text[i + len(rec["apres"]):], encoding="utf-8", newline="\n")
+        write(f, text[:i] + rec["avant"] + text[i + len(rec["apres"]):])
         decisions.pop(item_id)
         revision.save(pub, {"decisions": decisions})
     revision.unaccept(pub, item_id)
@@ -485,7 +525,7 @@ def _commit(pub, f: Path, md: str, new: str, lot: str | None = None, quoi: str =
     if new == md:
         return
     lot, quoi = getattr(_GROUP, "lot", None) or lot, getattr(_GROUP, "quoi", None) or quoi
-    f.write_text(new, encoding="utf-8", newline="\n")
+    write(f, new)
     rec = {"fichier": f"source/{f.name}", **_region(md, new), "quoi": quoi, **({"lot": lot} if lot else {})}
     revision.save(pub, {"modifications": _state(pub).get("modifications", []) + [rec], "annulees": []})  # une nouvelle modification vide « rétablir »
 
@@ -585,9 +625,11 @@ def merge_block(pub, bloc: str, ancien: str) -> None:
 
 
 def restyle(text: str, style: str) -> str:
-    """Le même paragraphe dans un autre style : « texte », « citation » ou « niveau:N » (titre). Listes, tableaux et directives : refusés."""
-    if re.match(r"^\s*(\d+[.)]|[-*+]) |^\||^<!--|^```", text):
-        raise ValueError("Le style d'une liste ou d'un tableau ne se change pas ici.")
+    """Le même paragraphe dans un autre style : « texte », « citation » ou « niveau:N » (titre). Listes (voir `_relist`), tableaux et directives : refusés."""
+    if _ITEM.match(text):
+        raise ValueError("C'est un élément de liste : mettez-le d'abord en « Texte », puis choisissez son style.")
+    if re.match(r"^\||^<!--|^```", text):
+        raise ValueError("Le style d'un tableau ou d'une suite en liste ne se change pas ici.")
     body = re.sub(r"^#{1,6} ", "", re.sub(r"^> ?", "", text, flags=re.M))
     if style.startswith("niveau:"):
         body = " ".join(body.split("\n"))
@@ -598,6 +640,59 @@ def restyle(text: str, style: str) -> str:
     if style == "texte":
         return _escape_text(body)
     raise ValueError(f"Style inconnu : {style}")
+
+
+LISTES = {"puces": "Mis en liste à puces", "numeros": "Mis en liste numérotée"}
+_ITEM = re.compile(r"^( *)(?:\d+[.)]|[-*+])( +|$)")  # élément de liste Markdown : (décalage, numéro ou puce, espaces)
+_TYPED = re.compile(r"^\s*(?:\\?[-*+–—•·]|\d{1,3}(?:\\?[.)]|°)|[a-zA-Z]\\?\))\s+")  # puce ou numéro tapé devant le texte : remplacé par celui de la liste
+
+
+def _relist(md: str, start: int, ancien: str, style: str) -> str:
+    """Le texte entier, le paragraphe `ancien` (à la position `start`) devenu élément de liste (« puces », « numeros ») ou, depuis une liste,
+    remis en « texte » (sans sa puce ni son numéro). Un numéro suit celui de l'élément juste au-dessus. Vers une liste, le nombre de lignes
+    ne change pas."""
+    before, after = md[:start].split("\n"), md[start + len(ancien):]
+    lines, follow = ancien.split("\n"), next((l for l in after.split("\n") if l.strip()), "")
+    was = _ITEM.match(ancien)
+    if was and (follow.startswith(" " * (len(was[1]) + 1)) or style in LISTES and any((m := _ITEM.match(l)) and len(m[1]) > len(was[1]) for l in lines)):
+        raise ValueError("L'élément suivant est en retrait sous celui-ci : choisissez-les ensemble, ou ressortez-le d'abord (⇤).")
+    if was and len(before) > 1 and _DIRECTIVE.fullmatch(before[-2].strip()):  # « a) », « I) »… : l'indication passe à l'élément suivant, s'il y en a un
+        mark, before[-2] = before[-2], ""
+        if style == "texte" and (n := _ITEM.match(follow)) and n[1] == was[1]:
+            after = "\n\n" + mark + "\n" + after.lstrip("\n")
+    if style == "texte":
+        items = []
+        for l in lines:  # liste serrée : un paragraphe par élément
+            if (m := _ITEM.match(l)) or not items:
+                items.append(l[m.end():] if m else l)
+            else:
+                items[-1] += "\n" + l.strip()
+        return "\n".join(before) + "\n\n".join(map(_escape_text, items)) + after
+    if was:
+        bodies = [l[m.end():] if (m := _ITEM.match(l)) else l for l in lines]
+        firsts = [bool(_ITEM.match(l)) for l in lines]
+    else:
+        bodies = restyle(ancien, "texte").split("\n")
+        bodies[0] = _TYPED.sub("", bodies[0])
+        firsts = [k == 0 for k in range(len(bodies))]
+    pad, prev = was[1] if was else "", None
+    for l in reversed(before[:-1]):  # l'élément du même niveau juste au-dessus
+        if (m := _ITEM.match(l)) and m[1] == pad:
+            prev = l[len(pad):].split(" ", 1)[0]
+            break
+        if l.strip() and not l.startswith(pad + " "):
+            break
+    num = re.fullmatch(r"(\d+)([.)])", prev or "")
+    n, sign = (int(num[1]), num[2]) if num else (0, ".")
+    bullet = prev if prev and not num else "-"
+    out, width = [], 2
+    for body, first in zip(bodies, firsts):
+        if first:
+            n += 1
+            tag = (bullet if style == "puces" else f"{n}{sign}") + " "
+            width = len(tag)
+        out.append(pad + (tag if first else " " * width) + (body if first else body.lstrip()))
+    return "\n".join(before) + "\n".join(out) + after
 
 
 def set_levels(pub, niveau: int, titres: list) -> None:
@@ -616,9 +711,13 @@ def _is_table(block: str) -> bool:
 
 
 def set_style(pub, bloc: str, ancien: str, style: str) -> None:
-    """Menu « style » d'un paragraphe : texte, citation, titre (niveau:N), ou « titre-tableau » (titre du tableau voisin)."""
+    """Menu « style » d'un paragraphe : texte, citation, titre (niveau:N), liste (« puces », « numeros »), ou « titre-tableau » (titre du tableau voisin)."""
     f, md, start = _locate(pub, bloc, ancien)
     tag = TABLE_TITLE + "\n"
+    if style in LISTES or style == "texte" and _ITEM.match(ancien):
+        if md[max(0, start - len(tag)):start] == tag:
+            raise ValueError("C'est le titre d'un tableau : mettez-le d'abord en « Texte ».")
+        return _commit(Path(pub), f, md, _relist(md, start, ancien, style), quoi=LISTES.get(style, "Liste remise en texte"))
     if md[max(0, start - len(tag)):start] == tag:  # déjà titre de tableau : un autre style le remet d'abord en paragraphe
         if style == "titre-tableau":
             return
@@ -648,9 +747,6 @@ def set_style(pub, bloc: str, ancien: str, style: str) -> None:
     _commit(Path(pub), f, md, new, quoi="Changé en titre de tableau")
 
 
-_ITEM = re.compile(r"^( *)(?:\d+[.)]|[-*+])( +|$)")  # élément de liste Markdown : (décalage, numéro ou puce, espaces)
-
-
 def list_level(pub, bloc: str, ancien: str, delta: int) -> None:
     """Descend (`delta` = 1 : liste dans la liste, sous l'élément de même niveau qui le précède) ou remonte (-1 : au niveau de la liste qui
     le contient) un élément de liste. En Markdown, le niveau est le décalage des lignes : aucune ligne n'est ajoutée ni retirée, les
@@ -664,7 +760,7 @@ def list_level(pub, bloc: str, ancien: str, delta: int) -> None:
     m = _ITEM.match(lines[first])
     if not m:
         raise ValueError("Ce paragraphe n'est pas un élément de liste. Une numérotation tapée à la main (« 1) », « a) ») devient une liste "
-                         "à l'étape « Listes ».")
+                         "à l'étape « Listes » ; un paragraphe, avec le menu « Style ».")
     cur, above = len(m[1]), []
     for line in reversed(lines[:ln - 1]):  # les éléments au-dessus, jusqu'au texte courant qui ferme la liste
         if (x := _ITEM.match(line)):
@@ -697,7 +793,8 @@ _MANY = {"supprimer": (lambda pub, b, a, **k: delete_block(pub, b, a), "{n} para
 def apply_many(pub, action: str, blocs: list, **kw) -> None:
     """Barre d'outils, plusieurs paragraphes choisis `[{bloc, ancien}]` : supprimer, fusionner (chacun avec le suivant : la liste ne contient
     pas le dernier de la série) ou changer de style, en UNE modification (un seul Ctrl+Z). Du dernier au premier : une modification ne
-    décale pas les identifiants (fichier:ligne) des paragraphes encore à traiter. Un refus en chemin annule ce qui a déjà été fait."""
+    décale pas les identifiants (fichier:ligne) des paragraphes encore à traiter ; une liste se fait du premier au dernier (chaque numéro suit le
+    précédent, aucune ligne n'est ajoutée). Un refus en chemin annule ce qui a déjà été fait."""
     if action not in _MANY:
         raise ValueError(f"Action inconnue : {action}")
     if not blocs:
@@ -709,7 +806,7 @@ def apply_many(pub, action: str, blocs: list, **kw) -> None:
     _GROUP.lot, _GROUP.quoi = uuid.uuid4().hex[:8], quoi.format(n=len(blocs) + (action == "fusionner"))
     done, redo = len(_state(pub).get("modifications", [])), _state(pub).get("annulees", [])
     try:
-        for t in sorted(blocs, key=lambda t: (t["bloc"].rsplit(":", 1)[0], int(t["bloc"].rsplit(":", 1)[1])), reverse=True):
+        for t in sorted(blocs, key=lambda t: (t["bloc"].rsplit(":", 1)[0], int(t["bloc"].rsplit(":", 1)[1])), reverse=kw.get("style") not in LISTES):
             fn(pub, str(t["bloc"]), str(t["ancien"]), **kw)
     except ValueError:
         if len(_state(pub).get("modifications", [])) > done:  # une partie a été écrite : on la défait (un seul lot)
@@ -796,8 +893,14 @@ def replace_text(pub, cherche: str, remplace: str, blocs: list | None = None) ->
     if not total:
         raise ValueError(f"« {cherche} » n'est pas dans le texte.")
     lot, quoi = uuid.uuid4().hex[:8], f"« {_short(cherche, 30)} » remplacé par « {_short(remplace, 30)} » ({total} fois)"
+    recs = []
     for f, md in files:
-        _commit(pub, f, md, _swap(md, cherche, remplace)[0], lot, quoi)
+        new = _swap(md, cherche, remplace)[0]
+        if new != md:
+            write(f, new)
+            recs += [{"fichier": f"source/{f.name}", **z, "quoi": quoi, "lot": lot} for z in _regions(md, new)]
+    if recs:
+        revision.save(pub, {"modifications": _state(pub).get("modifications", []) + recs, "annulees": []})
     # paragraphes : du dernier au premier, comme `_retitle` (une ligne n'en devient pas plusieurs : les identifiants restent justes)
     for t in sorted(blocs or [], key=lambda t: (t["bloc"].rsplit(":", 1)[0], int(t["bloc"].rsplit(":", 1)[1])), reverse=True):
         f, md, start = _locate(pub, str(t["bloc"]), str(t["ancien"]))
@@ -816,15 +919,13 @@ def undo_edit(pub, rang: int | None = None) -> None:
     if not 0 <= rang < len(mods):
         raise ValueError("Cette modification n'existe plus : rechargez la page.")
     lot = mods[rang].get("lot")
-    group, done = [j for j, r in enumerate(mods) if lot and r.get("lot") == lot] or [rang], []
-    last = group[-1] == len(mods) - 1
-    for i in reversed(group):
-        _revert(pub, mods[i])
-        done.insert(0, mods[i])
-        mods = mods[:i] + mods[i + 1:]
-        revision.save(pub, {"modifications": mods})
-    if last:  # seule la dernière se rétablit (Ctrl+Y) : une plus ancienne, annulée depuis l'historique, n'a pas de place sûre dans la pile
-        revision.save(pub, {"annulees": _state(pub).get("annulees", []) + [done]})
+    group = [j for j, r in enumerate(mods) if lot and r.get("lot") == lot] or [rang]
+    done = [mods[j] for j in group]
+    _revert(pub, done[::-1])
+    change = {"modifications": [r for j, r in enumerate(mods) if j not in set(group)]}
+    if group[-1] == len(mods) - 1:  # seule la dernière se rétablit (Ctrl+Y) : une plus ancienne, annulée depuis l'historique, n'a pas de place sûre dans la pile
+        change["annulees"] = _state(pub).get("annulees", []) + [done]
+    revision.save(pub, change)
 
 
 def redo_edit(pub) -> None:
@@ -833,20 +934,24 @@ def redo_edit(pub) -> None:
     stack = _state(pub).get("annulees", [])
     if not stack:
         raise ValueError("Rien à rétablir.")
-    for rec in stack[-1]:
-        _revert(pub, {**rec, "avant": rec["apres"], "apres": rec["avant"]})
+    _revert(pub, [{**rec, "avant": rec["apres"], "apres": rec["avant"]} for rec in stack[-1]])
     revision.save(pub, {"modifications": _state(pub).get("modifications", []) + stack[-1], "annulees": stack[:-1]})
 
 
-def _revert(pub: Path, rec: dict) -> None:
-    """Remet la zone `apres` d'une modification dans son état `avant`."""
-    f = pub / rec["fichier"]
-    text = f.read_text(encoding="utf-8")
-    at = _find(text, rec)
-    if at is None:
-        raise ValueError("Ce passage a été modifié depuis : impossible d'annuler automatiquement. Corrigez-le à la main (✎ Modifier).")
-    at += len(rec["contexte"])
-    f.write_text(text[:at] + rec["avant"] + text[at + len(rec["apres"]):], encoding="utf-8", newline="\n")
+def _revert(pub: Path, recs: list) -> None:
+    """Remet, dans l'ordre donné, la zone `apres` de chaque modification dans son état `avant`. Tout ou rien : si un passage ne se retrouve
+    pas, aucun fichier n'est écrit."""
+    texts = {}
+    for rec in recs:
+        f = pub / rec["fichier"]
+        text = texts[f] if f in texts else f.read_text(encoding="utf-8")
+        at = _find(text, rec)
+        if at is None:
+            raise ValueError("Ce passage a été modifié depuis : impossible d'annuler automatiquement. Corrigez-le à la main (✎ Modifier).")
+        at += len(rec["contexte"])
+        texts[f] = text[:at] + rec["avant"] + text[at + len(rec["apres"]):]
+    for f, text in texts.items():
+        write(f, text)
 
 
 def _summary(r: dict) -> dict:
@@ -907,6 +1012,12 @@ def _render(text: str, block_chars: int, italic: bool) -> str:
     paragraphe a changé (mémoire de 560 paragraphes : 0,34 s -> 0,01 s)."""
     shown = citations(text, block_chars, italic)
     return _MD.render(_NOTE_REF.sub(r'<sup class="note" data-n="\1" tabindex="0">\1</sup>', shown))
+
+
+def _pdf_pages(pub: Path) -> int | None:
+    """Nombre de pages du dernier PDF du livre entier ; None s'il n'a jamais été fait."""
+    f = pub / "output" / "couverture.yaml"
+    return (yaml.safe_load(f.read_text(encoding="utf-8")) or {}).get("pages") if f.is_file() else None
 
 
 def book(pub) -> dict:
@@ -997,7 +1108,7 @@ def book(pub) -> dict:
                        else f"{same} titres trouvés, sans table des matières pour comparer : relisez la liste.",
                        "choix": [{"cle": "comparer", "libelle": "Voir la liste"}], "champ": None, "bloc": None,
                        "choisi": "accepter" if state.get("titres_valides") else None, "valeur": ""})
-    return {"titre": cfg.get("title") or pub.name, "auteur": cfg.get("author") or "", "etapes": STEPS, "sections": sections,
+    return {"titre": cfg.get("title") or pub.name, "auteur": cfg.get("author") or "", "etapes": STEPS, "palette": PALETTE, "pdf": _pdf_pages(pub), "sections": sections,
             "points": points, "niveaux": _levels(cfg), "prochaine_note": next_note(pub), "modifications": len(state.get("modifications", [])), "historique": history(pub), "manque": re.sub(r"\((?!\?)", "(?:", MISSING_RE.pattern), "retablir": [_summary(g[0]) for g in state.get("annulees", [])[-1:]], "notes": notes, "relu": state.get("relu", []), "table": table}
 
 
@@ -1023,6 +1134,7 @@ def backup(pub, force: bool = False, every: int = 1800, keep: int = 30) -> Path 
     une modification, au plus une toutes les `every` secondes (sauf `force` : « Tout remplacer », retour à une sauvegarde). Garde les
     `keep` plus récentes. Rien n'est jamais écrasé : une fausse manipulation lourde se rattrape en revenant à une sauvegarde."""
     import shutil
+    from .importers import FORMATS, TOC_FILE
     pub = Path(pub)
     root = pub / BACKUPS
     old = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
@@ -1036,7 +1148,7 @@ def backup(pub, force: bool = False, every: int = 1800, keep: int = 30) -> Path 
     for sub in ("source", "config"):
         (dest / sub).mkdir(parents=True, exist_ok=True)
         for f in (pub / sub).glob("*"):
-            if f.is_file():
+            if f.is_file() and (f.name == TOC_FILE or f.suffix.lower() not in FORMATS):  # le fichier importé (souvent lourd) ne change jamais
                 shutil.copy2(f, dest / sub / f.name)
     for d in old[:max(0, len(old) + 1 - keep)]:
         shutil.rmtree(d, ignore_errors=True)
@@ -1061,6 +1173,8 @@ def restore(pub, name: str) -> None:
     for f in (pub / "source").glob("*.md"):
         if not (src / "source" / f.name).is_file():
             f.unlink()
+    if not (src / "config" / "revision.yaml").is_file():  # sauvegarde d'avant la première réponse : réponses et historique d'un autre texte
+        (pub / "config" / "revision.yaml").unlink(missing_ok=True)
     for sub in ("source", "config"):
         for f in (src / sub).glob("*"):
             shutil.copy2(f, pub / sub / f.name)
@@ -1188,15 +1302,48 @@ def _page_of(pdf, md: str):
     return None
 
 
+_PDFS = collections.OrderedDict()  # derniers aperçus : {(genre, livre, section, empreinte): (PDF, précisions, date du fichier)}
+
+
+def _inputs(pub) -> str:
+    """Empreinte de tout ce dont dépend une composition : texte, images, réglages du livre, chartes et profils."""
+    import hashlib
+    h, pub = hashlib.sha256(), Path(pub)
+    for f in [pub / "config" / "publication.yaml", *(f for d in (pub / "source", ROOT / "styles", ROOT / "profiles", _build.USER_STYLES)
+                                                     for f in sorted(d.rglob("*")) if f.is_file())]:
+        st = f.stat()
+        h.update(f"{f}\0".encode() + (f.read_bytes() if f.suffix in (".md", ".yaml") else f"{st.st_size} {st.st_mtime_ns}".encode()) + b"\0")
+    return h.hexdigest()
+
+
+def _cached(genre: str, pub, index, compose):
+    """Le dernier PDF de `compose()` si rien n'a changé depuis : rouvrir un aperçu ne le recompose pas.
+    Un chapitre est gardé en mémoire (le suivant écrase son fichier) ; le livre reste dans output/, valable tant que le fichier n'a pas bougé."""
+    key = (genre, str(pub), index, _inputs(pub))
+    if (hit := _PDFS.get(key)) and (hit[2] is None or hit[0].is_file() and hit[0].stat().st_mtime_ns == hit[2]):
+        _PDFS.move_to_end(key)
+        return hit[:2]
+    pdf, more = compose()
+    hit = (pdf, more, pdf.stat().st_mtime_ns) if genre == "livre" else (pdf.read_bytes(), more, None)
+    if _inputs(pub) == key[3]:  # modifié pendant la composition : on ne sait pas quelle version a été composée
+        _PDFS[key] = hit
+        while len(_PDFS) > 10:
+            _PDFS.popitem(last=False)
+    return hit[:2]
+
+
 def _book_at(pub, index, progress=None):
-    pdf, more = _whole_book(pub, progress)
+    pdf, more = _cached("livre", pub, None, lambda: _whole_book(pub, progress))
     return pdf, {**more, "page": _page_of(pdf, section_md(pub, index))}
 
 
 def _chapter(pub, index, progress=None):
     from .build import preview
-    pdf, pages = preview(pub, section_md(pub, index), progress)
-    return pdf, {"pages": pages, "page": _page_of(pdf, section_md(pub, index))}
+
+    def compose():
+        pdf, pages = preview(pub, section_md(pub, index), progress)
+        return pdf, {"pages": pages, "page": _page_of(pdf, section_md(pub, index))}
+    return _cached("chapitre", pub, index, compose)
 
 
 def import_upload(pub, nom: str, donnees: str, remplacer: bool = False) -> dict:
@@ -1249,14 +1396,11 @@ def import_upload(pub, nom: str, donnees: str, remplacer: bool = False) -> dict:
     return {"rapport": [f"{source.name} -> {out.name} : {stats}", *warn], "resume": summary(stats, warn)}
 
 
-def _compare_styles(pub, progress=None):
-    """Compose le livre avec chaque charte (planche) : nombre de pages et problèmes de chacune ; `output/planche/planche.pdf` les met côte à côte.
+def _compare_styles(pub, chartes: list, progress=None):
+    """Compose le livre avec chaque charte demandée (planche) : nombre de pages et problèmes de chacune ; `output/planche/planche.pdf` les met côte à côte.
     L'épreuve à imprimer est à part (fascicule d'essai) : elle n'a pas besoin du livre entier."""
     from .planche import planche
-    cfg = load_config(Path(pub))  # les chartes de base, celle du livre si elle n'en est pas, et celle-ci aux deux autres densités
-    style = cfg["style"]
-    other = [f"{style}@{d}" for d in ("tight", "normal", "airy") if d != cfg["density"]]
-    out, results = planche(pub, list(BASE_STYLES) + ([style] if style not in BASE_STYLES else []) + other, progress=progress)
+    out, results = planche(pub, chartes, progress=progress)
     return out, {"resultats": [{"charte": x["style"], "ok": x["ok"], "pages": x["pages"], "problemes": x["issues"]} for x in results]}
 
 
@@ -1276,19 +1420,56 @@ def _new_book(pub: Path) -> None:
     (pub / "config" / "publication.yaml").write_text("# Réglages du livre (voir docs/UTILISATION.md)\n", encoding="utf-8")
 
 
+def _own(f: Path) -> dict:
+    """Les réglages d'un livre ; ValueError, avec la ligne fautive, si le fichier est illisible (corrigé à la main avec une faute)."""
+    try:
+        own = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        if isinstance(own, dict):
+            return own
+        why = "« clé: valeur » attendu"
+    except (yaml.YAMLError, UnicodeDecodeError) as e:
+        mark = getattr(e, "problem_mark", None)
+        why = f"erreur vers la ligne {mark.line + 1}" if mark else "caractères illisibles"
+    raise ValueError(f"Réglages du livre illisibles ({f} : {why}).")
+
+
 def list_books(library: Path) -> list[dict]:
-    """Les livres de la bibliothèque (ou de sa corbeille) : les dossiers qui ont un config/publication.yaml."""
+    """Les livres de la bibliothèque (ou de sa corbeille) : les dossiers qui ont un config/publication.yaml. Un livre aux réglages
+    illisibles est listé avec son `erreur`, sans empêcher d'ouvrir les autres."""
     out = []
     for d in sorted(Path(library).iterdir(), key=lambda p: p.name.lower()) if Path(library).is_dir() else []:
         f = d / "config" / "publication.yaml"
         if f.is_file() and not d.name.startswith("_"):
-            own = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-            out.append({"nom": d.name, "titre": own.get("title") or d.name, "auteur": own.get("author") or "", "texte": any((d / "source").glob("*.md"))})
+            try:
+                own, wrong = _own(f), {}
+            except ValueError as e:
+                own, wrong = {}, {"erreur": str(e)}
+            out.append({**wrong, "nom": d.name, "titre": own.get("title") or d.name, "auteur": own.get("author") or "", "texte": any((d / "source").glob("*.md"))})
     return out
 
 
 EXAMPLE = "Livre d'exemple"  # « Essayer avec un livre d'exemple » de l'accueil vide
 ATELIER = "_atelier"  # dossier de l'atelier des chartes dans la bibliothèque (« _ » : hors de la liste des livres)
+
+
+def delete_style(library: Path | None, nom: str) -> None:
+    """Retire une charte de l'utilisateur (rangée dans Chartes/_corbeille, pas détruite). Refusé si un livre, même retiré de la liste, l'utilise : il ne
+    s'ouvrirait plus. L'atelier, lui, repasse sur la charte de départ."""
+    import os
+    f = _build.USER_STYLES / f"{nom}.yaml"
+    if nom not in {p.stem for p in _build.USER_STYLES.glob("*.yaml")}:
+        raise ValueError("Cette charte n'est pas une des vôtres.")
+    libs = [Path(library), Path(library) / "_corbeille"] if library else []
+    styled = lambda pub: (_own(pub / "config" / "publication.yaml") or {}).get("style") == nom
+    used = [b["titre"] for lib in libs for b in list_books(lib) if not b.get("erreur") and styled(lib / b["nom"])]
+    if used:
+        raise ValueError(f"Charte utilisée par « {' », « '.join(used)} » : donnez d'abord une autre charte à ce livre (livres retirés compris).")
+    shop = Path(library) / ATELIER if library else None
+    if shop and (shop / "config" / "publication.yaml").is_file() and styled(shop):
+        reglages.set_setting(shop, "style", "defaut")
+    bin_dir = f.parent / "_corbeille"
+    bin_dir.mkdir(exist_ok=True)
+    os.replace(f, bin_dir / f.name)
 
 
 def open_workshop(library: Path) -> Path:
@@ -1339,7 +1520,7 @@ def empty_trash(library: Path) -> None:
 
 
 def _library_book(library: Path, nom: str, create: bool) -> Path:
-    nom = re.sub(r'[\\/:*?"<>|]', "", nom).strip().strip(".")
+    nom = re.sub(r'[\\/:*?"<>|]', "", nom).strip(" .").lstrip("_ ")  # « _ » : dossiers d'Editorium (_corbeille, _atelier), hors de la liste
     if not nom:
         raise ValueError("Donnez un nom au livre.")
     pub = Path(library) / nom
@@ -1361,8 +1542,10 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
 
     def open_book(q):
         nonlocal pub
+        livre = _library_book(library, str(q["nom"]), create=False)
+        _own(livre / "config" / "publication.yaml")  # réglages illisibles : refusé ici, avec la ligne à corriger
         changer()
-        pub = _library_book(library, str(q["nom"]), create=False)
+        pub = livre
 
     def new_book(q):
         nonlocal pub
@@ -1397,7 +1580,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
         if library is None:
             raise ValueError("Aucune liste de livres ouverte.")
         return import_upload(_library_book(library, str(q["nom"]), create=False), str(q["fichier"]), str(q["donnees"]), True)
-    actions_import = {"/api/supprimer-livre": delete_book, "/api/remettre-livre": lambda q: restore_book(library, str(q["nom"])), "/api/vider-corbeille": lambda q: empty_trash(library), "/api/importer-livre": import_into, "/api/niveaux": lambda q: set_levels(pub, int(q["niveau"]), q["titres"]),
+    actions_import = {"/api/supprimer-charte": lambda q: delete_style(library, str(q["nom"])), "/api/supprimer-livre": delete_book, "/api/remettre-livre": lambda q: restore_book(library, str(q["nom"])), "/api/vider-corbeille": lambda q: empty_trash(library), "/api/importer-livre": import_into, "/api/niveaux": lambda q: set_levels(pub, int(q["niveau"]), q["titres"]),
                       "/api/casse": lambda q: set_case(pub, str(q["casse"]), q["titres"]),
                       "/api/importer": lambda q: import_upload(pub, str(q["nom"]), str(q["donnees"]), bool(q.get("remplacer")))}
     apercu, calcul = Job(), Job()  # aperçu PDF ; comparaison des chartes ou calcul de la couverture (jamais en même temps)
@@ -1419,7 +1602,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                "/api/charte": lambda q: regle(lambda: reglages.set_champ(pub, str(q["chemin"]), q.get("valeur"))),
                "/api/nouvelle-charte": lambda q: regle(lambda: reglages.save_style(pub, str(q.get("nom", "")), bool(q.get("remplacer")))),
                "/api/pages": lambda q: lance(calcul, _whole_book, tache="pages"),
-               "/api/comparer-chartes": lambda q: lance(calcul, _compare_styles, tache="chartes"),
+               "/api/comparer-chartes": lambda q: lance(calcul, lambda p, g, c=[str(x) for x in q["chartes"]]: _compare_styles(p, c, g), tache="chartes"),
                "/api/fascicule": lambda q: lance(calcul, lambda p, g, c=list(q["chartes"]), i=int(q.get("section", 0)): _fascicule(p, c, i, g), tache="fascicule"),
                "/api/couverture": lambda q: lance(calcul, _whole_book, tache="couverture"),
                "/api/supprimer": lambda q: delete_block(pub, str(q["bloc"]), str(q["ancien"])),
@@ -1442,7 +1625,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                "/api/annuler-travail": lambda q: {"annule": (apercu if q.get("travail") == "apercu" else calcul).cancel()}}
     # actions qui ne changent ni le texte ni les réglages du livre ouvert : pas de sauvegarde avant elles
     reading = {"/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/accueil", "/api/apercu", "/api/pages", "/api/comparer-chartes",
-               "/api/fascicule", "/api/couverture", "/api/supprimer-livre", "/api/remettre-livre", "/api/vider-corbeille", "/api/importer-livre", "/api/restaurer", "/api/annuler-travail"}
+               "/api/fascicule", "/api/couverture", "/api/supprimer-charte", "/api/supprimer-livre", "/api/remettre-livre", "/api/vider-corbeille", "/api/importer-livre", "/api/restaurer", "/api/annuler-travail"}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # pas de journal dans le terminal à chaque clic
@@ -1491,8 +1674,8 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(409 if self.path.startswith("/api/") else 404, json.dumps(body, ensure_ascii=False).encode("utf-8"))
             if self.path == "/api/apercu":
                 return self._send(200, json.dumps(apercu.state, ensure_ascii=False).encode("utf-8"))
-            if self.path.split("?")[0] == "/apercu.pdf" and apercu.state["etat"] == "pret" and apercu.result and Path(apercu.result).is_file():
-                return self._send(200, Path(apercu.result).read_bytes(), "application/pdf")
+            if self.path.split("?")[0] == "/apercu.pdf" and apercu.state["etat"] == "pret" and (pdf := apercu.result) and (isinstance(pdf, bytes) or pdf.is_file()):
+                return self._send(200, pdf if isinstance(pdf, bytes) else pdf.read_bytes(), "application/pdf")
             if self.path == "/api/reglages":
                 return self._send(200, json.dumps({**reglages.read(pub), "champs": reglages.champs(pub), "travail": calcul.state, "sauvegardes": backups(pub)},
                                                   ensure_ascii=False).encode("utf-8"))
@@ -1518,7 +1701,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(403, b"{}")
             if self.path not in actions:
                 return self._send(404, b"{}")
-            if pub is None and self.path not in ("/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/supprimer-livre", "/api/remettre-livre", "/api/vider-corbeille", "/api/importer-livre"):
+            if pub is None and self.path not in ("/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/supprimer-charte", "/api/supprimer-livre", "/api/remettre-livre", "/api/vider-corbeille", "/api/importer-livre"):
                 return self._send(409, b"{}")
             try:
                 with action_lock:  # une action à la fois : chacune lit puis réécrit les mêmes fichiers

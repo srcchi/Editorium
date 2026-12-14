@@ -45,8 +45,9 @@ Quand une étape est finie, **Étape suivante →**. Vous pouvez passer une éta
 Corriger le texte vous-même :
 
 - **Choisir un paragraphe** : un clic. **Plusieurs à la suite** : clic sur le premier, puis touche Maj enfoncée et clic sur le dernier. **Plusieurs séparés** : touche Ctrl enfoncée et clic sur chacun. Échap : ne plus rien choisir.
-- **La barre du haut** agit sur les paragraphes choisis : changer le style (texte, citation, titre de tel niveau), **✎ Modifier**
+- **La barre du haut** agit sur les paragraphes choisis : changer le style (texte, citation, liste à puces ou numérotée, titre de tel niveau), **✎ Modifier**
   (ou double-clic), joindre au paragraphe suivant, ajouter un titre avant, supprimer, ⇤ ⇥ (niveau d'une liste).
+- **Italique, gras, formule** : pendant la modification. **√ Formule** ouvre les signes à insérer (fraction, exposants, lettres grecques…).
 - **Notes** : un clic sur un petit chiffre vert ouvre la note ; le bouton « Notes » les liste toutes.
 - **Tableaux** : ✎ Modifier ouvre une grille, une case par champ ; « + Ligne », « + Colonne », ✕ pour retirer.
 - **Rechercher et remplacer** : Ctrl+F (ou « Rechercher »), dans tout le livre.
@@ -56,31 +57,33 @@ Pour voir ce que donne le passage affiché : **Aperçu** (quelques secondes). To
 
 ## 4. Choisir l'aspect : étape « Mise en page »
 
-- **Charte** : l'aspect du livre (police, marges, titres). Quatre chartes de base, très différentes : Classique, Littéraire, Moderne,
-  Sobre ; d'autres sous « Plus de chartes ». **Densité** (serrée, normale, aérée) : plus ou moins de lignes par page, donc de pages.
-- **Compter les pages de chaque charte** compose le livre entier avec chacune et les montre côte à côte : utile quand le nombre de
-  pages compte (prix d'impression).
+- **Charte** : l'organisation de la page (place des titres, numéros, notes). Six chartes : Classique, Littéraire, Roman, Sobre, Repère,
+  Moderne ; puis les vôtres.
+- **L'essentiel**, juste en dessous : taille du texte, interligne, marges et blanc autour des titres, quatre choix chacun,
+  puis les options (numéros, et, désactivés au départ : lettrine, ornement ⁂, notes dans la marge…). Tout marche avec toutes les chartes. Texte plus petit, interligne plus
+  serré ou marges plus étroites : moins de pages. Après un premier PDF du livre, chaque choix indique « env. 212 p. » : un nombre approché,
+  pour comparer ; le nombre exact vient du PDF.
+- **Comparer des chartes** : cochez-en quelques-unes ; Editorium compose le livre entier avec chacune, donne leurs pages et les montre
+  côte à côte : utile quand le nombre de pages compte (prix d'impression). Plus vous en cochez, plus c'est long.
 - **Fascicule d'essai** : 8 pages du passage affiché par charte, à imprimer recto verso et plier, pour juger sur papier.
 - **Ajuster** (⚙ Réglages) : changer pour ce livre seulement la taille du texte, l'interligne, les marges, les titres, les numéros des
   titres… « rétablir » remet la valeur de la charte. **Compter les pages** montre l'effet sur le nombre de pages.
 - **Format et titres courants** (le titre rappelé en haut des pages), **pages de début** (faux-titre, page de titre, mentions
   légales, dédicace, épigraphe ; désactivées par défaut).
 
-## 5. Générer le PDF du livre
+## 5. Générer le PDF : étape « PDF provisoire »
 
-**Générer le PDF du livre** (en haut à droite) compose le livre entier : d'une à quelques minutes, une barre montre l'avancement.
-C'est possible à tout moment ; tant que des questions restent ouvertes, le PDF est dit provisoire.
+**Générer le PDF provisoire** compose le livre entier : d'une à quelques minutes, une barre montre l'avancement. C'est possible à tout
+moment, même s'il reste des questions ; « Générer le PDF du livre », en haut à droite, fait la même chose.
 
-Le PDF est dans le dossier du livre, sous `output/interieur.pdf`. L'étape « Mise en page » donne le lien.
+Quand il est prêt, il s'affiche : « Télécharger le PDF » l'enregistre. Il est aussi dans le dossier du livre, sous `output/interieur.pdf`.
 
-## 6. Après le PDF
+## 6. Étape « Finitions », puis le PDF final
 
-Deux étapes apparaissent, d'après le PDF obtenu :
+Certains défauts ne se voient qu'une fois le livre composé : un titre trop long pour le haut des pages, par exemple. L'étape « Finitions »
+les montre ; proposez une version courte du titre. Puis **Générer le PDF final** : c'est le fichier à donner à l'imprimeur.
 
-- **Pages courtes** : une page de chapitre presque vide, une ligne seule en haut de page… À corriger ou à laisser.
-- **Titres courants** : un titre trop long pour le haut de page ; proposez une version courte.
-
-Puis régénérez le PDF.
+Un petit blanc en bas d'une page est normal : il évite qu'une ligne d'un paragraphe se retrouve seule sur une page.
 
 ## 7. Couverture et impression
 
@@ -92,8 +95,9 @@ une autre reliure si le nombre de pages s'y prête mieux.
 ## 8. Atelier des chartes
 
 Page d'accueil, onglet « Atelier des chartes » : « Essayer dans l'atelier » ouvre un texte d'essai avec la charte choisie. À gauche
-les réglages, à droite l'aperçu, recomposé à chaque changement. **Enregistrer comme charte** la garde sous un nom : elle est ensuite
-proposée pour tous vos livres. Les chartes fournies ne sont jamais modifiées.
+les réglages (l'essentiel, puis « Réglages détaillés »), à droite l'aperçu, recomposé à chaque changement. **Enregistrer comme charte** la garde sous un nom : elle est ensuite
+proposée pour tous vos livres. Les chartes fournies ne sont jamais modifiées ni supprimées ; une charte à vous se supprime
+si aucun livre ne l'utilise.
 
 ## 9. Sauvegardes
 

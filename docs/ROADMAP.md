@@ -16,3 +16,7 @@ Chaque étape : fonctionnelle et testée avant de passer à la suivante.
 - **Phase 3 (cahier des charges à valider)** : interface locale de relecture et de modification, puis diffusion. Voir `PHASE3_INTERFACE.md`.
 
 Reporté : création graphique de couvertures (le gabarit sert à la concevoir à la main), publication en ligne.
+
+## Backlog (demandes de l'utilisateur, à faire plus tard)
+- **Moins de chartes dans la liste** : FAIT le 2026-12-14 (6 chartes, options spéciales désactivées au départ ; DECISIONS.md).
+- **Créer une liste à la main**, **formules et barre d'outils** (bouton unique, italique, formules en image) : FAIT le 2026-12-14 (DECISIONS.md).

@@ -1,6 +1,6 @@
 """Construit l'installateur Windows `dist/Editorium-Setup-<version>.exe` (Inno Setup 6) à partir du dossier portable.
 
-Lancer depuis la racine du dépôt : `python tools/build_installer.py`. Construit d'abord le dossier portable s'il manque
+Lancer depuis la racine du dépôt : `python tools/build_installer.py`. Refait d'abord le dossier portable
 (`tools/build_portable.py`). Inno Setup 6 : dans `dist/_tools/innosetup`, dans Program Files ou dans le PATH (https://jrsoftware.org/isinfo.php).
 """
 import re
@@ -24,8 +24,8 @@ def iscc() -> str:
 
 def main() -> None:
     version = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M)[1]
-    if not (DIST / "Editorium-portable" / "Editorium.bat").is_file():
-        subprocess.run([sys.executable, str(ROOT / "tools" / "build_portable.py")], check=True)
+    # toujours refait : un dossier portable resté d'une version précédente donnerait l'ancien programme sous le nouveau numéro
+    subprocess.run([sys.executable, str(ROOT / "tools" / "build_portable.py")], check=True)
     subprocess.run([iscc(), f"/DVersion={version}", f"/DPortable={DIST / 'Editorium-portable'}", f"/DOutputDir={DIST}",
                     str(ROOT / "tools" / "editorium.iss")], check=True)
     exe = DIST / f"Editorium-Setup-{version}.exe"

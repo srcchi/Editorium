@@ -162,16 +162,16 @@ def test_docx_equations_become_a_proposed_text_at_their_place(tmp_path):
     nary = f"<m:nary><m:naryPr><m:chr m:val='∑'/></m:naryPr><m:sub>{t('i=1')}</m:sub><m:sup>{t('n')}</m:sup><m:e>{t('i')}</m:e></m:nary>"
     delim = f"<m:d><m:dPr><m:begChr m:val='['/><m:endChr m:val=']'/></m:dPr><m:e>{t('0')}</m:e><m:e><m:d><m:e>{t('1')}</m:e></m:d></m:e></m:d>"
     math = lambda inner: ET.fromstring(f"<m:oMath {NS}>{inner}</m:oMath>")
-    assert omml(math(frac)) == "(a+b)/2" and omml(math(sup("x", "2") + t("+") + sup("e", "a+b"))) == "x²+e^(a+b)"
+    assert omml(math(frac)) == "{a+b//2}" and omml(math(frac.replace("<m:num>", "<m:fPr><m:type m:val='lin'/></m:fPr><m:num>"))) == "(a+b)/2" and omml(math(sup("x", "2") + t("+") + sup("e", "a+b"))) == "x²+e^(a+b)"
     assert omml(math(rad)) == "√(x+1)" and omml(math(nary)) == "∑₍ᵢ₌₁₎ⁿi".replace("₍ᵢ₌₁₎", "_(i=1)") and omml(math(delim)) == "[0|(1)]"
     with zipfile.ZipFile(tmp_path / "a.docx", "w") as z:
         z.writestr("word/document.xml", f"<w:document {NS}><w:body><w:p><w:r><w:t xml:space='preserve'>Soit </w:t></w:r>"
                    f"<m:oMath>{frac}</m:oMath><w:r><w:t xml:space='preserve'> et </w:t></w:r><m:oMathPara><m:oMath>{sup('x', '2')}</m:oMath></m:oMathPara>"
                    "<w:r><w:t xml:space='preserve'> ici.</w:t></w:r></w:p></w:body></w:document>")
     md = convert(tmp_path / "a.docx")[0]
-    assert md == ("Soit <!-- image ou équation absente ; texte : (a+b)/2 --> et <!-- image ou équation absente ; texte : x² --> ici.\n")
+    assert md == ("Soit <!-- image ou équation absente ; texte : {a+b//2} --> et <!-- image ou équation absente ; texte : x² --> ici.\n")
     items = revision._tables("a.md", md)
-    assert [(i.data["rang"], i.data["texte"]) for i in items] == [(0, "(a+b)/2"), (1, "x²")]
+    assert [(i.data["rang"], i.data["texte"]) for i in items] == [(0, "{a+b//2}"), (1, "x²")]
 
 
 def test_docx_rtf_epub_lost_images_keep_their_original(tmp_path):
@@ -551,3 +551,22 @@ def test_import_summary_in_plain_words():
     assert "<!--" not in "".join(out) and "IMPÉRIALISME" not in "".join(out) and "revision" not in "".join(out)
     assert out[1].startswith("La page de titre du fichier n'a pas été reprise") and "« Titres »" in out[2]
     assert out[4] == "40 titres sur 42 retrouvés grâce à la table des matières du PDF, 5 autres devinés : à vérifier à l'étape « Titres »."
+
+
+def test_docx_endnotes_and_content_controls_are_kept(tmp_path):
+    from editorium.importers import convert
+    W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    p = lambda t, more="": f'<w:p><w:r><w:t xml:space="preserve">{t}</w:t></w:r>{more}</w:p>'
+    sdt = lambda body, gallery="": (f'<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="{gallery}"/></w:docPartObj></w:sdtPr>'
+                                    f"<w:sdtContent>{body}</w:sdtContent></w:sdt>")
+    body = (sdt(p("Garde"), "Cover Pages") + p("Sommaire") + sdt(p("Un 3"), "Table of Contents")
+            + p("Court.", '<w:r><w:endnoteReference w:id="1"/></w:r><w:r><w:footnoteReference w:id="1"/></w:r>')
+            + sdt(p("Marx, 1867.") + sdt(p("Engels, 1878.")), "Bibliographies") + p("Si a &lt;b> c."))
+    note = lambda kind, t: f'<w:{kind}s {W}><w:{kind} w:id="1">{p(t)}</w:{kind}></w:{kind}s>'
+    path = tmp_path / "a.docx"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("word/document.xml", f"<w:document {W}><w:body>{body}</w:body></w:document>")
+        z.writestr("word/endnotes.xml", note("endnote", "Fin.")), z.writestr("word/footnotes.xml", note("footnote", "Bas."))
+    md, stats, warn = convert(path)
+    assert md == "Court.[^1][^2]\n\nMarx, 1867.\n\nEngels, 1878.\n\nSi a \\<b> c.\n\n[^1]: Fin.\n[^2]: Bas.\n"
+    assert stats == {"notes": 2} and warn[0].startswith("page de titre")

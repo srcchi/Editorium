@@ -675,6 +675,49 @@ def test_table_title_question(tmp_path):
     assert _text(pub) == md
 
 
+def test_table_title_asked_once(tmp_path):
+    """Ligne seule au-dessus d'un tableau suivi d'un long paragraphe : une seule question, dès « Titres à confirmer »."""
+    md = "# T\n\n" + "Un premier paragraphe. " * 6 + "\n\nCapitaux placés\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n" + "Un long paragraphe de texte. " * 8 + "\n"
+    md = md.replace("| 1 | 2 |\n", "| 1 | 2 |\n" + "| 100 000 | 200 000 |\n" * 6)
+    pub = _pub(tmp_path, md, "title: T\nauthor: A\n")
+    asked = lambda: [p for p in book(pub)["points"] if "titre" in p["id"].split(":")[1] and not p["choisi"]]
+    p, = asked()
+    assert p["id"].startswith("phrases:phrase_titre") and p["choix"][0]["cle"] == "titre-tableau" and p["choix"][-1]["cle"] == "accepter"
+    decide(pub, p["id"], "titre-tableau")
+    assert "<!-- titre du tableau -->\nCapitaux placés\n\n| A |" in _text(pub) and not asked()
+    undo(pub, p["id"])
+    assert _text(pub) == md and [q["id"] for q in asked()] == [p["id"]]
+    decide(pub, p["id"], "accepter")   # « Texte » règle aussi l'étape des tableaux
+    assert _text(pub) == md and not asked()
+
+
+def test_preview_is_kept_until_something_changes(tmp_path, monkeypatch):
+    """Rouvrir un aperçu ne le recompose pas ; texte, réglage, ou PDF du livre refait ailleurs : recomposé."""
+    from editorium import build, interface
+    pub, faits = _pub(tmp_path, "# Un\n\nTexte.\n\n# Deux\n\nFin.\n", "title: T\nauthor: A\n"), []
+    pdf = tmp_path / "x.pdf"
+
+    def compose(*args):
+        faits.append(1)
+        pdf.write_bytes(b"%d" % len(faits))
+        return pdf, 3
+    monkeypatch.setattr(build, "preview", compose)
+    monkeypatch.setattr(interface, "_whole_book", lambda p, g=None: (compose()[0], {"pages": 3}))
+    monkeypatch.setattr(interface, "_page_of", lambda pdf, md: 1)
+    un = interface._chapter(pub, 0)
+    assert interface._chapter(pub, 1)[0] == b"2" and interface._chapter(pub, 0) == un and un[0] == b"1" and len(faits) == 2
+    (pub / "source" / "texte.md").write_text("# Un\n\nAutre.\n\n# Deux\n\nFin.\n", encoding="utf-8")
+    assert interface._chapter(pub, 0)[0] == b"3"
+    (pub / "config" / "publication.yaml").write_text("title: T\nauthor: B\n", encoding="utf-8")
+    assert interface._chapter(pub, 0)[0] == b"4"
+    interface._book_at(pub, 0), interface._book_at(pub, 1)   # le même PDF, ouvert à une autre page
+    assert len(faits) == 5
+    import os
+    os.utime(pdf, (1, 1))
+    interface._book_at(pub, 0)
+    assert len(faits) == 6
+
+
 def test_title_case(tmp_path):
     """Casse des titres : en phrase (numérotation, appels de note et caractères échappés gardés) ou en majuscules ; un seul Ctrl+Z."""
     from editorium.interface import recase, set_case
@@ -951,3 +994,214 @@ def test_empty_home_offers_an_example_book_kept_in_the_list(tmp_path):
         s.shutdown()
     from editorium.interface import list_books
     assert [b["nom"] for b in list_books(lib)] == ["Livre d'exemple"]
+
+
+def test_compare_only_the_checked_styles(tmp_path, monkeypatch):
+    """« Compter les pages des chartes cochées » : le livre n'est composé qu'avec celles-là."""
+    from editorium import planche as module
+    from editorium.interface import _compare_styles
+    seen = []
+    monkeypatch.setattr(module, "planche", lambda pub, styles, progress=None: (seen.extend(styles), ("p.pdf", [
+        {"style": x, "ok": True, "pages": 10, "issues": "aucun problème"} for x in styles]))[1])
+    out, data = _compare_styles(tmp_path, ["sobre", "repere"])
+    assert seen == ["sobre", "repere"] and [(r["charte"], r["pages"]) for r in data["resultats"]] == [("sobre", 10), ("repere", 10)]
+
+
+
+def _open(pub, code):
+    from editorium.revision import open_items
+    return [i.id for i in open_items(pub) if i.code == code]
+
+
+def test_answering_a_question_keeps_its_twin_open(tmp_path):
+    """Deux passages identiques : régler le premier ne donne ni son identifiant ni sa réponse au second, dans un ordre ou dans l'autre."""
+    pub = _pub(tmp_path, md=f"# Un\n\n{LONG}\n\nBilan partiel\n\n{LONG}\n\n# Deux\n\n{LONG}\n\nBilan partiel\n\n{LONG}\n")
+    first, second = _open(pub, "phrase_titre")
+    for a, b in ((first, second), (second, first)):
+        decide(pub, a, "niveau:2")
+        assert _open(pub, "phrase_titre") == [b]
+        assert {p["id"]: p["choisi"] for p in book(pub)["points"] if p["id"] in (a, b)} == {a: "niveau:2", b: None}
+        undo(pub, a)
+        assert _open(pub, "phrase_titre") == [first, second]
+    decide(pub, first, "niveau:2"), decide(pub, second, "niveau:2")
+    assert (pub / "source" / "texte.md").read_text(encoding="utf-8").count("## Bilan partiel") == 2 and _open(pub, "phrase_titre") == []
+    undo(pub, first)
+    assert _open(pub, "phrase_titre") == [first]
+
+
+def test_twin_tables_and_lists(tmp_path):
+    table = "| Année | Total |\n| --- | --- |\n| 1900 | 12 |"
+    pub = _pub(tmp_path, md=f"# Un\n\n{LONG}\n\n{table}\n\n{LONG}\n\n{table}\n\n{LONG}\n")
+    first, second = _open(pub, "tableau")
+    decide(pub, first, "entete:0")        # une indication s'ajoute au-dessus : la question demeure, la réponse vaut acceptation
+    assert _open(pub, "tableau") == [second]
+    decide(pub, first, "pas-tableau")     # le tableau disparaît
+    assert _open(pub, "tableau") == [second]
+    pub = _pub(tmp_path / "b", md=f"# Un\n\n1\\) Un point.\n\n2\\) Deux.\n\n{LONG}\n\n1\\) Un point.\n\n2\\) Deux.\n\n{LONG}\n")
+    first, second = _open(pub, "suite_tapee")
+    decide(pub, second, "convertir")
+    md = (pub / "source" / "texte.md").read_text(encoding="utf-8")
+    assert _open(pub, "suite_tapee") == [first] and md.startswith("# Un\n\n1\\) Un point.\n\n2\\) Deux.")
+
+
+def test_restore_drops_the_answers_given_since(tmp_path):
+    from editorium.interface import backup, backups, restore
+    pub = _pub(tmp_path, md="# Un\n\nPremier texte.\n")
+    (pub / "config" / "revision.yaml").unlink(missing_ok=True)
+    backup(pub)
+    edit_block(pub, "texte.md:3", "Premier texte.", "Autre texte.")
+    restore(pub, backups(pub)[-1])
+    assert not (pub / "config" / "revision.yaml").exists() and book(pub)["modifications"] == 0
+    assert (pub / "config" / "revision.yaml").exists() is False and len(backups(pub)) == 2  # l'état quitté reste dans sa sauvegarde
+
+
+def test_html_of_the_text_is_shown_not_run(tmp_path):
+    pub = _pub(tmp_path, md="# Un\n\nA <img src=x onerror=alert(1)> b<br>c[^1].\n\n<script>x</script>\n\n<!--> <img src=x onerror=y> -->\n\n[^1]: N.\n")
+    shown = "".join(b["html"] for s in book(pub)["sections"] for b in s["blocs"])
+    assert "<img" not in shown and "<script" not in shown and "&lt;img src=x" in shown
+    assert "b<br>c" in shown and '<sup class="note" data-n="1" tabindex="0">1</sup>' in shown
+
+
+def test_unreadable_settings_do_not_block_the_library(tmp_path):
+    from editorium.interface import list_books
+    for name, text in (("a", "title: Bon\n"), ("b", "title: 'coupé\n"), ("c", "- liste\n")):
+        (tmp_path / name / "config").mkdir(parents=True)
+        (tmp_path / name / "config" / "publication.yaml").write_text(text, encoding="utf-8")
+    books = list_books(tmp_path)
+    assert [(b["titre"], "erreur" in b) for b in books] == [("Bon", False), ("b", True), ("c", True)]
+    assert "publication.yaml" in books[1]["erreur"]
+
+
+def test_title_answered_in_a_one_line_config(tmp_path):
+    pub = _pub(tmp_path, cfg="{author: A}\n")
+    decide(pub, "oeuvre:titre_absent:title", "titre", "Mon titre")
+    assert yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8")) == {"author": "A", "title": "Mon titre"}
+
+
+def test_replace_everywhere_keeps_small_zones_and_undoes_at_once(tmp_path):
+    from editorium.interface import replace_text
+    from editorium.revision import read_state
+    md = "# Un mot\n\n" + "\n\n".join(f"Le mot {i}, un mot, puis {LONG}" for i in range(40)) + "\n"
+    pub = _pub(tmp_path, md=md)
+    text = lambda: (pub / "source" / "texte.md").read_text(encoding="utf-8")
+    assert replace_text(pub, "mot", "terme long") == 81
+    after, mods = text(), read_state(pub)["modifications"]
+    assert len(mods) == 41 and sum(len(m["avant"]) for m in mods) < len(md) / 10  # pas le livre entier
+    undo_edit(pub)
+    assert text() == md
+    redo_edit(pub)
+    assert text() == after
+    edit_block(pub, "texte.md:7", after.split("\n")[6], "Tout autre chose.")
+    with pytest.raises(ValueError, match="modifié depuis"):
+        undo_edit(pub, 40)  # un passage ne se retrouve plus : rien n'est défait à moitié
+    assert text().count("terme long") == 79 and len(read_state(pub)["modifications"]) == 42
+
+
+def test_backup_leaves_the_imported_file_out(tmp_path):
+    from editorium.interface import backup
+    from editorium.importers import TOC_FILE
+    pub = _pub(tmp_path)
+    for name in ("livre.PDF", TOC_FILE):
+        (pub / "source" / name).write_text("x", encoding="utf-8")
+    assert sorted(f.name for f in (backup(pub) / "source").iterdir()) == sorted([TOC_FILE, "texte.md"])
+
+
+def test_book_name_never_hidden(tmp_path):
+    from editorium.interface import _library_book, list_books
+    _library_book(tmp_path, " _Notes. ", create=True)
+    assert [b["nom"] for b in list_books(tmp_path)] == ["Notes"]
+    with pytest.raises(ValueError, match="Donnez un nom"):
+        _library_book(tmp_path, "__", create=True)
+
+
+def test_write_is_all_or_nothing(tmp_path, monkeypatch):
+    from editorium import build
+    f = tmp_path / "a.md"
+    build.write(f, "ancien\n")
+    def cut(*a):
+        raise OSError("coupure")
+    monkeypatch.setattr(build.os, "fsync", cut)
+    with pytest.raises(OSError):
+        build.write(f, "nouveau\n")
+    assert f.read_bytes() == b"ancien\n"
+    monkeypatch.undo()
+    monkeypatch.setattr(build.time, "sleep", lambda s: None)
+    def locked(*a):
+        raise PermissionError
+    monkeypatch.setattr(build.os, "replace", locked)  # gardé ouvert par un autre programme : écrit sur place
+    build.write(f, "nouveau\n")
+    assert f.read_bytes() == b"nouveau\n" and [p.name for p in tmp_path.iterdir()] == ["a.md"]
+
+
+def test_lists_made_by_hand(tmp_path):
+    """Menu « Style » : des paragraphes deviennent une liste à puces ou numérotée (signe tapé remplacé, numéros qui se suivent), et l'inverse."""
+    from editorium.interface import apply_many, book, set_style, undo_edit
+    start = "# T\n\nAvant.\n\nb) Un.\n\n— Deux,\nsuite.\n\nTrois.\n\nAprès.\n"
+    pub = _pub(tmp_path, md=start)
+    f = pub / "source" / "texte.md"
+    text = lambda: f.read_text(encoding="utf-8")
+    blocs = lambda *k: [{"bloc": b["id"], "ancien": b["md"]} for b in book(pub)["sections"][0]["blocs"] if any(x in b["md"] for x in k)]
+    apply_many(pub, "style", blocs("Un.", "Deux", "Trois"), style="numeros")
+    assert text() == "# T\n\nAvant.\n\n1. Un.\n\n2. Deux,\n   suite.\n\n3. Trois.\n\nAprès.\n"
+    (b,) = blocs("Après")
+    set_style(pub, b["bloc"], b["ancien"], "numeros")  # seul : suit l'élément du dessus
+    assert "4. Après." in text()
+    undo_edit(pub)
+    apply_many(pub, "style", blocs("Un.", "Deux", "Trois"), style="puces")
+    assert text() == "# T\n\nAvant.\n\n- Un.\n\n- Deux,\n  suite.\n\n- Trois.\n\nAprès.\n"
+    (b,) = blocs("Trois")
+    apply_many(pub, "niveau-plus", [b])
+    (b,) = blocs("Deux")
+    with pytest.raises(ValueError, match="en retrait"):
+        set_style(pub, b["bloc"], b["ancien"], "texte")
+    apply_many(pub, "style", blocs("Un.", "Deux", "Trois"), style="texte")
+    assert text() == "# T\n\nAvant.\n\nUn.\n\nDeux,\nsuite.\n\nTrois.\n\nAprès.\n"
+    for _ in range(4):
+        undo_edit(pub)
+    assert text() == start
+
+
+def test_list_back_to_text_keeps_its_neighbours(tmp_path):
+    """« a) » remis en texte : l'indication de la liste passe à l'élément suivant ; une liste serrée donne un paragraphe par élément."""
+    from editorium.interface import _relist
+    md = "<!-- liste: a) -->\n1. Un.\n\n2. Deux.\n"
+    assert _relist(md, md.index("1. Un"), "1. Un.", "texte") == "\nUn.\n\n<!-- liste: a) -->\n2. Deux.\n"
+    assert _relist("- a\n- b\n", 0, "- a\n- b", "texte") == "a\n\nb\n"
+    assert _relist("- a\n- b\n", 0, "- a\n- b", "numeros") == "1. a\n2. b\n"
+
+
+def test_inline_image_can_become_a_formula(tmp_path):
+    from editorium.interface import book, decide, undo
+    img = '![](originaux/r.png "0,5 cm")'
+    pub = _pub(tmp_path, md=f"# T\n\nOn pose {img} et {img} ici.\n\n{img}\n")
+    asked = lambda: [p for p in book(pub)["points"] if ":formule_image:" in p["id"]]
+    text = lambda: (pub / "source" / "texte.md").read_text(encoding="utf-8")
+    first, second = asked()  # l'image seule sur sa ligne est une figure : pas de question
+    assert first["image"] == "/original/originaux/r.png" and first["symboles"]
+    decide(pub, second["id"], "accepter")
+    decide(pub, first["id"], "inserer", "{1//2}")
+    assert f"On pose {{1//2}} et {img} ici." in text()
+    assert all(p["choisi"] for p in asked())  # l'autre reste acceptée
+    undo(pub, first["id"])
+    assert text().count(img) == 3
+
+
+def test_own_style_is_deleted_only_when_no_book_uses_it(tmp_path):
+    from editorium import build
+    from editorium.interface import _new_book, delete_style, open_workshop, trash_book
+    from editorium.reglages import set_setting
+    build.USER_STYLES.mkdir(exist_ok=True)
+    (build.USER_STYLES / "mienne.yaml").write_text("# Mienne : essai.\nopening: lettrine\n", encoding="utf-8")
+    shop = open_workshop(tmp_path)
+    _new_book(tmp_path / "Livre")
+    for pub in (shop, tmp_path / "Livre"):
+        set_setting(pub, "style", "mienne")
+    trash_book(tmp_path, "Livre")
+    with pytest.raises(ValueError, match="Livre"):  # même retiré de la liste : il ne s'ouvrirait plus
+        delete_style(tmp_path, "mienne")
+    set_setting(tmp_path / "_corbeille" / "Livre", "style", "sobre")
+    with pytest.raises(ValueError, match="pas une des vôtres"):
+        delete_style(tmp_path, "sobre")
+    delete_style(tmp_path, "mienne")
+    assert "mienne" not in build.style_names() and build.load_config(shop)["style"] == "defaut"
+    assert (build.USER_STYLES / "_corbeille" / "mienne.yaml").is_file()

@@ -18,7 +18,7 @@ TeX Live sous Linux (Debian/Ubuntu) : `sudo apt install texlive-luatex texlive-l
 (la police Libertinus vient de `texlive-fonts-extra` ; il n'existe pas de paquet `fonts-libertinus`). Version apt : TeX Live 2025, suffisante.
 Sous Windows/macOS : installeur officiel (tug.org), puis `tlmgr install fontspec libertinus-fonts babel-french hyphen-french microtype csquotes fancyhdr geometry setspace titlesec xcolor lettrine marginfix tex-gyre` (`tex-gyre` : police Palatino, facultative ; sous Linux, dans `texlive-fonts-recommended`).
 
-Tests : `python -m pytest` (~3 min : compile tout le corpus). Sans conda activé, appeler directement `<env>/bin/python -m pytest`.
+Tests : `python -m pytest` (~2 min, en parallèle : `pytest-xdist`, installé par `pip install -e ".[dev]"` ; à relancer sur une machine installée avant le 2026-12-14, sinon « unrecognized arguments: -n »). Tout, corpus compris, avant une version : `python -m pytest -m ""` (~10 min). Sans conda activé, appeler directement `<env>/bin/python -m pytest`.
 
 Règles de portabilité :
 - Dépendances Python uniquement dans `pyproject.toml` ; l'environnement (conda `editorium` ou `.venv/`) est local à chaque machine (non versionné) et jetable.

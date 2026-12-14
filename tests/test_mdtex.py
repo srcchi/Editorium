@@ -209,3 +209,30 @@ def test_short_notes_go_to_the_margin_only_from_a_paragraph():
     tex = md_to_tex(md, margin_notes=40)
     assert tex.count("\\notemarge{") == 1 and "\\notemarge{Courte deux.}" in tex  # ni la longue, ni celles d'un titre ou d'un tableau
     assert tex.count("\\footnote{") == 3 and "\\notemarge" not in md_to_tex(md)
+
+
+def test_fraction_bar():
+    """{a//b} : fraction à barre, emboîtée ou dans une italique ; ni « et/ou », ni adresse, ni code, ni accolades seules."""
+    tex = lambda md: md_to_tex(md).strip()
+    assert tex("Soit {dx//dy} ici.") == r"Soit \barre{dx}{dy} ici."
+    assert tex("{1//{a+b//2}}") == r"\barre{1}{\barre{a+b}{2}}"
+    assert tex("*{dx//dy}* et {*a*//100 %}") == r"\emph{\barre{dx}{dy}} et \barre{\emph{a}}{100 \%}"
+    for plain in ("{et/ou}", "{a}", "{//}", "https://a.fr/b", "`{a//b}`", "{*a//b*}"):
+        assert r"\barre" not in tex(plain)
+
+
+@pytest.mark.skipif(not shutil.which("lualatex"), reason="LuaLaTeX absent")
+def test_fraction_bar_is_drawn_everywhere(tmp_path):
+    """Texte, titre (table des matières, titre courant), tableau et note : composé sans caractère manquant, b sous a."""
+    import pymupdf
+    (tmp_path / "config").mkdir(), (tmp_path / "source").mkdir()
+    (tmp_path / "config" / "publication.yaml").write_text("title: T\nauthor: A\n", encoding="utf-8")
+    (tmp_path / "source" / "a.md").write_text(
+        "# Le rapport {dx//dy}\n\nOn écrit HAUT {numer//denom} puis {1//{a+b//2}}[^1].\n\n| Cas | Valeur |\n| --- | --- |\n| un | {3//4} |\n\n[^1]: Ou {p//q}.\n",
+        encoding="utf-8")
+    with pymupdf.open(build(tmp_path)) as doc:
+        words = {w[4]: w for p in doc for w in p.get_text("words")}
+        bars = sum(len(p.get_drawings()) for p in doc)
+    assert words["numer"][3] <= words["denom"][1] + 3 and abs(words["numer"][0] - words["denom"][0]) < 6 and bars >= 6
+    log = (tmp_path / "output" / "interieur.log").read_text(encoding="utf-8", errors="replace")
+    assert "Missing character" not in log

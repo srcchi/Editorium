@@ -68,6 +68,19 @@ def _lone_image(kids):
     return imgs[0] if len(imgs) == 1 and not rest else None
 
 
+# Fraction à barre, écrite {numérateur//dénominateur} : dans le LaTeX déjà échappé, ses accolades sont \{ et \} ; sans accolade dedans
+# (la plus intérieure d'abord, les fractions emboîtées se font ensuite autour).
+_FRACTION = re.compile(r"\\\{((?:(?!\\[{}]|//).)+)//((?:(?!\\[{}]|//).)+)\\\}", re.S)
+
+
+def _fractions(tex: str) -> str:
+    def one(m):  # une italique ou un gras à cheval sur la barre ({*a//b*}) : laissé tel quel, visible à la relecture
+        return m[0] if m[1].count("{") != m[1].count("}") else rf"\barre{{{m[1].strip()}}}{{{m[2].strip()}}}"
+    while (new := _FRACTION.sub(one, tex)) != tex:
+        tex = new
+    return tex
+
+
 def _inline(tokens, notes: dict, figs: dict | None = None, margin: int = 0) -> str:
     out = []
     for t in tokens:
@@ -86,13 +99,13 @@ def _inline(tokens, notes: dict, figs: dict | None = None, margin: int = 0) -> s
         elif t.type == "footnote_ref":  # appel de note -> \\footnote{texte de la définition}
             out.append(("\\notemarge{" if len(notes[t.meta["id"]]) <= margin else "\\footnote{") + notes[t.meta["id"]] + "}")
         elif t.type == "code_inline":
-            out.append(r"\texttt{" + escape(t.content) + "}")
+            out.append(r"\texttt{" + escape(t.content).replace(r"\{", r"\textbraceleft{}") + "}")  # pas de fraction dans du code
         elif t.type == "html_inline" and t.content.startswith("<br"):  # plusieurs alinéas dans une cellule de tableau
             out.append("\\newline ")
         elif t.type == "image" and figs is not None:
             out.append(_image(t, figs, block=False))
         # shortcut: liens ignorés (texte du lien conservé) ; images ignorées hors du texte courant (titres, tableaux)
-    return "".join(out)
+    return _fractions("".join(out))
 
 
 _SIMPLE = {"paragraph_close": "\n\n", "list_item_open": "\\item ",

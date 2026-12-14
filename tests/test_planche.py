@@ -60,13 +60,10 @@ def test_unknown_style_and_default_all_styles(tmp_path):
 
 @pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
 def test_failing_style_is_reported_and_the_others_continue(tmp_path, capsys):
-    from editorium.build import ROOT
-    bad = ROOT / "styles" / "zz_police_inexistante.yaml"
+    from editorium import build
+    bad = build.USER_STYLES / "zz_police_inexistante.yaml"  # dossier propre au test (conftest.py)
     bad.write_text('headings: {levels: {section: {family: "PoliceQuiNExistePas123"}}}\n', encoding="utf-8")
-    try:
-        pdf, results = planche(DEMO, ["defaut", "zz_police_inexistante"], tmp_path)
-    finally:
-        bad.unlink()
+    pdf, results = planche(DEMO, ["defaut", "zz_police_inexistante"], tmp_path)
     assert [(r["style"], r["ok"]) for r in results] == [("defaut", True), ("zz_police_inexistante", False)]
     assert pdf.exists() and "[zz_police_inexistante] échec" in capsys.readouterr().out
 

@@ -17,7 +17,11 @@ sont repris. Une formule, une image ou une
 équation qui ne peut pas devenir du texte laisse un repère `<!-- image ou équation absente -->` : la relecture (étape « Tableaux
 et formules ») pose la question en montrant l'image d'origine, rangée dans `source/originaux/` (tous les formats sauf .txt ;
 pas pour les images .wmf/.emf ni les équations natives de Word, signalées sans image). Une équation native de Word arrive à sa place
-avec son texte linéaire (`(a+b)/2`, `x²`, `√(x)`), proposé dans le champ de la question : à vérifier, puis « Insérer ».
+avec son texte (`{a+b//2}`, `x²`, `√(x)`), proposé dans le champ de la question : à vérifier, puis « Insérer ».
+
+**Fraction à barre** : `{a//b}` dans le texte imprime a au-dessus de b, avec une barre ; `{1//{a//b}}` pour une fraction dans une fraction.
+Dans l'interface : bouton « a sur b » de la barre du haut (pendant une modification) ou des signes de la bulle « Formule ou image manquante ».
+Pas de fraction en exposant (puissance ½).
 
 ## Une publication = un dossier
 ```
@@ -84,10 +88,10 @@ explicitement : `python main.py revision <dossier> --accepter ID [ID…] --motif
 (écrit `config/revision.yaml`, à versionner avec le livre). Rien n'est jamais corrigé en silence.
 
 La même relecture s'ouvre dans le navigateur : `python main.py interface chemin/MaPublication` (serveur local, sans internet ;
-Ctrl+C pour l'arrêter). Plan du livre, texte section par section, points en bulles, en six étapes : Titres (dont la
-comparaison avec la table des matières), Titres à confirmer, Listes, Tableaux et formules (dont « Titre du tableau ? »), Titre, auteur, papier,
-Pages courtes (après la génération du PDF du livre : pages qui finissent une ligne plus haut ; elles ne bloquent pas la
-génération). Chaque paragraphe se modifie (✎), change de style (texte, citation, titre, titre du tableau voisin), se joint au
+Ctrl+C pour l'arrêter). Plan du livre, texte section par section, points en bulles, par étapes : Titres (dont la
+comparaison avec la table des matières), Titres à confirmer, Listes, Tableaux et formules (dont « Titre du tableau ? » ; une ligne déjà demandée dans « Titres à confirmer », où « Titre du tableau » est proposé, ne l'est pas une seconde fois), Titre, auteur, papier,
+Finitions (après la génération du PDF du livre : titres trop longs pour le haut des pages ; ils ne bloquent pas la
+génération). Chaque paragraphe se modifie (✎), change de style (texte, citation, liste à puces ou numérotée, titre, titre du tableau voisin), se joint au
 suivant, se supprime, ou reçoit un titre avant lui (« ＋ Titre avant »). Le plan change le niveau ou la casse de plusieurs titres (« Première lettre seule en majuscule » : un titre tout en majuscules passe en minuscules, noms propres compris ; un titre qui a déjà des minuscules garde ses majuscules, « Lénine », « URSS »). « Rechercher » (ou Ctrl+F ; Ctrl+F une seconde fois : la recherche du navigateur) cherche un texte exact, majuscules comprises, dans tout le livre et ses notes, de paragraphe en paragraphe (Entrée, Maj+Entrée) ; « Remplacer ici » (le paragraphe surligné) ou « Tout remplacer », en une modification annulable (Ctrl+Z) ; appels de note et indications `<!-- … -->` ne sont jamais touchés, un mot à cheval sur de l'italique n'est pas trouvé. Chaque réponse s'applique
 au texte (`source/*.md`) ou à `config/publication.yaml` et reste annulable seule (« Annuler » après la décision, ou un
 autre choix dans la bulle) ; elle est gardée sous `decisions:` dans `config/revision.yaml`. « J'ai relu » marque une section.
@@ -187,7 +191,7 @@ La liste complète des réglages et leurs valeurs permises : `styles/defaut.yaml
 Une clé inconnue ou une valeur invalide arrête le build avec un message clair.
 
 **Charte par défaut** (`styles/defaut.yaml`) : A5, corps 11 pt, interligne 1,45, alinéa 5 mm, justifié, marges 13 mm extérieure / 18 haut / 20 bas /
-intérieure `auto`, chapitres centrés, sections en sans empattement. Chartes de base, d'allures distinctes (toutes justifiées) : `defaut` (Classique), `litteraire` (« Chapitre I » au-dessus du titre, intertitres « 1. » centrés), `moderne` (« 1. » seul à droite, intertitres « A. », numéro de page en haut), `sobre` (tout à gauche, chapitres et intertitres numérotés, chapitre sur la page suivante). Densité, à part, pour toute charte : `density: tight | normal | airy` (interligne × 0,85 | × 1 | × 1,08). Autres chartes (« Plus de chartes… ») : `compact` (1,2 ; 4 mm), `aeree` (1,55 ; 5 mm), `canon` (marges anciennes 2 : 3 : 4 : 6, grand blanc en bas), `brochure` (10,5 pt, titres gras à gauche numérotés, sans titres courants), `poche` (format 11 x 18 cm, 10 pt), `roman` (pour la fiction : sans numéro, premier mot en petites capitales, scènes séparées par « ⁂ », table des matières à la fin), `lettrine` (grande initiale sur deux lignes au début du chapitre ; paquet TeX `lettrine`), `repere` (numéro du chapitre, grand, dans la marge extérieure), `manchettes` (notes courtes dans la marge, en face du texte ; corps 10 pt ; paquet TeX `marginfix`) ; elles ne surchargent que ce qui change. Le format d'une charte (Poche) ne s'applique que si le livre n'a pas choisi le sien. « Comparer les chartes » compose chacune au format du livre (le format est celui du livre, la charte n'en change que l'allure).
+intérieure `auto`, chapitres centrés, sections en sans empattement. Les 6 chartes proposées (organisations de page, toutes justifiées) : `defaut` (Classique), `litteraire` (« Chapitre I » au-dessus du titre, intertitres « 1. » centrés), `roman`, `sobre` (tout à gauche, chapitres et intertitres numérotés, chapitre sur la page suivante), `repere`, `moderne` (« 1. » seul à droite, intertitres « A. », numéro de page en haut). Lettrine, séparateur « ⁂ » et notes dans la marge sont désactivés au départ : à activer dans « L'essentiel », avec n'importe quelle charte. **« L'essentiel »** (interface) : 4 mesures à 4 choix, valables avec toutes : taille (10, 10,5, 11, 12 pt), interligne (1,2, 1,35, 1,45, 1,55), marges (étroites, normales, larges, livre ancien), blanc des titres (serré, moyen, normal, grand), puis les options. Des notes ou le grand numéro dans la marge l'élargissent (42 ou 24 mm en A5) ; elle reprend sa largeur ensuite. `density: tight | normal | airy` (interligne × 0,85 | × 1 | × 1,08) reste lu dans les livres qui l'ont, mais n'est plus dans l'interface. Détail des autres chartes ; `lettrine`, `manchettes`, `compact`, `aeree`, `canon`, `brochure` et `poche` ne sont plus proposées dans l'interface mais restent utilisables (`style: compact`) : `compact` (1,2 ; 4 mm), `aeree` (1,55 ; 5 mm), `canon` (marges anciennes 2 : 3 : 4 : 6, grand blanc en bas), `brochure` (10,5 pt, titres gras à gauche numérotés, sans titres courants), `poche` (format 11 x 18 cm, 10 pt), `roman` (pour la fiction : sans numéro, premier mot en petites capitales, table des matières à la fin), `lettrine` (grande initiale sur deux lignes au début du chapitre ; paquet TeX `lettrine`), `repere` (numéro du chapitre, grand, dans la marge extérieure), `manchettes` (notes courtes dans la marge, en face du texte ; corps 10 pt ; paquet TeX `marginfix`) ; elles ne surchargent que ce qui change. Le format d'une charte (Poche) ne s'applique que si le livre n'a pas choisi le sien. « Comparer les chartes » compose chacune au format du livre (le format est celui du livre, la charte n'en change que l'allure).
 **Chartes** : copier `styles/compact.yaml` en `styles/macharte.yaml`, ne garder que ce qui change, puis `style: macharte`.
 **Vos chartes** (interface : « ⚙ Réglages » > onglet « Ajuster » > « Enregistrer comme charte ») : la charte du livre et ses
 ajustements (sauf les pages de début, propres au livre) sont enregistrés sous un nom dans `Documents/Editorium/Chartes/<nom>.yaml`, hors du
@@ -211,9 +215,9 @@ courte, gardée dans `running_heads: {short: {"Titre long": "Titre court"}}` (le
 
 ## Étape « Mise en page » (interface)
 
-Après la relecture : 1. charte, avec l'épreuve des chartes (le livre composé avec chacune, pages côte à côte et nombre de pages) ;
-2. format et titres courants ; 3. pages de début ; 4. « Générer le PDF du livre » ; 5. après le PDF : pages courtes, titres trop longs,
-couverture (dos, gabarit SVG et PDF). Chaque point montre l'état actuel et ouvre l'onglet des Réglages qui le change.
+Après la relecture, trois étapes : « Mise en page » (charte, avec l'épreuve des chartes ; l'essentiel ; pages de début) ; « PDF provisoire »
+(le livre entier composé une première fois, puis la couverture : dos, gabarit SVG et PDF) ; « Finitions » (ce que seul le PDF révèle : titres
+trop longs pour le haut des pages). Les finitions réglées, on refait le PDF : c'est le PDF final.
 
 ## Modifier un tableau (interface)
 « ✎ Modifier » (ou double-clic) sur un tableau ouvre une grille : une case = un champ (Tab : case suivante ; un retour à la ligne dans une case = `<br>`), « + Ligne », « + Colonne », ✕ pour retirer une ligne ou une colonne ; l'en-tête est en gras ; une case fusionnée s'affiche en une seule case large (on ne crée pas de fusion ici). « Enregistrer » réécrit le tableau Markdown (un Ctrl+Z défait tout) ; « Modifier le texte brut » donne le Markdown.
@@ -279,4 +283,4 @@ l'impression).
 Les contrôles sont mécaniques : ils ne remplacent pas une relecture du PDF.
 
 ## Tests (développement)
-`python -m pytest` (~3 min) compile tout le corpus (`corpus/`) et vérifie le contrôle qualité, les convertisseurs, la relecture, la planche.
+`python -m pytest` (~2 min) : tests ordinaires. `python -m pytest -m ""` (~10 min), avant une version : compile aussi tout le corpus (`corpus/`) et les planches de chartes.

@@ -34,8 +34,7 @@ nav button[aria-current=step] { border-bottom-color:var(--vert); font-weight:600
 header nav { background:none; border:0; padding:0; gap:4px; align-items:center; color:var(--doux); }
 header nav button { padding:2px 4px; border:0; color:var(--vert); text-decoration:underline; text-underline-offset:2px; }
 #etapes { flex-wrap:wrap; overflow:visible; }
-#etapes .groupe { align-self:center; color:var(--doux); font-size:12px; text-transform:uppercase; letter-spacing:.05em; padding:0 6px 0 10px; }
-#etapes .sous button { font-size:13px; }
+#etapes .ligne-e { flex-basis:100%; } #etapes .groupe { min-width:92px; align-self:center; color:var(--doux); font-size:12px; text-transform:uppercase; letter-spacing:.05em; padding:0 6px 0 10px; }
 nav small { color:var(--doux); font-weight:400; margin-left:5px; font-variant-numeric:tabular-nums; }
 #bandeau { background:var(--vert-clair); padding:7px 18px; display:flex; gap:6px 14px; align-items:center; flex-wrap:wrap; font-size:14px; }
 #bandeau > :first-child { margin-right:auto; }
@@ -116,7 +115,7 @@ dialog.grand { width:min(860px, calc(100vw - 32px)); }
 .panneau-r { min-height:360px; }
 .atelier-g { display:grid; grid-template-columns:minmax(320px, 430px) 1fr; gap:22px; align-items:start; }
 .atelier-c { font:14.5px/1.45 system-ui, sans-serif; display:grid; gap:10px; align-content:start; min-width:0; }
-.atelier-c .reg label.ligne2 .champ { width:6em; } .atelier-c [data-rev] { padding:0 6px; font-size:12.5px; } .atelier-c select { max-width:13em; }
+.atelier-c .reg label.ligne2 .champ { width:6em; } .atelier-c [data-rev], .general [data-rev] { padding:0 6px; font-size:12.5px; } .atelier-c .reg label.ligne2 select { max-width:15em; }
 .atelier-g #a-apercu iframe.pdf { height:calc(100vh - 230px); margin-top:0; }
 #colonne.large { max-width:none; }
 @media (max-width:860px) { .atelier-g { grid-template-columns:1fr; } }
@@ -137,6 +136,7 @@ dialog h2 { font-size:18px; margin-bottom:10px; }
 .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
 .fort { background:var(--vert); border-color:var(--vert); color:#fff; }
 .original { display:block; max-width:100%; max-height:180px; margin:6px 0; background:#fff; border:1px solid var(--trait); border-radius:4px; }
+button .lettre { font-family:Georgia, 'Times New Roman', serif; font-size:1.15em; } #palette { margin:6px 0 8px; } [aria-pressed=true][data-act=formule] { border-color:var(--vert); }
 .symboles { margin-top:6px; font-size:.9em; } .symboles [role=tablist] { display:flex; flex-wrap:wrap; border-bottom:1px solid var(--trait); }
 .symboles [role=tab] { border:0; border-bottom:2px solid transparent; border-radius:0; padding:2px 7px; background:none; color:var(--doux); }
 .symboles [role=tab][aria-selected=true] { border-bottom-color:var(--vert); color:var(--encre); font-weight:600; }
@@ -167,13 +167,13 @@ dialog h2 { font-size:22px; margin-bottom:6px; } dialog h3 { font-size:17.5px; m
 dialog p { margin:8px 0; }
 .carte { border:1px solid var(--trait); border-radius:10px; padding:14px 18px 16px; margin-top:14px; background:#fbfcfc; }
 .carte > h3 { color:var(--vert); }
-.defile { overflow-x:auto; } table.chartes { border-collapse:collapse; width:100%; font-size:14px; }
-.chartes th, .chartes td { border-bottom:1px solid var(--trait); padding:6px 9px; text-align:left; vertical-align:top; }
-.chartes tbody th { font-weight:400; color:var(--doux); white-space:nowrap; } .chartes thead label { display:flex; gap:6px; align-items:center; font-weight:600; cursor:pointer; }
-.chartes .choisie { background:var(--vert-clair); }
+.fasc label { display:inline-block; white-space:nowrap; margin-right:8px; }
+.liste-c { display:grid; } .liste-c label { display:flex; gap:10px; align-items:baseline; padding:6px 8px; border-bottom:1px dotted var(--trait); cursor:pointer; }
+.liste-c label.choisie { background:var(--vert-clair); } .liste-c input { accent-color:var(--vert); flex:none; } .liste-c .pages-c { margin-left:auto; white-space:nowrap; }
+.frac { display:inline-flex; font-variant-numeric:lining-nums; flex-direction:column; vertical-align:middle; text-align:center; font-size:.75em; line-height:1.15; } .frac > span:first-child { border-bottom:1px solid currentColor; } .frac > span { padding:0 .15em; }
 mark.formule { background:var(--ocre-clair); color:var(--ocre); border:1px dashed var(--ocre); border-radius:4px; padding:0 4px; }
 .reg label.ligne2 { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:3px 0; border-bottom:1px dotted var(--trait); }
-.reg label.ligne2 .champ { flex:0 0 auto; width:11em; } .reg label.ligne2 select { max-width:15em; }
+.reg label.ligne2 .champ { flex:0 0 auto; width:11em; } .reg label.ligne2 select { max-width:21em; }
 .reg label.ligne2 input[type=checkbox] { width:20px; height:20px; accent-color:var(--vert); }
 details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font-size:17px; }
 .suivi { display:flex; align-items:center; gap:16px; border:2px solid var(--vert); border-radius:10px; padding:8px 14px; margin:10px 0; background:#fff; } .suivi .avance { flex:1; min-width:0; } .suivi button { flex:none; border-color:var(--vert); color:var(--vert); font-weight:600; }
@@ -223,7 +223,9 @@ details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ech = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 // appel de note [^12] dans un texte affiché : en exposant ; là où l'exposant est impossible (infobulle), retiré
-const sup = s => ech(s).replace(/\[\^([^\]]+)\]/g, '<sup>$1</sup>'), sansNote = s => String(s ?? '').replace(/\[\^[^\]]+\]/g, '');
+// fraction à barre, écrite {a//b} dans le texte : la plus intérieure d'abord (même règle que mdtex)
+const barres = h => { for (let a; a !== h;) { a = h; h = h.replace(/\{((?:(?!\/\/)[^{}])+)\/\/((?:(?!\/\/)[^{}])+)\}/g, '<span class="frac"><span>$1</span><span>$2</span></span>'); } return h; };
+const sup = s => barres(ech(s).replace(/\[\^([^\]]+)\]/g, '<sup>$1</sup>')), sansNote = s => String(s ?? '').replace(/\[\^[^\]]+\]/g, '');
 const LOT = 'titres:lot';
 let nouvelles = []; // notes écrites dans le paragraphe en cours de modification, enregistrées avec lui
 let edition = null; // paragraphe en cours de modification
@@ -246,10 +248,12 @@ let redessine = false;
 function garder(zone, dessiner) {
   const cle = e => e.id ? '#' + e.id : `[data-champ="${e.dataset.champ}"]`, champs = $$('input.champ', zone).filter(e => e.id || e.dataset.champ);
   const tapes = champs.filter(e => e.value !== e.defaultValue).map(e => [cle(e), e.value]), a = champs.find(e => e === document.activeElement);
-  const f = a && [cle(a), a.selectionStart, a.selectionEnd];
+  const f = a && [cle(a), a.selectionStart, a.selectionEnd], o = !a && zone.contains(document.activeElement) && document.activeElement; // o : liste, case ou charte
+  const autre = o && (o.id ? '#' + o.id : o.dataset.champ ? `[data-champ="${o.dataset.champ}"]` : o.name ? `[name="${o.name}"][value="${o.value}"]` : '');
   redessine = true; dessiner(); redessine = false;
   tapes.forEach(([k, v]) => { const e = $(k, zone); if (e) e.value = v; });
   const e = f && $(f[0], zone); if (e && !e.disabled) { e.focus(); e.setSelectionRange(f[1], f[2]); }
+  if (autre) $(autre, zone)?.focus({ preventScroll:true });
 }
 // un texte remis en place par `garder` ne déclenche plus « change » en quittant le champ : on le déclenche ici
 document.addEventListener('focusout', e => { const c = e.target; if (!redessine && c.isConnected && c.matches('input[data-champ].champ, #r-epaisseur') && c.value !== c.defaultValue) c.dispatchEvent(new Event('change', { bubbles:true })); });
@@ -274,7 +278,9 @@ async function poster(chemin, q) {
 const ordre = p => p.bloc && p.bloc in L.ou ? L.ou[p.bloc] * 1e6 + L.sections[L.ou[p.bloc]].blocs.findIndex(b => b.id === p.bloc) : -1;
 const liste = () => L.points.filter(p => p.etape === etape && (compte(p) || pistes)).sort((a, b) => ordre(a) - ordre(b));
 
-const APRES = ['pages', 'courants']; // étapes nourries par le dernier PDF : regroupées sous « Après le PDF »
+const APRES = ['courants']; // étape nourrie par le dernier PDF
+const ECRANS = ['mise', 'pdf']; // étapes sans le texte : un écran à part
+let ecranVu = null; // écran affiché : un autre écran s'ouvre en haut de la page
 let retourNotes = null; // après « Voir dans … » depuis les notes : bouton de retour à la liste
 let ongletAccueil = 'livres'; // page d'accueil : Atelier des livres | Atelier des chartes
 // fil d'Ariane : chaque niveau au-dessus de l'écran affiché est cliquable (sans bibliothèque, l'interface n'a qu'un livre : pas de retour)
@@ -290,14 +296,14 @@ function accueil() { // liste des livres (Documents/Editorium) : ouvrir ou en cr
     .map(([k, n]) => `<button role="tab" data-accueil="${k}" aria-selected="${ongletAccueil === k}">${n}</button>`).join('') + '</div>';
   if (ongletAccueil === 'chartes') {
     $('#colonne').innerHTML = `<div class="general">${onglets}<p class="detail">Une charte fixe l’aspect d’un livre : format, police, interligne, marges, titres. Essayez-la sur un texte d’essai, ajustez-la, puis enregistrez-la sous un nom : elle sera proposée pour tous vos livres. Les chartes fournies ne changent jamais : on en fait une copie.</p>`
-      + (lc => lc(L.chartes.filter(c => c.base)) + `<details class="plus"><summary>Plus de chartes (${L.chartes.filter(c => !c.base).length})</summary>${lc(L.chartes.filter(c => !c.base))}</details>`)(l => l.map(c => `<div class="livre-ligne"><span><b>${ech(c.description.split(' :')[0] || c.nom)}</b> <span class="detail">${c.perso ? '(la vôtre) ' : ''}${ech(c.description.split(' :').slice(1).join(' :').split(/\.\s(?!»)/)[0].replace(/\.?\s*$/, '.'))}</span></span>`
-        + `<span class="actions-l"><button class="fort" data-atelier="${ech(c.nom)}">Essayer dans l’atelier</button></span></div>`).join(''))
+      + (lc => lc(L.chartes.filter(c => c.base)) + lc(L.chartes.filter(c => c.perso)))(l => l.map(c => `<div class="livre-ligne"><span><b>${ech(c.description.split(' :')[0] || c.nom)}</b> <span class="detail">${c.perso ? '(la vôtre) ' : ''}${ech(phrase(c.description))}</span></span>`
+        + `<span class="actions-l"><button class="fort" data-atelier="${ech(c.nom)}">Essayer dans l’atelier</button>${c.perso ? `<button class="lien" data-charte-supprimer="${ech(c.nom)}">Supprimer</button>` : ''}</span></div>`).join(''))
       + `<div class="livre-ligne"><span><b>Reprendre l’atelier</b> <span class="detail">— là où vous l’avez laissé</span></span><span class="actions-l"><button data-act="atelier">Ouvrir</button></span></div></div>`;
     return;
   }
   $('#colonne').innerHTML = `<div class="general">${onglets}`
-    + (L.livres.length ? L.livres.map(l => `<div class="livre-ligne"><span><b>${ech(l.titre)}</b>${l.auteur ? ' — ' + ech(l.auteur) : ''} <span class="detail">${l.texte ? '' : '(sans texte)'}</span></span>`
-      + `<span class="actions-l"><button class="fort" data-ouvrir="${ech(l.nom)}">Ouvrir</button><button data-remplacer="${ech(l.nom)}" title="Choisir le fichier du texte">${l.texte ? 'Changer le texte' : 'Charger le texte'}</button>`
+    + (L.livres.length ? L.livres.map(l => `<div class="livre-ligne"><span><b>${ech(l.titre)}</b>${l.auteur ? ' — ' + ech(l.auteur) : ''} <span class="detail">${l.erreur ? ech(l.erreur) + ' Corrigez ce fichier avec un éditeur de texte, puis rechargez la page.' : l.texte ? '' : '(sans texte)'}</span></span>`
+      + `<span class="actions-l">${l.erreur ? '' : `<button class="fort" data-ouvrir="${ech(l.nom)}">Ouvrir</button><button data-remplacer="${ech(l.nom)}" title="Choisir le fichier du texte">${l.texte ? 'Changer le texte' : 'Charger le texte'}</button>`}`
       + `<button class="lien" data-retirer="${ech(l.nom)}" data-titre="${ech(l.titre)}">Retirer de la liste</button></span></div>`).join('') : '<div class="livre-ligne"><span><b>Pour découvrir Editorium</b> <span class="detail">— un court livre déjà chargé, avec une visite guidée</span></span><span class="actions-l"><button class="fort" data-act="exemple">Essayer avec un livre d’exemple</button></span></div><p class="detail">Ou créez votre livre :</p>')
     + `<div class="livre-ligne"><b>Nouveau livre</b> <input id="nouveau" class="champ" placeholder="Nom du livre"> <button class="fort" data-act="nouveau">Créer</button></div><p><button class="lien" data-act="visite">Revoir la visite guidée</button></p>`
     + (L.corbeille.length ? `<details class="plus"><summary>Livres retirés (${L.corbeille.length})</summary><p class="detail">Rangés dans le dossier _corbeille, à côté de vos livres.</p>`
@@ -305,7 +311,10 @@ function accueil() { // liste des livres (Documents/Editorium) : ouvrir ou en cr
     + `<input type="file" id="fichier-livre" accept=".odt,.docx,.rtf,.txt,.epub,.pdf" hidden></div>`;
 }
 function rendre() {
-  fil(); if (etape === 'mise') retourNotes = null;
+  fil(); if (ECRANS.includes(etape)) retourNotes = null;
+  // la colonne garde la hauteur de ses bulles et le défilement du texte : sans ceci, un écran plus court s'ouvrait sur du vide (page blanche)
+  const ecran = L.accueil ? 'accueil-' + ongletAccueil : ECRANS.includes(etape) ? etape : 'texte';
+  if (ecran !== ecranVu) { ecranVu = ecran; $('#colonne').style.minHeight = ''; $('#feuille').scrollTop = 0; }
   $$('.jauge').forEach(e => e.hidden = !!(L.accueil || L.atelier));
   $('#outils').hidden = !!L.accueil;
   const h = L.historique?.[0], r = L.retablir?.[0], [ann, ret] = $$('#outils .icone');
@@ -328,17 +337,15 @@ function rendre() {
   $('#titre').textContent = L.titre; $('#auteur').textContent = L.auteur; document.title = L.titre + ' — relecture';
   if (L.atelier) { $('#titre').textContent = 'Texte d’essai'; document.title = 'Atelier des chartes'; $('#auteur').textContent = L.titre; }
   const etat = ks => { const l = tous.filter(p => ks.includes(p.etape)), x = l.filter(fait).length; return !l.length ? 'aucune question' : x === l.length ? 'terminé' : x + ' / ' + l.length; };
-  const onglet = (k, nom, ks = [k], sous) => `<button data-etape="${k}" ${ks.includes(etape) ? 'aria-current="step"' : ''}>${nom}${sous ? '' : `<small>${k === 'mise' ? 'charte, format, PDF' : etat(ks)}</small>`}</button>`;
-  const ks = Object.keys(L.etapes), releve = ks.filter(k => k !== 'mise' && !APRES.includes(k)), apres = ks.filter(k => APRES.includes(k));
-  $('#etapes').innerHTML = '<span class="groupe">Relecture</span>' + releve.map((k, i) => onglet(k, `${i + 1}. ${ech(L.etapes[k])}`)).join('')
-    + '<span class="groupe">Livre</span>' + onglet('mise', `${releve.length + 1}. ${ech(L.etapes.mise)}`)
-    + (apres.length ? onglet(apres[0], `${releve.length + 2}. Après le PDF`, apres)
-      + (apres.includes(etape) ? '<span class="sous">' + apres.map(k => onglet(k, '› ' + ech(L.etapes[k]), [k], true)).join('') + '</span>' : '') : '');
+  const onglet = (k, nom) => `<button data-etape="${k}" ${k === etape ? 'aria-current="step"' : ''}>${nom}<small>${k === 'mise' ? 'charte, format' : k === 'pdf' ? (L.pdf ? L.pdf + ' pages' : 'à faire') : APRES.includes(k) && !L.pdf ? 'après le PDF' : etat([k])}</small></button>`;
+  const ks = Object.keys(L.etapes), rang = k => `${ks.indexOf(k) + 1}. ${ech(L.etapes[k])}`, livre = k => ECRANS.includes(k) || APRES.includes(k);
+  $('#etapes').innerHTML = '<span class="groupe">Relecture</span>' + ks.filter(k => !livre(k)).map(k => onglet(k, rang(k))).join('')
+    + '<span class="ligne-e"></span><span class="groupe">Livre</span>' + ks.filter(livre).map(k => onglet(k, rang(k))).join('');
   if (L.atelier) $('#etapes').innerHTML = `<p class="detail atelier">1. Choisissez une charte. 2. Changez ses réglages : l’aperçu à droite se recompose seul. 3. Imprimez un fascicule d’essai pour juger sur papier. 4. Enregistrez-la sous un nom : elle servira pour tous vos livres.</p>`
     + `<button data-etape="mise" ${etape === 'mise' ? 'aria-current="step"' : ''}>Charte et mise en page<small>charte, format, PDF</small></button>`;
   const ici = new Set(L.sections[sec].blocs.map(b => b.id)); sel = edition ? [edition] : sel.filter(id => ici.has(id));
   const at = L.atelier && etape === 'mise'; $('#plan').hidden = at; $('#colonne').classList.toggle('large', at);
-  bandeau(); if (at) atelierPage(); else if (etape === 'mise') misePage(); else texte(); if (!at) plan();
+  bandeau(); if (at) atelierPage(); else if (etape === 'mise') misePage(); else if (etape === 'pdf') pdfPage(); else texte(); if (!at) plan();
   if (!edition) grille = null, brut = false; // la grille d'un tableau ne survit pas à la fin de sa modification
   $$('.grille textarea').forEach(hauteur);
   if (edition) ($('.edit') || $('.grille textarea'))?.focus();
@@ -346,15 +353,16 @@ function rendre() {
 function bandeau() { // barre d'outils : à gauche, ce qui agit sur les paragraphes choisis ; à droite, les questions de l'étape et la suite
   const l = liste(), reste = l.filter(p => compte(p) && !fait(p)).length, o = l.findIndex(p => p.id === actif);
   const caches = L.points.filter(p => p.etape === etape && !compte(p)).length, lot = L.points.find(p => p.id === LOT);
-  $('#bandeau').innerHTML = (etape === 'mise' ? '<div class="outils-p"></div>' : outils()) + '<div class="nav-q">'
-    + `<span class="compte" title="Questions restantes dans cette étape">${!l.length ? 'Aucune question' : !reste ? 'Étape terminée' : reste === 1 ? '1 question' : reste + ' questions'}</span>`
+  $('#bandeau').innerHTML = (ECRANS.includes(etape) ? '<div class="outils-p"></div>' : outils()) + '<div class="nav-q">'
+    + (ECRANS.includes(etape) ? '' : `<span class="compte" title="Questions restantes dans cette étape">${!l.length ? 'Aucune question' : !reste ? 'Étape terminée' : reste === 1 ? '1 question' : reste + ' questions'}</span>`)
     + (etape === 'titres' && lot ? `<button data-act="comparer" ${fait(lot) ? '' : 'class="fort"'}>${fait(lot) ? 'Revoir' : 'Valider'} les titres</button>` : '')
     + (caches && pistes ? `<button data-act="pistes-non" title="Elles restent disponibles ; inutile d’y répondre">Masquer les peu probables</button>` : '')
     + (caches && !pistes ? `<button data-act="pistes" title="Questions où le moteur doute peu : non comptées, à voir si vous voulez">Voir ${caches} question${caches > 1 ? 's' : ''} peu probable${caches > 1 ? 's' : ''}</button>` : '')
     + (l.length ? `<button data-act="prec" ${o < 1 ? 'disabled' : ''} aria-label="Question précédente" title="Question précédente">←</button><span class="compte">${o < 0 ? '–' : o + 1} / ${l.length}</span><button data-act="suiv" ${o === l.length - 1 || !reste ? 'disabled' : ''} aria-label="Question suivante" title="Question suivante">→</button>` : '')
     + (retourNotes ? `<button data-act="notes" title="Revenir à la liste des notes">↩ Retour aux notes</button>` : '')
     + `<span class="sep"></span>${!L.atelier && Object.keys(L.etapes).indexOf(etape) > 0 ? '<button data-act="etape-prec" title="Étape précédente">← Précédente</button>' : ''}<button data-act="apercu" title="Le chapitre affiché, mis en page, en quelques secondes">Aperçu</button>`
-    + (!L.atelier && Object.keys(L.etapes).indexOf(etape) < Object.keys(L.etapes).length - 1 ? `<button ${reste ? 'title="Les questions restantes attendront : on peut y revenir à tout moment"' : 'class="fort"'} data-act="etape-suiv">Étape suivante →</button>` : '')
+    + (!L.atelier && Object.keys(L.etapes).indexOf(etape) < Object.keys(L.etapes).length - 1 ? `<button ${reste ? 'title="Les questions restantes attendront : on peut y revenir à tout moment"' : etape === 'pdf' && !L.pdf ? '' : 'class="fort"'} data-act="etape-suiv">Étape suivante →</button>` : '')
+    + (APRES.includes(etape) ? `<button ${reste ? '' : 'class="fort"'} data-act="pdf-livre">${L.pdf ? 'Générer le PDF final' : 'Générer le PDF provisoire'}</button>` : '')
     + '</div>';
 }
 const blocsSel = () => L.sections[sec].blocs.filter(b => sel.includes(b.id));
@@ -365,9 +373,9 @@ function outils() { // grisé ce qui ne s'applique pas : rien de choisi, plusieu
   let style = '<option>Style</option>';
   if (un) style = styles(S[0]);
   else if (n > 1 && !ed) { // les styles communs (pas « titre du tableau » : un seul à la fois) ; « Style : divers » s'ils diffèrent
-    const cur = b => b.niveau ? 'niveau:' + b.niveau : b.titre_tableau ? 'titre-tableau' : b.md.startsWith('>') ? 'citation' : 'texte', c0 = cur(S[0]);
+    const cur = styleDe, c0 = cur(S[0]);
     const meme = S.every(b => cur(b) === c0);
-    style = (meme ? '' : '<option value="" selected>Style : divers</option>') + [['texte', 'Texte'], ['citation', 'Citation'], ...Object.entries(L.niveaux).map(([k, nom]) => ['niveau:' + k, 'Titre : ' + nom.toLowerCase()])]
+    style = (meme ? '' : '<option value="" selected>Style : divers</option>') + [['texte', 'Texte'], ['citation', 'Citation'], ...LISTES, ...Object.entries(L.niveaux).map(([k, nom]) => ['niveau:' + k, 'Titre : ' + nom.toLowerCase()])]
       .map(([k, nom]) => `<option value="${k}" ${meme && k === c0 ? 'selected' : ''}>${ech(nom)}</option>`).join('');
   }
   const liste = n && !ed && S.every(b => /^(?:[ \t]*<!--.*-->\n)*( *)(\d+[.)]|[-*+])( |$)/.test(b.md)); // éléments de liste seulement
@@ -375,8 +383,9 @@ function outils() { // grisé ce qui ne s'applique pas : rien de choisi, plusieu
   return '<div class="outils-p">'
     + `<select id="style-sel" aria-label="Style du paragraphe" ${no(n && !ed)} title="${n ? 'Style du ou des paragraphes choisis' : 'Cliquez un paragraphe (Maj+clic : une série ; Ctrl+clic : plusieurs)'}">${style}</select>`
     + niv('niveau-moins', '⇤', 'Liste : ressortir d’un niveau') + niv('niveau-plus', '⇥', 'Liste : rentrer d’un niveau (sous l’élément du dessus)') + '<span class="sep"></span>'
-    + `<button data-mise="*" ${no(ed)} title="Italique : pendant la modification, sélectionnez des mots puis cliquez"><i>I</i></button>`
-    + `<button data-mise="**" ${no(ed)} title="Gras : pendant la modification, sélectionnez des mots puis cliquez"><b>G</b></button>`
+    + `<button data-mise="*" ${no(ed)} title="Italique : pendant la modification, sélectionnez des mots puis cliquez"><i class="lettre">I</i></button>`
+    + `<button data-mise="**" ${no(ed)} title="Gras : pendant la modification, sélectionnez des mots puis cliquez"><b class="lettre">G</b></button>`
+    + `<button data-act="formule" ${no(ed)} aria-pressed="${paletteOuverte}" title="Pendant la modification : fractions, exposants, signes et lettres grecques, à insérer à l’endroit du curseur">√ Formule</button>`
     + `<button data-act="note-ajouter" ${no(ed)} title="Note de bas de page : pendant la modification, placez le curseur puis cliquez">+ Note</button>`
     + `<button ${un ? `data-modif="${ech(S[0].id)}"` : 'disabled'} title="Modifier le texte de ce paragraphe (ou double-clic dessus)">✎ Modifier</button><span class="sep"></span>`
     + (n > 1 ? `<button data-act="plusieurs" data-action="fusionner" ${no(suite && !ed)} title="${suite ? 'Réunir ces paragraphes en un seul' : 'Seulement des paragraphes qui se suivent'}">Joindre</button>`
@@ -396,6 +405,13 @@ function choisir(id, e) { // clic : ce paragraphe ; Maj+clic : la série depuis 
   $$('#colonne .bloc').forEach(x => x.classList.toggle('choisi', sel.includes(x.id)));
   bandeau();
 }
+let paletteOuverte = false; // palette de formule sous le paragraphe en cours de modification : reste ouverte d'un paragraphe à l'autre
+const palette = l => `<div class="symboles"><div role="tablist">${l.map(([n], i) => `<button role="tab" data-onglet="${i}" aria-selected="${!i}">${ech(n)}</button>`).join('')}</div>`
+  + l.map(([n, x], i) => `<div class="signes" role="tabpanel" aria-label="${ech(n)}" ${i ? 'hidden' : ''}>${x.map(s => `<button data-sym="${ech(s)}" ${s === '{//}' ? 'title="Fraction avec une barre : un « 1/2 » sélectionné devient une fraction ; sinon, écrivez le haut et le bas autour de //" aria-label="Insérer une fraction"' : `aria-label="Insérer ${ech(s)}"`}>${s === '{//}' ? barres('{a//b}') : ech(s)}</button>`).join('')}</div>`).join('') + '</div>';
+let dernierChamp = null; // case de tableau où l'on écrivait : un clic sur un bouton de la barre lui fait perdre le curseur
+document.addEventListener('focusin', e => { if (e.target.matches('.edit, .grille textarea')) dernierChamp = e.target; });
+const saisie = () => dernierChamp?.isConnected ? dernierChamp : $('.edit') || $('.grille textarea');
+const ecrit = i => { i.dispatchEvent(new Event('input', { bubbles:true })); i.focus(); }; // la grille d'un tableau garde chaque frappe
 function bulle(p, classe) {
   const champ = p.champ ? `<input class="champ" aria-label="${ech(p.champ.libelle)}" placeholder="${ech(p.champ.libelle)}" value="${ech(brouillons[p.id] ?? (p.valeur || p.champ.valeur))}">` : '';
   const genre = p.question ? '' : `<div class="genre ${p.niveau}">${p.niveau === 'erreur' ? 'Erreur' : p.niveau === 'piste' ? 'Peu probable' : 'À vérifier'}</div>`;
@@ -408,33 +424,37 @@ function bulle(p, classe) {
     + (p.image && !fait(p) ? `<img class="original" src="${ech(p.image)}" alt="La formule ou l’image dans le document d’origine">` : '')
     + `<div class="choix">${champ}${p.choix.map((c, i) => rare(c, i) ? '' : `<button data-choix="${ech(c.cle)}" aria-pressed="${c.cle === p.choisi}">${ech(c.libelle)}</button>`).join('')}`
     + (rares ? `<button class="autres" data-autres="${ech(p.id)}">Autres choix (${rares}) ▾</button>` : n > 3 && plusChoix.has(p.id) ? `<button class="autres" data-autres="${ech(p.id)}">Moins de choix ▴</button>` : '') + '</div>'
-    + (p.symboles && !fait(p) ? `<div class="symboles"><div role="tablist">${p.symboles.map(([n], i) => `<button role="tab" data-onglet="${i}" aria-selected="${!i}">${ech(n)}</button>`).join('')}</div>`
-      + p.symboles.map(([n, l], i) => `<div class="signes" role="tabpanel" aria-label="${ech(n)}" ${i ? 'hidden' : ''}>${l.map(s => `<button data-sym="${ech(s)}" aria-label="Insérer ${ech(s)}">${ech(s)}</button>`).join('')}</div>`).join('') + '</div>' : '') + '</div>';
+    + (p.symboles && !fait(p) ? palette(p.symboles) : '') + '</div>';
 }
 async function misePage() { // étape « Mise en page » : le chemin vers le PDF final, chaque point avec son état et de quoi le changer
-  const col = $('#colonne'); col.innerHTML = charge('Lecture des réglages…');
+  const col = $('#colonne'); if (!$('.liste-c', col)) col.innerHTML = charge('Lecture des réglages…'); // redessinée sur place : ni saut ni clignotement
   const R = await (await fetch('/api/reglages')).json(); if (etape !== 'mise') return;
-  const res = R.travail.resultats || [], c = R.couverture, mm = x => String(x).replace('.', ',');
-  const f = Object.fromEntries(R.champs.flatMap(g => g.champs).map(x => [x.chemin, x]));
-  const lib = x => (x.arg?.find(a => Array.isArray(a) && a[0] === x.valeur) || [])[1] || x.valeur; // libellé en clair d'un choix
-  const nomCharte = (R.chartes[R.charte] || R.charte).split(' :')[0], debut = R.champs.find(g => g.nom === 'Pages de début').champs.filter(x => x.type === 'bool' ? x.valeur : /dedication|epigraph$/.test(x.chemin) && x.valeur);
-  const apres = k => L.points.filter(p => p.etape === k && compte(p) && !fait(p)).length;
+  const res = R.travail.resultats || [];
+  const essentiel = R.champs[0], nomCharte = (R.chartes[R.charte] || R.charte).split(' :')[0], debut = R.champs.find(g => g.nom === 'Pages de début').champs.filter(x => x.type === 'bool' ? x.valeur : /dedication|epigraph$/.test(x.chemin) && x.valeur);
   const bt = (txt, onglet, groupe, fort) => `<button ${fort ? 'class="fort"' : ''} data-onglet-r="${onglet}" ${groupe ? `data-groupe-r="${ech(groupe)}"` : ''}>${txt}</button>`;
   const point = (n, titre, corps, actions) => `<div><strong>${n}. ${titre}</strong>${corps}<div class="actions">${actions}</div></div>`;
-  col.innerHTML = `<div class="general"><div><strong>Mise en page</strong><p class="detail">L’aspect du livre, puis le PDF à imprimer. Tout reste modifiable à tout moment.</p></div>`
-    + point(1, `Charte : « ${ech(nomCharte)} »`, `<p class="detail">${ech((R.chartes[R.charte] || '').split(' :').slice(1).join(' :').split('. ')[0].replace(/\.?\s*$/, '.'))}</p>`
-      + `<p>Pour choisir : <b>compter les pages</b> de chaque charte (le livre entier, plusieurs minutes), ou <b>imprimer un fascicule d’essai</b> (8 pages en livret, quelques secondes par charte) pour juger l’aspect sur papier.</p>`
-      + (res.length ? `<p>Pages : ${res.map(x => `${ech((R.chartes[x.charte] || x.charte).split(' :')[0])} <b>${x.ok ? x.pages + ' p.' : 'échec'}</b>`).join(' · ')} — <a href="/planche.pdf" target="_blank">voir les chartes côte à côte</a></p>` : ''),
-      bt(res.length ? 'Choisir la charte' : 'Compter les pages de chaque charte', 'charte', '', !res.length))
-    + point(2, 'Format et titres courants', `<p>${ech(lib(f['page.format']))} · en haut des pages : ${ech(lib(f['running_heads.left']))} à gauche, ${ech(lib(f['running_heads.right']))} à droite · numéro de page ${ech(lib(f['running_heads.folio']))}.</p>`,
-      bt('Changer le format', 'ajuster', 'Page') + bt('Changer les titres courants', 'ajuster', 'Titres courants') + bt('Autres ajustements', 'ajuster', ''))
+  garder(col, () => col.innerHTML = `<div class="general"><div><strong>Mise en page</strong><p class="detail">L’aspect du livre. Tout reste modifiable à tout moment ; le PDF est à l’étape suivante.</p></div>`
+    + point(1, `Charte : « ${ech(nomCharte)} »`, listeChartes(R, Object.fromEntries(res.map(x => [x.charte, x]))),
+      bt('Comparer des chartes', 'charte', '') + (L.bibliotheque ? `<button data-atelier="${ech(R.charte)}" title="Ferme ce livre et ouvre le texte d’essai avec cette charte">Voir dans l’atelier des chartes</button>` : ''))
+    + point(2, 'L’essentiel', `<p class="detail">Pour ce livre seulement. Ces choix marchent avec toutes les chartes.</p>${pagesEnviron(R)}<div class="reg">${essentiel.champs.map(f => champ(f)).join('')}</div>`,
+      bt('Réglages détaillés', 'ajuster', 'Texte'))
     + point(3, 'Pages de début', `<p>${debut.length ? debut.map(x => ech(x.libelle)).join(', ') : 'Une page de titre simple (titre et auteur) et son verso blanc. Faux-titre, page de titre complète, mentions légales : à ajouter ici.'}</p>`, bt('Changer', 'debut', ''))
-    + point(4, 'PDF du livre', `<p class="detail">Le livre entier, prêt à imprimer (une à quelques minutes).${c ? ` Dernier PDF : <b>${c.pages} pages</b>.` : ''}</p>`,
-      '<button class="fort" data-act="pdf-livre">Générer le PDF du livre</button>')
-    + point(5, 'Après le PDF', `<p>Pages courtes : ${apres('pages')} question(s) · titres courants trop longs : ${apres('courants')} question(s). Ces questions viennent du dernier PDF ; elles n’empêchent rien.</p>`
-      + `<p>${c ? `Couverture : ${c.spine_mm ? `dos de <b>${mm(c.spine_mm)} mm</b>` : 'pas de dos (reliure sans dos)'}, à plat ${mm(c.cover_width_mm)} × ${mm(c.cover_height_mm)} mm. Gabarit : <a href="/couverture.svg" download="couverture.svg">SVG</a> · <a href="/couverture.pdf" download="couverture.pdf">PDF</a>${R.couverture_perimee ? ' (réglages changés depuis : refaites le PDF)' : ''}.` : 'Couverture : calculée en même temps que le PDF du livre (l’épaisseur du dos dépend du nombre de pages).'}</p>`,
-      '<button data-etape="pages">Pages courtes</button><button data-etape="courants">Titres courants</button>' + bt('Papier et couverture', 'impression', ''))
-    + '</div>';
+    + '</div>');
+}
+const couverture = (R, c, mm) => c ? `Couverture : ${c.spine_mm ? `dos de <b>${mm(c.spine_mm)} mm</b>` : 'pas de dos (reliure sans dos)'}, à plat ${mm(c.cover_width_mm)} × ${mm(c.cover_height_mm)} mm. Gabarit : <a href="/couverture.svg" download="couverture.svg">SVG</a> · <a href="/couverture.pdf" download="couverture.pdf">PDF</a>${R.couverture_perimee ? ' (réglages changés depuis : refaites le PDF)' : ''}.` : 'Calculée en même temps que le PDF du livre : l’épaisseur du dos dépend du nombre de pages.';
+async function pdfPage() { // étape « PDF provisoire » : composer le livre, voir ce qu'il reste à finir, puis le refaire pour l'imprimeur
+  const col = $('#colonne'); if (!$('.pdf-p', col)) col.innerHTML = charge('Lecture des réglages…');
+  const R = await (await fetch('/api/reglages')).json(); if (etape !== 'pdf') return;
+  const c = R.couverture, mm = x => String(x).replace('.', ','), ouvertes = e => L.points.filter(p => APRES.includes(p.etape) === e && compte(p) && !fait(p)).length;
+  const avant = ouvertes(false), apres = ouvertes(true), s = n => n > 1 ? 's' : '';
+  const point = (n, titre, corps, actions) => `<div><strong>${n}. ${titre}</strong><p>${corps}</p>${actions ? `<div class="actions">${actions}</div>` : ''}</div>`;
+  col.innerHTML = `<div class="general pdf-p"><div><strong>Le PDF du livre</strong><p class="detail">D’abord un PDF provisoire, pour voir le livre ; puis les finitions ; enfin le PDF final, pour l’imprimeur. C’est le même bouton : on refait le PDF autant de fois qu’on veut.</p></div>`
+    + point(1, 'PDF provisoire', `Le livre entier est composé (une à quelques minutes).${c ? ` Dernier PDF : <b>${c.pages} pages</b>${R.couverture_perimee ? ', avant vos derniers réglages' : ''}.` : ''}${avant ? ` Il reste ${avant} question${s(avant)} de relecture : cela n’empêche pas de le faire.` : ''}`,
+      `<button ${c ? '' : 'class="fort"'} data-act="pdf-livre">${c ? 'Refaire le PDF' : 'Générer le PDF provisoire'}</button>`)
+    + point(2, 'Finitions', !c ? 'Certains défauts ne se voient qu’une fois le livre composé, comme un titre trop long pour le haut des pages. Ils apparaîtront ici après le PDF.'
+      : apres ? `Le PDF a révélé <b>${apres} point${s(apres)}</b> à finir.` : 'Rien à finir : le dernier PDF n’a révélé aucun défaut.', apres ? '<button class="fort" data-etape="courants">Voir les finitions</button>' : '')
+    + point(3, 'PDF final', 'Quand les questions et les finitions sont réglées, refaites le PDF, puis téléchargez-le : c’est le fichier à donner à l’imprimeur.', c ? `<button ${avant || apres ? '' : 'class="fort"'} data-act="pdf-livre">Générer le PDF final</button>` : '')
+    + point(4, 'Couverture', couverture(R, c, mm), '<button data-onglet-r="impression">Papier et couverture</button>') + '</div>';
 }
 function texte() {
   const s = L.sections[sec], l = liste(), vise = actif && L.points.find(p => p.id === actif)?.bloc, gen = l.filter(p => !(p.bloc in L.ou));
@@ -450,10 +470,12 @@ function finSection(s) { // en bas de chaque section : ce qu'il reste à faire, 
     + `<div class="relu"><label><input type="checkbox" id="relu" ${relue ? 'checked' : ''}> J’ai relu « ${sup(s.nom)} »</label>`
     + (derniere ? '<span class="detail">Dernière section du livre.</span>' : `<button data-act="section-suivante" ${relue ? 'class="fort"' : ''}>${relue ? 'Section suivante →' : 'Relue, section suivante →'}</button>`) + '</div>';
 }
+const LISTES = [['puces', 'Liste à puces'], ['numeros', 'Liste numérotée']];
+const styleDe = b => b.niveau ? 'niveau:' + b.niveau : b.titre_tableau ? 'titre-tableau' : b.md.startsWith('>') ? 'citation' : /^ *[-*+]( |$)/.test(b.md) ? 'puces' : /^ *\d+[.)]( |$)/.test(b.md) ? 'numeros' : 'texte';
 function styles(b) { // style actuel d'abord choisi ; titres : niveaux du livre (partie, chapitre…)
-  const cur = b.niveau ? 'niveau:' + b.niveau : b.titre_tableau ? 'titre-tableau' : b.md.startsWith('>') ? 'citation' : 'texte';
+  const cur = styleDe(b);
   const tableau = (b.titre_tableau || b.tableau_voisin) && !b.niveau ? [['titre-tableau', 'Titre du tableau']] : []; // ligne au-dessus ou au-dessous d'un tableau
-  return [['texte', 'Texte'], ['citation', 'Citation'], ...tableau, ...Object.entries(L.niveaux).map(([n, nom]) => ['niveau:' + n, 'Titre : ' + nom.toLowerCase()])]
+  return [['texte', 'Texte'], ['citation', 'Citation'], ...LISTES, ...tableau, ...Object.entries(L.niveaux).map(([n, nom]) => ['niveau:' + n, 'Titre : ' + nom.toLowerCase()])]
     .map(([k, nom]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${ech(nom)}</option>`).join('');
 }
 // Tableau modifié en grille : une case = un champ ; « < » (case fusionnée avec celle de gauche) agrandit la case de gauche ; un saut de ligne
@@ -483,9 +505,10 @@ function editeurGrille(b) {
     + `<span class="detail">En gras : l’en-tête. Tab : case suivante. *italique*, **gras** comme dans un paragraphe.</span></div>`;
 }
 function editeur(b) { // le texte du paragraphe tel qu'il est écrit (Markdown : *italique*, **gras**, # titre, > citation), corrigé par le navigateur
-  if (b.md.startsWith('|') && !brut) return editeurGrille(b);
-  return `<textarea class="edit" lang="fr" spellcheck="true" rows="${Math.min(14, Math.max(3, Math.ceil(b.md.length / 70) + 1))}" aria-label="Texte du paragraphe">${ech(grille && b.md.startsWith('|') ? ecrireGrille(grille) : b.md)}</textarea>`
-    + `<div class="choix"><button class="fort" data-act="enregistrer">Enregistrer</button><button data-act="abandonner">Annuler</button><span class="detail">Italique, gras, note : boutons de la barre du haut.</span></div>`;
+  const pal = `<div id="palette" ${paletteOuverte ? '' : 'hidden'}>${palette(L.palette)}</div>`;
+  if (b.md.startsWith('|') && !brut) return pal + editeurGrille(b);
+  return pal + `<textarea class="edit" lang="fr" spellcheck="true" rows="${Math.min(14, Math.max(3, Math.ceil(b.md.length / 70) + 1))}" aria-label="Texte du paragraphe">${ech(grille && b.md.startsWith('|') ? ecrireGrille(grille) : b.md)}</textarea>`
+    + `<div class="choix"><button class="fort" data-act="enregistrer">Enregistrer</button><button data-act="abandonner">Annuler</button><span class="detail">Italique, gras, formule, note : boutons de la barre du haut.</span></div>`;
 }
 function placer() { // chaque bulle en face de son paragraphe, sans recouvrir la précédente
   let bas = 0; const c = $('#colonne'); c.style.minHeight = '';
@@ -535,14 +558,16 @@ function comparer() { // table des matières et titres du texte : les lignes ide
 const A = { occupe:false, encore:false, t:0 }; // une composition à la fois ; un changement pendant ce temps en relance une à la fin
 async function atelierPage(recompose) {
   const R = await (await fetch('/api/reglages')).json(); if (etape !== 'mise' || !L.atelier) return;
-  const groupes = R.champs.filter(g => g.nom !== 'Pages de début'), nb = g => g.champs.filter(f => f.modifie).length;
+  const [essentiel, ...groupes] = R.champs.filter(g => g.nom !== 'Pages de début'), nb = g => g.champs.filter(f => f.modifie).length;
+  const details = $('#a-details')?.open; // réglages détaillés : restent ouverts quand la page se redessine
   if (!groupes.some(g => g.nom === groupeReg)) groupeReg = groupes[0]?.nom;
   const g = groupes.find(x => x.nom === groupeReg), nomCharte = (R.chartes[R.charte] || R.charte).split(' :')[0];
   if (!$('#a-apercu')) { $('#colonne').innerHTML = '<div class="atelier-g"><div id="a-reglages" class="atelier-c"></div><div id="a-apercu" class="atelier-c"></div></div>'; recompose = true; }
   garder($('#a-reglages'), () => $('#a-reglages').innerHTML = `<div class="reg"><label class="ligne2">Charte <select id="a-charte">${optChartes(R, R.charte)}</select></label>`
     + `<label class="ligne2">Passage montré <select id="a-passage">${L.sections.map((s, i) => `<option value="${i}" ${i === sec ? 'selected' : ''}>${sup(s.nom)}</option>`).join('')}</select></label></div>`
-    + `<div class="groupes-r">${groupes.map(x => `<button data-groupe="${ech(x.nom)}" aria-pressed="${x === g}">${ech(x.nom)}${nb(x) ? `<span class="nb">${nb(x)}</span>` : ''}</button>`).join('')}</div>`
-    + (g ? `<div class="reg">${g.champs.map(f => champ(f)).join('')}</div>` : '')
+    + pagesEnviron(R) + `<div class="reg">${essentiel.champs.map(f => champ(f)).join('')}</div>`
+    + `<details class="plus" id="a-details" ${details ? 'open' : ''}><summary>Réglages détaillés</summary><div class="groupes-r">${groupes.map(x => `<button data-groupe="${ech(x.nom)}" aria-pressed="${x === g}">${ech(x.nom)}${nb(x) ? `<span class="nb">${nb(x)}</span>` : ''}</button>`).join('')}</div>`
+    + (g ? `<div class="reg">${g.champs.map(f => champ(f)).join('')}</div>` : '') + '</details>'
     + `<section class="carte"><h3>Garder ces réglages</h3><p class="detail">« ${ech(nomCharte)} » avec vos changements devient une nouvelle charte, proposée pour tous vos livres.</p>`
     + `<div class="actions"><input id="r-nouvelle" class="champ" placeholder="Nom de la charte" value="${R.perso.includes(R.charte) ? ech(nomCharte) : ''}"><button data-act="nouvelle-charte">Enregistrer comme charte</button></div>`
     + `<p class="detail">Pour juger sur papier : <button class="lien" data-onglet-r="charte">fascicule d’essai à imprimer</button>.</p></section>`);
@@ -566,8 +591,8 @@ async function composer() {
   if (e.etat !== 'pret') return etat('<p class="detail">Composition annulée : elle reprendra au prochain changement de réglage.</p>');
   zone().innerHTML = `<div id="a-etat"><p class="detail">${e.pages - (e.page || 1) + 1} pages : « ${sup(L.sections[sec]?.nom)} », avec les réglages de gauche. Se recompose seul à chaque changement.</p></div><iframe class="pdf" title="Aperçu de la charte" src="/apercu.pdf?v=${e.numero}#navpanes=0&page=${e.page || 1}"></iframe>`;
 }
-const suite = () => { if (!L.atelier || etape !== 'mise') return reglages(); if (!$('#dlg').open) return atelierPage(true); A.sale = true; return reglages(); }; // après un réglage : la fenêtre ouverte, ou l'atelier
-$('#dlg').addEventListener('close', () => { if (A.sale && L.atelier && etape === 'mise') { A.sale = false; atelierPage(true); } }); // réglé dans ⚙ Réglages : recomposé à la fermeture
+const suite = () => { if (etape !== 'mise') return reglages(); if (!L.atelier) return $('#dlg').open ? reglages() : misePage(); if (!$('#dlg').open) return atelierPage(true); A.sale = true; return reglages(); }; // après un réglage : la fenêtre ouverte, ou l'atelier
+$('#dlg').addEventListener('close', () => { if (A.sale && L.atelier && etape === 'mise') { A.sale = false; atelierPage(true); } else if (L && etape === 'mise' && !L.atelier && $('.liste-c', $('#colonne'))) misePage(); else if (L && etape === 'pdf') pdfPage(); }); // réglé dans ⚙ Réglages : recomposé à la fermeture
 async function apercu(livre) { // PDF fabriqué en arrière-plan ; la page demande l'état chaque seconde
   const dlg = $('#dlg'); dlg.className = 'grand';
   const montre = h => { suivre(dlg, h + '<div class="actions"><button data-act="fermer">Fermer</button></div>'); if (!dlg.open) dlg.showModal(); };
@@ -582,22 +607,19 @@ async function apercu(livre) { // PDF fabriqué en arrière-plan ; la page deman
     if (e.etat === 'en cours') montre(`<h2>${livre ? 'PDF du livre' : 'Aperçu ' + sup(nom)}</h2>` + barre('Composition :', e, 'apercu'));
     else if (e.etat === 'erreur') return montre(`<h2>Aperçu impossible</h2><p>${ech(e.message)}</p>`);
     else if (e.etat !== 'pret') { dlg.close(); return dire('Composition annulée.'); }
-    else { if (livre) { await charger(); rendre(); } // le PDF apporte des questions : pages courtes, titres trop longs
+    else { if (livre) { await charger(); rendre(); } // le PDF apporte des questions : titres trop longs
       return montre(`<h2>${livre ? 'PDF du livre' : 'Aperçu ' + sup(nom)}</h2>${provisoire}<p class="detail">${e.pages} pages.${livre ? ` <a href="/apercu.pdf?v=${e.numero}" download="livre.pdf">Télécharger le PDF</a>` : ' Les numéros de page et de note ne sont pas ceux du livre.'}</p><iframe class="pdf" title="Aperçu PDF" src="/apercu.pdf?v=${e.numero}${livre && e.page ? `#page=${e.page}` : ''}"></iframe>`); }
-    await new Promise(ok => setTimeout(ok, 1000));
+    await new Promise(ok => setTimeout(ok, n ? 1000 : 200)); // déjà composé : prêt tout de suite
   }
 }
-function tableChartes(R, res) { // une colonne par charte, une ligne par caractéristique ; la colonne choisie est teintée
-  const noms = chartesMontrees(R), lignes = Object.keys(R.tableau[noms[0]]), c = k => k === R.charte ? ' class="choisie"' : '';
-  const ligne = (titre, f) => `<tr><th scope="row">${ech(titre)}</th>${noms.map(k => `<td${c(k)}>${f(k)}</td>`).join('')}</tr>`;
-  return `<div class="defile"><table class="chartes"><thead><tr><td></td>${noms.map(k => `<th${c(k)}><label><input type="radio" name="charte" value="${ech(k)}" ${k === R.charte ? 'checked' : ''}> ${ech((R.chartes[k] || k).split(' :')[0].replace(/ *\(.*\)/, ''))}</label></th>`).join('')}</tr></thead><tbody>`
-    + lignes.map(l => ligne(l, k => ech(R.tableau[k][l]))).join('')
-    + (Object.keys(res).length ? ligne('Nombre de pages', k => !res[k] ? '—' : res[k].ok ? `<b>${res[k].pages}</b>` : 'échec')
-      + ligne('Problèmes de mise en page', k => res[k]?.ok ? ech(res[k].problemes) : '') : '') + '</tbody></table></div>'
-    + (res[R.charte + '@tight'] || res[R.charte + '@airy'] ? `<p class="detail">Selon la densité, avec « ${ech(R.chartes[R.charte].split(' :')[0])} » : `
-      + [['tight', 'serrée'], ['normal', 'normale'], ['airy', 'aérée']].map(([d, n]) => { const r = d === R.densite ? res[R.charte] : res[R.charte + '@' + d];
-        return `${n} ${r?.ok ? `<b>${r.pages}</b> p.` : '—'}${d === R.densite ? ' (actuelle)' : ''}`; }).join(' · ') + ' — « Densité » se règle dans l’onglet Ajuster, groupe Texte.</p>' : '');
+const phrase = d => String(d || '').split(' :').slice(1).join(' :').split(/\.\s(?!»)/)[0].replace(/\.?\s*$/, '.'); // 1re phrase de la description d'une charte
+function listeChartes(R, res) { // une ligne par charte : le choix, une phrase, et ses pages si elles ont été comptées
+  return `<div class="liste-c">${chartesMontrees(R).map(k => `<label${k === R.charte ? ' class="choisie"' : ''}><input type="radio" name="charte" value="${ech(k)}" ${k === R.charte ? 'checked' : ''}>`
+    + `<span><b>${ech((R.chartes[k] || k).split(' :')[0])}</b> <span class="detail">${R.perso.includes(k) ? '(la vôtre) ' : ''}${ech(phrase(R.chartes[k]))}</span></span>`
+    + (res[k] ? `<span class="pages-c">${res[k].ok ? `<b>${res[k].pages}</b> p.` + (res[k].problemes === 'aucun problème' ? '' : ` <span class="detail">${ech(res[k].problemes)}</span>`) : 'échec'}</span>` : '') + '</label>').join('')}</div>`;
 }
+const pagesEnviron = R => !R.pages ? '' : `<p class="detail">Dernier PDF du livre : <b>${R.pages.pdf} pages</b>.${R.pages.environ && R.pages.environ !== R.pages.pdf ? ` Avec les réglages actuels : <b>environ ${R.pages.environ}</b>.` : ''} « env. » : nombre approché d’après ce PDF, pour comparer (quelques pages d’écart). Le nombre exact vient du PDF.</p>`;
+let cochees = null; // chartes cochées pour comparer (pages, fascicule) ; au départ, celle du livre
 let suiviReg = 0, ongletReg = 'charte', groupeReg = null; // onglet des Réglages et groupe de « Ajuster », gardés quand la fenêtre se redessine
 async function reglages() { // en onglets ; les travaux longs (comparaison, nombre de pages, couverture) se suivent en arrière-plan
   const dlg = $('#dlg'); dlg.className = 'grand';
@@ -612,17 +634,18 @@ async function reglages() { // en onglets ; les travaux longs (comparaison, nomb
   const modif = g => g ? g.champs.filter(f => f.modifie).length : 0, nb = n => n ? `<span class="nb" title="Réglages changés pour ce livre">${n}</span>` : '';
   if (!groupes.some(g => g.nom === groupeReg)) groupeReg = groupes[0]?.nom;
   const g = groupes.find(x => x.nom === groupeReg);
-  const onglets = [['charte', 'Charte'], ['ajuster', 'Ajuster' + nb(groupes.reduce((n, x) => n + modif(x), 0))], ['debut', 'Pages de début' + nb(modif(debut))],
+  const onglets = [['charte', 'Charte'], ['ajuster', 'Ajuster' + nb(groupes.flatMap(x => x.champs).filter(f => f.modifie && !f.double).length)], ['debut', 'Pages de début' + nb(modif(debut))],
     ['impression', 'Impression et couverture'], ['texte', 'Texte du livre']];
   const conseil = (s, raison) => s && s !== R.reliure ? `<p class="detail">Conseil : ${ech(raison || '')} <button data-act="reliure-conseil" data-reliure="${ech(s)}">Passer en ${ech(((R.reliures.find(x => x[0] === s) || [, s])[1]).split(' (')[0].toLowerCase())}</button></p>` : ''; // reliure conseillée d'après les pages du PDF
   const pages = `<div class="actions"><button data-act="pages" ${enCours ? 'disabled' : ''}>Compter les pages</button>${t.tache === 'pages' && t.etat === 'pret' ? `<span><b>${t.pages} pages</b>, ${t.problemes ? t.problemes + ' problème' + (t.problemes > 1 ? 's' : '') + ' de mise en page' : 'aucun problème de mise en page'}</span>` : ''}</div>${t.tache === 'pages' && t.etat === 'pret' ? conseil(t.suggestion, t.raison) : ''}`;
   const panneau = {
-    charte: `<p class="detail">La charte fixe l’aspect du livre ; celle de ce livre est teintée. Pour la modifier pour ce livre seulement : onglet « Ajuster ».</p>${tableChartes(R, res)}
-      <div class="actions"><button data-act="comparer-chartes" ${enCours ? 'disabled' : ''} title="Compose le livre entier avec chaque charte (plusieurs minutes)">Compter les pages de chaque charte</button>${t.resultats ? '<a href="/planche.pdf" target="_blank">Voir les chartes côte à côte (PDF)</a>' : ''}<button class="lien" data-act="toutes-chartes">${toutesChartes ? 'Seulement les chartes de base' : `Plus de chartes (${Object.keys(R.chartes).length - chartesMontrees(R).length})`}</button></div>
-      <section class="carte"><h3>Fascicule d’essai à imprimer</h3><p class="detail">8 pages du passage affiché, pour chaque charte cochée, rangées pour faire un petit livret (2 feuilles par charte). Imprimez <b>recto verso, retournement sur le bord court, à taille réelle</b> (100 %, jamais « ajuster à la page »), puis pliez les 2 feuilles au milieu, l’une dans l’autre. Le recto verso est nécessaire : chaque feuille porte 4 pages du livret, 2 sur chaque face.</p>
-      <div class="fasc">${chartesMontrees(R).map(n => [n, R.chartes[n]]).map(([n, d]) => `<label><input type="checkbox" name="fasc" value="${ech(n)}" ${n === R.charte ? 'checked' : ''}> ${ech(d.split(' :')[0] || n)}</label>`).join(' ')}</div>
+    charte: `<p class="detail">La charte fixe l’aspect du livre ; celle de ce livre est teintée. Pour la modifier pour ce livre seulement : onglet « Ajuster ».</p>${listeChartes(R, res)}
+      <section class="carte"><h3>Comparer des chartes</h3><p class="detail">Cochez celles à comparer, puis comptez leurs pages ou imprimez un fascicule d’essai.</p>
+      <div class="fasc">${chartesMontrees(R).map(n => [n, R.chartes[n]]).map(([n, d]) => `<label><input type="checkbox" name="fasc" value="${ech(n)}" ${(cochees || [R.charte]).includes(n) ? 'checked' : ''}> ${ech(d.split(' :')[0] || n)}</label>`).join(' ')}</div>
+      <div class="actions"><button data-act="comparer-chartes" ${enCours ? 'disabled' : ''} title="Compose le livre entier avec chaque charte cochée (une à quelques minutes par charte)">Compter les pages des chartes cochées</button>${t.resultats ? '<a href="/planche.pdf" target="_blank">Voir les chartes côte à côte (PDF)</a>' : ''}</div>
+      <p class="detail" style="margin-top:14px"><b>Fascicule d’essai</b> : 8 pages du passage affiché, pour chaque charte cochée, rangées pour faire un petit livret (2 feuilles par charte). Imprimez <b>recto verso, retournement sur le bord court, à taille réelle</b> (100 %, jamais « ajuster à la page »), puis pliez les 2 feuilles au milieu, l’une dans l’autre. Le recto verso est nécessaire : chaque feuille porte 4 pages du livret, 2 sur chaque face.</p>
       <div class="actions"><button data-act="fascicule" ${enCours ? 'disabled' : ''}>Fabriquer le fascicule</button>${t.tache === 'fascicule' && t.etat === 'pret' ? '<a href="/fascicule.pdf" target="_blank">Ouvrir le fascicule (PDF à imprimer)</a>' : ''}</div></section>`,
-    ajuster: `<p class="detail">Changements de la charte « ${ech(nomCharte)} » pour ce livre seulement. « rétablir » remet la valeur de la charte.</p>
+    ajuster: `<p class="detail">Changements de la charte « ${ech(nomCharte)} » pour ce livre seulement. « rétablir » remet la valeur de la charte.</p>${pagesEnviron(R)}
       <div class="groupes-r">${groupes.map(x => `<button data-groupe="${ech(x.nom)}" aria-pressed="${x === g}">${ech(x.nom)}${nb(modif(x))}</button>`).join('')}</div>
       ${g ? `<div class="reg">${g.champs.map(f => champ(f)).join('')}</div>` : ''}${pages}
       <section class="carte"><h3>Votre charte</h3>
@@ -664,16 +687,16 @@ const VALEURS = { left:'à gauche', center:'centrés', serif:'avec empattement',
   start:'en début d’ouvrage', end:'en fin d’ouvrage', chapter:'parties et chapitres', section:'jusqu’aux intertitres', subsection:'jusqu’aux sous-intertitres',
   here:'à sa place dans le texte', float:'en haut d’une page (le texte ne s’interrompt pas)', below:'sous la figure',
   natural:'largeur du contenu, centrés', full:'toute la largeur du texte', harmonized:'uniformisé : gras droit, majuscule initiale', original:'tel que dans le fichier' }; // valeurs de la configuration, en clair
-// <option> des chartes : celles de base d'abord, les autres dans un groupe à part
+// <option> des chartes : celles de base, puis celles de l'utilisateur ; une ancienne charte du programme seulement si elle est déjà choisie
 const optChartes = (R, choisie) => { const o = ([k, d]) => `<option value="${ech(k)}" ${k === choisie ? 'selected' : ''}>${ech(String(d).split(' :')[0] || k)}</option>`, l = Object.entries(R.chartes);
-  return l.filter(([k]) => R.base.includes(k)).map(o).join('') + `<optgroup label="Autres chartes">${l.filter(([k]) => !R.base.includes(k)).map(o).join('')}</optgroup>`; };
-const chartesMontrees = R => Object.keys(R.chartes).filter(k => toutesChartes || R.base.includes(k) || k === R.charte); // tableau et fascicule
-let toutesChartes = false;
+  return l.filter(([k]) => R.base.includes(k)).map(o).join('') + [['Vos chartes', l.filter(([k]) => R.perso.includes(k))], ['Charte actuelle', l.filter(([k]) => k === choisie && !R.base.includes(k) && !R.perso.includes(k))]]
+    .map(([t, x]) => x.length ? `<optgroup label="${t}">${x.map(o).join('')}</optgroup>` : '').join(''); };
+const chartesMontrees = R => Object.keys(R.chartes).filter(k => R.base.includes(k) || R.perso.includes(k) || k === R.charte); // celles à choisir ou à comparer
 function champ(f) { // un réglage de la charte : saisie selon le type, repère « modifié » et retour à la valeur de la charte
   const propre = Object.fromEntries(f.type === 'choix' ? f.arg.filter(Array.isArray) : []); // libellés propres au champ : [valeur, libellé]
   const v = f.valeur, id = `data-champ="${ech(f.chemin)}"`, nom = x => x === true ? 'oui' : x === false ? 'non' : propre[x] || VALEURS[x] || String(x).replace('.', ',');
   const ctl = f.type === 'bool' ? `<input type="checkbox" ${id} ${v ? 'checked' : ''}>`
-    : f.type === 'choix' ? `<select ${id}>${f.arg.map(o => Array.isArray(o) ? o[0] : o).map(o => `<option value="${ech(o)}" ${o === v ? 'selected' : ''}>${ech(nom(o))}</option>`).join('')}</select>`
+    : f.type === 'choix' ? `<select ${id}>${f.arg.map(o => Array.isArray(o) ? o[0] : o).map(o => `<option value="${ech(o)}" ${o === v ? 'selected' : ''}>${ech(nom(o))}${f.pages?.[o] ? ` · env. ${f.pages[o]} p.` : ''}</option>`).join('')}</select>`
     : `<input class="champ" size="${f.type === 'texte' ? 28 : 6}" ${id} value="${ech(v == null ? '' : f.type === 'texte' ? v : nom(v))}">`; // un texte tel quel : « {n}. » garde son point
   return `<label class="ligne2"><span>${ech(f.libelle)}${f.modifie ? ` <span class="detail">(charte : ${ech(f.type === 'texte' ? f.base : nom(f.base))}) <button data-rev="${ech(f.chemin)}">rétablir</button></span>` : ''}</span>${ctl}</label>`;
 }
@@ -698,6 +721,8 @@ function majPreparer() { // recto seul : spirale ou sans reliure seulement
   $('#p-recto').disabled = !recto; $('#p-recto-n').hidden = recto; if (!recto) $('#p-recto').checked = false;
 }
 async function regler(cle, valeur) { if (await poster('/api/reglage', { cle, valeur })) dire('Réglage enregistré.'); return suite(); }
+const TROP_GROS = 60e6; // octets : le serveur lit au plus 80 Mio d'envoi (base64 = 4/3 du fichier)
+const tropGros = f => f.size > TROP_GROS && (dire(`« ${f.name} » fait ${Math.round(f.size / 1e6)} Mo : 60 Mo au plus. Ce sont souvent les images qui pèsent : enregistrez une copie avec des images réduites.`), true);
 function lireFichier(fichier) { return new Promise((ok, ko) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = ko; f.readAsDataURL(fichier); }); }
 function resumeImport(j) { // ce qui a été trouvé, en phrases courtes ; le détail technique reste dans source/
   const l = j.resume || j.rapport || [];
@@ -706,6 +731,7 @@ function resumeImport(j) { // ce qui a été trouvé, en phrases courtes ; le d�
   if (!$('#dlg').open) $('#dlg').showModal();
 }
 async function importer(fichier, remplacer = false) { // dépose un texte (.odt, .docx…) : il devient le texte du livre
+  if (tropGros(fichier)) return;
   $('#dlg').className = ''; $('#dlg').innerHTML = '<h2>Import du texte</h2>' + charge('Lecture du fichier…'); if (!$('#dlg').open) $('#dlg').showModal();
   const donnees = await lireFichier(fichier);
   const q = await fetch('/api/importer', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ nom:fichier.name, donnees, remplacer }) });
@@ -714,6 +740,7 @@ async function importer(fichier, remplacer = false) { // dépose un texte (.odt,
   etape = null; sec = 0; actif = null; await charger(); rendre(); resumeImport(j); suivant();
 }
 async function importerLivre(fichier, nom) { // depuis la liste des livres : remplace le texte d'un livre sans l'ouvrir
+  if (tropGros(fichier)) return;
   $('#dlg').className = ''; $('#dlg').innerHTML = '<h2>Import du texte</h2>' + charge('Lecture du fichier…'); $('#dlg').showModal();
   const q = await fetch('/api/importer-livre', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ nom, fichier:fichier.name, donnees:await lireFichier(fichier) }) });
   const j = await q.json().catch(() => ({}));
@@ -764,8 +791,9 @@ document.addEventListener('click', async e => {
   }
   if (d.etape) { etape = d.etape; actif = null; pistes = false; rendre(); suivant(); if (etape === 'titres' && !fait(L.points.find(p => p.id === LOT) || { choisi:1 })) comparer(); return; }
   if (d.sym) { // insère le signe là où est le curseur dans le champ de la même bulle
-    const i = $('.champ', b.closest('[data-pt]')), a = i.selectionStart ?? i.value.length, z = i.selectionEnd ?? a;
-    i.value = i.value.slice(0, a) + d.sym + i.value.slice(z); i.focus(); i.setSelectionRange(a + d.sym.length, a + d.sym.length); return majFormule(i);
+    const p = b.closest('[data-pt]'), i = p ? $('.champ', p) : saisie(); if (d.sym === '{//}') { insererBarre(i); return p ? majFormule(i) : ecrit(i); }
+    const a = i.selectionStart ?? i.value.length, z = i.selectionEnd ?? a;
+    i.setRangeText(d.sym, a, z, 'end'); i.focus(); return p ? majFormule(i) : ecrit(i);
   }
   if (d.choix) {
     const c = b.closest('[data-pt]'), id = c.dataset.pt, valeur = $('.champ', c)?.value ?? '';
@@ -782,15 +810,16 @@ document.addEventListener('click', async e => {
   if (d.defaire) { $('#message').hidden = true; if (await poster('/api/defaire', { id:d.defaire })) dire('Réponse annulée.'); if ($('#dlg').open && d.defaire === LOT) return comparer(); return viser(d.defaire); }
   if (d.signal) { await poster('/api/signaler', { cle:d.signal, oui:d.oui === 'true' }); rendre(); return comparer(); }
   if (d.pli) { pliage[d.pli] = b.getAttribute('aria-expanded') !== 'true'; return plan(); }
-  if (d.aller) { if (etape === 'mise') { etape = Object.keys(L.etapes).filter(k => k !== 'mise' && !APRES.includes(k)).pop(); pistes = false; } // cet écran ne montre pas le texte : retour à la dernière étape qui le montre
+  if (d.aller) { if (ECRANS.includes(etape)) { etape = Object.keys(L.etapes).filter(k => !ECRANS.includes(k) && !APRES.includes(k)).pop(); pistes = false; } // cet écran ne montre pas le texte : retour à la dernière étape qui le montre
     sec = L.ou[d.aller]; actif = null; rendre(); return document.getElementById(d.aller).scrollIntoView({ block:'start' }); }
   if (d.act === 'prec' || d.act === 'suiv') { const l = liste(), i = l.findIndex(p => p.id === actif), q = l[i + (d.act === 'suiv' ? 1 : -1)]; return q && viser(q.id); }
   if (d.modif) { edition = d.modif; nouvelles = []; grille = null; brut = false; return rendre(); }
+  if (d.act === 'formule') { paletteOuverte = !paletteOuverte; $('#palette').hidden = !paletteOuverte; b.setAttribute('aria-pressed', paletteOuverte); return saisie().focus(); }
   if (d.mise) { // entoure la sélection de * ou ** (ou la retire si elle y est déjà)
-    const i = $('.edit'), m = d.mise, a = i.selectionStart, z = i.selectionEnd, v = i.value, x = v.slice(a, z);
+    const i = saisie(), m = d.mise, a = i.selectionStart, z = i.selectionEnd, v = i.value, x = v.slice(a, z);
     if (a === z) return i.focus();
     const deja = x.startsWith(m) && x.endsWith(m) && x.length >= 2 * m.length;
-    i.setRangeText(deja ? x.slice(m.length, x.length - m.length) : m + x + m, a, z, 'select'); return i.focus();
+    i.setRangeText(deja ? x.slice(m.length, x.length - m.length) : m + x + m, a, z, 'select'); return ecrit(i);
   }
   if (d.act === 'titre-avant') { // titre absent du texte (« Introduction ») : même niveau que le titre qui précède, à changer ensuite au menu de style
     const bl = L.sections.flatMap(x => x.blocs).find(x => x.id === d.bloc), texte = await demander('Titre à ajouter avant ce paragraphe', 'Ajouter le titre');
@@ -805,10 +834,10 @@ document.addEventListener('click', async e => {
     if (d.act === 'supprimer') sel = []; return rendre();
   }
   if (d.act === 'note-ajouter') { // appel de note à l'endroit du curseur ; son texte est enregistré avec le paragraphe
-    const i = $('.edit'), a = i.selectionEnd; // le curseur, avant que la fenêtre ne prenne la main
+    const i = saisie(), a = i.selectionEnd; // le curseur, avant que la fenêtre ne prenne la main
     const texte = await demander('Texte de la note', 'Ajouter la note', true); if (!texte?.trim()) return i.focus();
     const label = L.prochaine_note + nouvelles.length;
-    nouvelles.push({ label, texte }); i.setRangeText(`[^${label}]`, a, a, 'end'); return i.focus();
+    nouvelles.push({ label, texte }); i.setRangeText(`[^${label}]`, a, a, 'end'); return ecrit(i);
   }
   if (d.act === 'note-enregistrer' || d.act === 'note-supprimer') {
     if (d.act === 'note-supprimer' && !confirm('Supprimer cette note et son appel dans le texte ?')) return;
@@ -833,6 +862,8 @@ document.addEventListener('click', async e => {
   }
   if (d.act === 'etape-suiv' || d.act === 'etape-prec') { const k = Object.keys(L.etapes); etape = k[k.indexOf(etape) + (d.act === 'etape-suiv' ? 1 : -1)]; actif = null; pistes = false; rendre(); return suivant(); }
   if (d.retirer) { if (!confirm('Retirer « ' + d.titre + ' » de la liste ?\nIl n’est pas effacé : « Livres retirés », en bas de cette page, permet de le remettre.')) return; if (await poster('/api/supprimer-livre', { nom:d.retirer })) { rendre(); dire('Livre retiré.'); } return; }
+  if (d.charteSupprimer) { const c = L.chartes.find(x => x.nom === d.charteSupprimer), nom = c.description.split(' :')[0] || c.nom;
+    if (confirm(`Supprimer votre charte « ${nom} » ?`) && await poster('/api/supprimer-charte', { nom:c.nom })) dire(`Charte « ${nom} » supprimée.`); return rendre(); }
   if (d.act === 'vider-corbeille') { const n = L.corbeille.length;
     if (!confirm(`Effacer pour de bon ${n > 1 ? `les ${n} livres retirés` : 'le livre retiré'} ?\n\n${L.corbeille.map(l => '• ' + l.titre).join('\n')}\n\nTexte, réponses et sauvegardes compris : impossible de revenir en arrière.`)) return;
     if (await poster('/api/vider-corbeille', {})) dire('Corbeille vidée.'); return rendre(); }
@@ -876,7 +907,7 @@ document.addEventListener('click', async e => {
     return $('#dlg').showModal(); }
   if (d.noteAller) { const n = d.noteAller, k = L.sections.findIndex(s => s.blocs.some(b => b.md.includes(`[^${n}]`)));
     if (k < 0) return; $('#dlg').close();
-    if (etape === 'mise') etape = Object.keys(L.etapes)[0];
+    if (ECRANS.includes(etape)) etape = Object.keys(L.etapes)[0];
     const id = L.sections[k].blocs.find(b => b.md.includes(`[^${n}]`)).id; sec = k; actif = null; sel = [id]; retourNotes = n; rendre();
     return document.getElementById(id)?.scrollIntoView({ block:'center' }); }
   if (d.act === 'historique') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Modifications du texte</h2><p class="detail">La plus récente en haut. En annuler une ne touche pas aux autres.</p>`
@@ -898,8 +929,8 @@ document.addEventListener('click', async e => {
   if (d.act === 'apercu' || d.act === 'apercu-livre') return apercu(d.act === 'apercu-livre');
   if (d.ouvrir) { if (await poster('/api/ouvrir', { nom:d.ouvrir })) { etape = null; sec = 0; actif = null; rendre(); suivant(); } return; }
   if (d.accueil) { ongletAccueil = d.accueil; return rendre(); }
-  if ('fil' in d) { ongletAccueil = d.fil; await poster('/api/accueil', {}); edition = null; retourNotes = null; return rendre(); }
-  if (d.act === 'atelier' || d.atelier) { if (await poster('/api/atelier', d.atelier ? { charte:d.atelier } : {})) { etape = 'mise'; sec = 0; actif = null; rendre(); } return; }
+  if ('fil' in d) { cochees = null; ongletAccueil = d.fil; await poster('/api/accueil', {}); edition = null; retourNotes = null; return rendre(); }
+  if (d.act === 'atelier' || d.atelier) { cochees = null; if (await poster('/api/atelier', d.atelier ? { charte:d.atelier } : {})) { etape = 'mise'; sec = 0; actif = null; rendre(); } return; }
   if (d.act === 'nouveau') { if (await poster('/api/nouveau', { nom:$('#nouveau').value })) { etape = null; sec = 0; actif = null; rendre(); await preparer(true); if (T.vues) visite(new Set(['bienvenue', 'creer'])); } return; } // visite en cours : elle reprend au début pour ce livre
   if (d.act === 'exemple') { if (await poster('/api/nouveau', { exemple:true })) { etape = null; sec = 0; actif = null; rendre(); if (T.vues) visite(new Set(['bienvenue', 'creer'])); } return; }
   if (d.act === 'preparer') return preparer(false);
@@ -943,8 +974,9 @@ document.addEventListener('click', async e => {
   }
   if (d.act === 'fascicule') { const c = $$('input[name=fasc]:checked').map(x => x.value); if (!c.length) return dire('Cochez au moins une charte.');
     if (await poster('/api/fascicule', { chartes:c, section:sec })) return reglages(); return; }
-  if (d.act === 'comparer-chartes' || d.act === 'couverture' || d.act === 'pages') { if (await poster({ couverture: '/api/couverture', pages: '/api/pages' }[d.act] || '/api/comparer-chartes', {})) return reglages(); return; }
-  if (d.act === 'toutes-chartes') { toutesChartes = !toutesChartes; return reglages(); }
+  if (d.act === 'comparer-chartes') { const c = $$('input[name=fasc]:checked').map(x => x.value); if (!c.length) return dire('Cochez au moins une charte.');
+    if (await poster('/api/comparer-chartes', { chartes:c })) return reglages(); return; }
+  if (d.act === 'couverture' || d.act === 'pages') { if (await poster({ couverture: '/api/couverture', pages: '/api/pages' }[d.act], {})) return reglages(); return; }
   if (d.act === 'comparer') return comparer();
   if (d.act === 'valider') { await poster('/api/titres', {}); $('#dlg').close(); dire('Titres validés.', LOT); return suivant(); }
   if (d.act === 'pistes-non') { pistes = false; return suivant(); }
@@ -994,7 +1026,7 @@ function trouver() { // après chaque frappe ou remplacement ; le compteur dit o
 function allerA(k) {
   if (!C.liste.length) return;
   C.i = (k + C.liste.length) % C.liste.length; const m = C.liste[C.i];
-  if (etape === 'mise') etape = Object.keys(L.etapes)[0];
+  if (ECRANS.includes(etape)) etape = Object.keys(L.etapes)[0];
   sec = m.sec; actif = null; sel = [m.id]; rendre();
   document.getElementById(m.id)?.scrollIntoView({ block:'center' });
 }
@@ -1014,7 +1046,7 @@ function surligner() { // à chaque affichage (le texte a pu changer : Ctrl+Z…
       n.replaceWith(f); });
   });
 }
-document.addEventListener('input', e => { if (e.target.id === 'c-q') { C.i = -1; trouver(); if (etape !== 'mise') texte(); } }); // texte() : surligner
+document.addEventListener('input', e => { if (e.target.id === 'c-q') { C.i = -1; trouver(); if (!ECRANS.includes(etape)) texte(); } }); // texte() : surligner
 // le paragraphe (id de bloc) où commence une modification de l'historique, et sa section en clair
 const blocDe = h => Object.keys(L.ou).filter(i => i.startsWith(h.fichier + ':') && Number(i.split(':').pop()) <= h.ligne).sort((a, b) => b.split(':').pop() - a.split(':').pop())[0];
 const ou = h => { const id = blocDe(h); return id ? `dans « ${L.sections[L.ou[id]].nom} »` : ''; };
@@ -1022,11 +1054,16 @@ const resume = h => (h.quoi[0].toLowerCase() + h.quoi.slice(1)) + (h.detail ? ' 
 // formule perdue à l'import : son repère (invisible) devient une marque à sa place dans le texte, qui montre ce qu'on tape dans la bulle
 // shortcut: le rang compte les repères d'une LIGNE ; un paragraphe sur plusieurs lignes avec plusieurs repères peut les mélanger, à revoir si ça arrive
 function formules(b) {
-  const ps = L.points.filter(p => p.bloc === b.id && p.rang !== undefined && !fait(p));
+  const ps = L.points.filter(p => p.bloc === b.id && p.rang !== undefined && !p.question.startsWith('Formule en image') && !fait(p));
   const reperes = b.html.match(new RegExp(L.manque, 'g')) || [];  // repère simple, ou avec l'image d'origine (« : originaux/3.png »)
-  return !ps.length ? b.html : b.html.split(new RegExp(L.manque)).map((m, k) => !k ? m : ((p => p ? `<mark class="formule" data-f="${ech(p.id)}">${ech(p.valeur || p.champ?.valeur || 'formule à écrire')}</mark>` : reperes[k - 1])(ps.find(p => p.rang === k - 1))) + m).join('');
+  return barres(!ps.length ? b.html : b.html.split(new RegExp(L.manque)).map((m, k) => !k ? m : ((p => p ? `<mark class="formule" data-f="${ech(p.id)}">${ech(p.valeur || p.champ?.valeur || 'formule à écrire')}</mark>` : reperes[k - 1])(ps.find(p => p.rang === k - 1))) + m).join(''));
 }
-const majFormule = i => { const c = i.closest('[data-pt]'); if (c) brouillons[c.dataset.pt] = i.value; const m = c && document.querySelector(`mark[data-f="${CSS.escape(c.dataset.pt)}"]`); if (m) m.textContent = i.value.trim() || 'formule à écrire'; };
+const majFormule = i => { const c = i.closest('[data-pt]'); if (c) brouillons[c.dataset.pt] = i.value; const m = c && document.querySelector(`mark[data-f="${CSS.escape(c.dataset.pt)}"]`); if (m) m.innerHTML = barres(ech(i.value.trim() || 'formule à écrire')); };
+function insererBarre(i) { // {a//b} : un « 1/2 » choisi devient une fraction ; d'autres mots choisis, son numérateur ; puis le curseur va à la partie vide
+  const a = i.selectionStart ?? i.value.length, z = i.selectionEnd ?? a, x = i.value.slice(a, z).trim(), m = x.match(/^([^\/]+)\/([^\/]+)$/);
+  const t = m ? `{${m[1].trim()}//${m[2].trim()}}` : `{${x}//}`; i.setRangeText(t, a, z); i.focus();
+  const c = a + (m ? t.length : x ? t.length - 1 : 1); i.setSelectionRange(c, c);
+}
 document.addEventListener('input', e => e.target.matches('.champ') && majFormule(e.target));
 function montrer(h, m) { // après annuler / rétablir : va au paragraphe touché, le surligne un instant et dit ce qui a changé
   const id = blocDe(h);
@@ -1048,6 +1085,7 @@ document.addEventListener('change', async e => {
     const ok = S.length === 1 ? await poster('/api/style', { bloc:S[0].id, ancien:S[0].md, style })
       : await poster('/api/plusieurs', { action:'style', style, blocs:S.map(x => ({ bloc:x.id, ancien:x.md })) });
     if (ok) dire(S.length === 1 ? 'Style modifié.' : `Style de ${S.length} paragraphes modifié (Ctrl+Z pour annuler).`); return rendre(); }
+  if (e.target.name === 'fasc') { cochees = $$('input[name=fasc]:checked').map(x => x.value); return; }
   if (e.target.name === 'charte') return regler('style', e.target.value);
   if (['p-reliure'].includes(e.target.id)) return majPreparer(e);
   if (e.target.id === 'r-papier') return regler('papier', e.target.value);
@@ -1069,7 +1107,7 @@ document.addEventListener('mousedown', e => { if (e.shiftKey && e.target.closest
 // première pas encore vue dont l'écran et la cible sont affichés ; sinon aucune. Elle est vue quand l'action décrite est faite (fini) ou
 // par « Suivant » (« Compris » s'il y a une action à faire : la bulle se cache). fen : bulle d'une fenêtre ouverte. Les bulles vues : localStorage (propre au navigateur), « fini » après la dernière ou
 // « Terminer » ; tout recommence depuis l'Aide ou l'accueil, et pour un nouveau livre tant que la visite n'est pas terminée.
-const faites = () => L.points.filter(fait).length, relecture = () => L.sections?.length && etape !== 'mise' && !APRES.includes(etape);
+const faites = () => L.points.filter(fait).length, relecture = () => L.sections?.length && !ECRANS.includes(etape) && !APRES.includes(etape);
 const VISITE = [
   // accueil
   { id:'bienvenue', nu:true, cible:'.onglets-r', quand:() => L.accueil && ongletAccueil === 'livres', fini:() => !L.accueil, titre:'Bienvenue dans Editorium',
@@ -1104,16 +1142,18 @@ const VISITE = [
   { id:'mise', cible:'#etapes [data-etape=mise]', quand:relecture, fini:() => etape === 'mise', titre:'Puis l’aspect du livre',
     texte:'Quand la relecture vous convient, cliquez ici. « Compris » cache cette bulle : la visite reprendra quand vous ouvrirez « Mise en page ».' },
   // mise en page (ses éléments arrivent après la lecture des réglages)
-  { id:'charte', cible:'#colonne .general > div:nth-child(2)', quand:() => etape === 'mise' && !L.atelier, titre:'1. La charte',
-    texte:'Elle fixe la police, les marges et les titres. Pour choisir : comptez les pages avec chaque charte, ou imprimez un petit fascicule d’essai.' },
-  { id:'reglages', cible:'#colonne .general > div:nth-child(3)', quand:() => etape === 'mise' && !L.atelier, titre:'2 et 3. Format et pages de début',
-    texte:'Le format, ce qui s’écrit en haut des pages, la page de titre, les mentions légales. Facultatif : les valeurs de départ donnent déjà un livre correct.' },
-  { id:'pdf', cible:'#colonne [data-act=pdf-livre]', quand:() => etape === 'mise' && !L.atelier, fini:() => /^PDF du livre/.test($('#dlg[open] h2')?.textContent || ''), titre:'4. Le PDF du livre',
-    texte:'Cliquez ici, puis sur « Générer », pour composer le livre entier (une à quelques minutes). Vous pouvez le refaire autant de fois que vous voulez ; s’il reste des questions, il est dit provisoire.' },
+  { id:'charte', cible:'#colonne [data-onglet-r=charte]', quand:() => etape === 'mise' && !L.atelier, titre:'1. La charte',
+    texte:'Elle fixe l’organisation de la page : place des titres, numéros, notes. Un clic suffit pour en changer ; « Comparer des chartes » compte leurs pages ou imprime un petit fascicule d’essai.' },
+  { id:'reglages', cible:'#colonne [data-groupe-r=Texte]', quand:() => etape === 'mise' && !L.atelier, titre:'2 et 3. L’essentiel et les pages de début',
+    texte:'Le format, la taille du texte, l’interligne, les marges ; puis la page de titre et les mentions légales. Facultatif : les valeurs de départ donnent déjà un livre correct.' },
+  { id:'vers-pdf', cible:'#etapes [data-etape=pdf]', quand:() => etape === 'mise' && !L.atelier, fini:() => etape === 'pdf', titre:'Ensuite, le PDF',
+    texte:'Quand l’aspect vous convient, cliquez ici pour fabriquer un premier PDF, dit provisoire.' },
+  { id:'pdf', cible:'#colonne [data-act=pdf-livre]', quand:() => etape === 'pdf', fini:() => /^PDF du livre/.test($('#dlg[open] h2')?.textContent || ''), titre:'Le PDF provisoire',
+    texte:'Cliquez ici, puis sur « Générer », pour composer le livre entier (une à quelques minutes). Vous pouvez le refaire autant de fois que vous voulez.' },
   { id:'resultat', fen:true, cible:'a[download="livre.pdf"]', fini:() => !$('#dlg').open, titre:'Votre livre',
-    texte:'Parcourez-le, puis « Télécharger le PDF » : c’est le fichier à donner à l’imprimeur. Fermez ensuite cette fenêtre.' },
-  { id:'apres', cible:'#etapes [data-etape=pages], #etapes [data-etape=courants]', quand:t => etape === 'mise' && !L.atelier && t.vues.has('pdf'), titre:'Après le PDF',
-    texte:'Ici, les petits défauts que seul le PDF révèle (facultatif). Les mesures et le gabarit de la couverture sont au point 5 de cette page.' },
+    texte:'Parcourez-le. « Télécharger le PDF » l’enregistre : la version finale est le fichier à donner à l’imprimeur. Fermez ensuite cette fenêtre.' },
+  { id:'apres', cible:'#etapes [data-etape=courants]', quand:t => etape === 'pdf' && t.vues.has('pdf'), titre:'Les finitions',
+    texte:'Ici, les défauts que seul le PDF révèle, comme un titre trop long pour le haut des pages. Une fois réglés, refaites le PDF : c’est le PDF final.' },
   { id:'fin', cible:'[data-act=aide]', quand:t => !L.accueil && !L.atelier && t.vues.has('apres'), titre:'C’est tout !',
     texte:'L’aide, le guide complet, « Signaler un problème » et cette visite se retrouvent ici. Bonne édition !' },
 ];
@@ -1133,7 +1173,7 @@ function tuto() {
   const hote = v.fen ? dlg : document.body; if (el.parentNode !== hote) hote.append(el); // une fenêtre ouverte passe devant toute la page
   if (!v.nu) c.classList.add('tuto-cible'); // nu : message général, rien à montrer du doigt
   if (T.v !== v) { T.v = v; T.base = faites(); T.etape = etape; c.scrollIntoView({ block:'nearest' });
-    el.innerHTML = `<small>Visite guidée · ${VISITE.indexOf(v) + 1} / ${VISITE.length}</small><strong style="display:block">${v.titre}</strong><p>${v.texte}</p>`
+    el.innerHTML = `<small>Visite guidée · ${T.vues.size + 1}</small><strong style="display:block">${v.titre}</strong><p>${v.texte}</p>`
       + `<div class="actions"><button class="lien" data-tuto="fin">Terminer la visite</button><button data-tuto="suiv">${v.id === 'fin' ? 'Fin' : v.fini ? 'Compris' : 'Suivant'}</button></div>`; }
   el.hidden = false;
   const r = c.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, H = innerHeight, W = innerWidth;

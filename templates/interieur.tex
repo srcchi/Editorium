@@ -72,6 +72,8 @@
 % suspendue le temps du titre, sans groupe (le titre règle des choses pour le paragraphe qui suit).
 % Numéro de chapitre dans la marge extérieure (numbers.chapter.line: margin) : à droite sur une page de droite, à gauche sur une page de gauche.
 \newcommand\numeroenmarge[1]{\leavevmode\smash{\makebox[\textwidth][l]{\if@twoside\ifodd\c@page\hspace*{\textwidth}\rlap{\hspace*{4mm}#1}\else\llap{#1\hspace*{4mm}}\fi\else\hspace*{\textwidth}\rlap{\hspace*{4mm}#1}\fi}}}
+% Fraction à barre ({a//b} dans le texte) : police du livre, trois quarts du corps courant ; une fraction dans une fraction rétrécit encore ; les filets de largeur nulle écartent les chiffres de la barre
+\DeclareRobustCommand\barre[2]{\leavevmode{\dimen@\f@size pt\dimen@.75\dimen@\edef\@tempa{\strip@pt\dimen@}\fontsize{\@tempa}{\@tempa}\selectfont$\frac{\hbox{\vrule width0pt height.82em depth.14em#1}}{\hbox{\vrule width0pt height.76em#2}}$}}
 \newcommand\sansnumero{\xdef\numeroavant{\the\c@secnumdepth}\setcounter{secnumdepth}{-2}}
 \newcommand\finsansnumero{\setcounter{secnumdepth}{\numeroavant}}
 \newcommand\avanttableau[1]{\par\begingroup\dimen@#1\baselineskip\advance\dimen@\pagetotal\ifdim\dimen@>\pagegoal\vfil\penalty-\@M\fi\endgroup}

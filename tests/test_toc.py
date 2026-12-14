@@ -98,3 +98,17 @@ def test_invalid_toc_config(tmp_path):
 def test_no_empty_toc_page(tmp_path):
     cfg = load_config(_pub(tmp_path))
     assert "\\tableofcontents" in render_tex(cfg, "\\chapter{Un}") and "\\tableofcontents" not in render_tex(cfg, "Texte sans titre.")
+
+
+def test_long_toc_at_the_start_has_the_right_pages_at_once(tmp_path):
+    """Marge intérieure fixe (donc pas d'autre recomposition) et table de plus de 2 pages : elle décale les chapitres à la 2e passe."""
+    pub = tmp_path / "p"
+    (pub / "source").mkdir(parents=True), (pub / "config").mkdir()
+    (pub / "config" / "publication.yaml").write_text("title: T\nauthor: A\nmargins_mm: {inner: 17}\ntoc: {position: start, depth: section}\n", encoding="utf-8")
+    (pub / "source" / "t.md").write_text("\n\n".join(f"# Chapitre {c}\n\n" + "\n\n".join(f"## Section {c}.{s}\n\nTexte." for s in range(12)) for c in "ABCDEFGH"), encoding="utf-8")
+    with pymupdf.open(build(pub)) as doc:
+        toc = [i for i, p in enumerate(doc) if re.search(r"(\. ){5}", p.get_text())]
+        assert len(toc) > 2
+        real = next(i for i in range(toc[-1] + 1, len(doc)) if "Chapitre H" in doc[i].get_text())
+        said = re.search(r"Chapitre H[\s.]*(\d+)", "\n".join(doc[i].get_text() for i in toc))[1]
+    assert int(said) == real + 1

@@ -1,13 +1,10 @@
 """.odt "à plat" -> Markdown, par règles simples, sans LLM.
 
-Sert à produire le corpus de test. Les titres détectés sont des HEURISTIQUES, pas une vérité terrain.
-Usage : importers/odt.py original.odt texte.md [--skip N] [--toc | --native]
-(N = paragraphes de page de titre à ignorer ; --toc : titres tirés de la table des matières du texte ;
---native : titres = vrais titres du document (<text:h>), tout ce qui précède le premier titre est ignoré)
+Les titres détectés sont des HEURISTIQUES, pas une vérité terrain, sauf `convert_native` : vrais titres du document (<text:h>), tout ce qui
+précède le premier titre est ignoré.
 """
 import html
 import re
-import sys
 import zipfile
 
 END = ".?!»”…)"  # fin de phrase : un titre est précédé d'un paragraphe qui finit ainsi
@@ -423,7 +420,8 @@ def is_caps(p):
 
 
 def md_escape(p):
-    p = re.sub(r"([\\*_`])", r"\\\1", p).replace("\x03\x02", "")
+    # « < » devant une lettre (ou seul au bout) : sinon lu comme une balise HTML, et perdu ; les repères <!-- image … --> restent
+    p = re.sub(r"([\\*_`]|<(?!!-- image ou équation absente)(?=[A-Za-z/!?]|$))", r"\\\1", p).replace("\x03\x02", "")
     edge = r"((?:\[\^\d+\]|\\.|[^\w\\\x03])*)"  # ponctuation, espaces et appels de note restent hors de `*…*` (sinon Markdown ne le reconnaît pas)
     p = re.sub(f"\x02{edge}([^\x03]*?){edge}\x03", lambda m: m[1] + (f"*{m[2]}*" if m[2] else "") + m[3], p)
     return re.sub(r"^(\d+)([.)])", r"\1\\\2", re.sub(r"^([#>+-])", r"\\\1", p))
@@ -600,41 +598,3 @@ def convert_native(paras, skip=0):
 
 def _key(t):
     return re.sub(r"\s+", " ", t.replace(" ", " ").replace("­", "")).strip().casefold()
-
-
-def convert_toc(paras, skip=0):
-    """Mode --toc : les titres sont ceux de la table des matières (lignes finissant par un numéro de page),
-    retrouvés dans le corps du texte ; la table elle-même est retirée. Plus fiable que les heuristiques."""
-    paras = paras[skip:]
-    start = next(i for i, p in enumerate(paras) if p.lower().startswith("table des mati"))
-    toc, i = [], start + 1
-    while i < len(paras) and re.search(r"\s\d{1,4}$", paras[i]):
-        toc.append(re.sub(r"\s*\d{1,4}$", "", paras[i]).strip())
-        i += 1
-    levels, chapter_seen = {}, False
-    for t in toc:  # « 3. TITRE », « APPENDICE… » et les titres avant le 1er chapitre : niveau 1 ; le reste : niveau 2
-        numbered = bool(re.match(r"^(\d+|[IVXL]+)\. ", t)) or t.upper().startswith("APPENDICE")
-        levels[_key(t)] = 1 if numbered or not chapter_seen else 2
-        chapter_seen = chapter_seen or numbered
-    out, found = [], set()
-    for p in paras[:start] + paras[i:]:
-        k = _key(p)
-        if k in levels and k not in found:
-            found.add(k)
-            out.append("#" * levels[k] + " " + md_escape(p))
-        else:
-            out.append(md_escape(p))
-    missing = [t for t in toc if _key(t) not in found]
-    return "\n\n".join(out) + "\n", {"titres": len(found), "dans_la_table": len(toc), "introuvables": missing}
-
-
-if __name__ == "__main__":
-    skip = int(sys.argv[sys.argv.index("--skip") + 1]) if "--skip" in sys.argv else 0
-    conv = convert_toc if "--toc" in sys.argv else convert_native if "--native" in sys.argv else convert
-    notes = []
-    md, stats = conv(list(paragraphs(sys.argv[1], notes, "--native" in sys.argv)), skip)
-    if notes:  # définitions en fin de fichier (syntaxe Markdown `[^n]: texte`)
-        md += "\n" + "\n".join(f"[^{i}]: {md_escape(t)}" for i, t in enumerate(notes, 1)) + "\n"
-        stats["notes"] = len(notes)
-    open(sys.argv[2], "w", encoding="utf8").write(md)
-    print(stats)

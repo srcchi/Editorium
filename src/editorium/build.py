@@ -1,9 +1,11 @@
 """Chaîne : dossier de publication -> LaTeX -> PDF -> dimensions de couverture."""
 import math
+import os
 import re
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import yaml
@@ -14,7 +16,7 @@ from .cover import cover_dimensions, inner_margin_mm
 from .cover_svg import template_svg
 from .mdtex import LINE_CHARS, citations, escape, md_to_tex
 from .rubriques import answers
-from .validator import short_pages, validate
+from .validator import validate
 
 ROOT = Path(__file__).resolve().parents[2]  # shortcut: suppose une install editable (styles/ et templates/ à la racine)
 # Chartes créées par l'utilisateur (interface : « Enregistrer comme nouvelle charte ») : hors du programme, gardées d'une version à l'autre
@@ -27,7 +29,9 @@ def style_file(name: str) -> Path:
     return own if own.is_file() else USER_STYLES / f"{name}.yaml"
 
 
-BASE_STYLES = ("defaut", "litteraire", "moderne", "sobre")  # chartes proposées d'abord, d'allures bien distinctes (choix de l'utilisateur, 2026-12-12)
+# Les 6 organisations de page proposées (choix de l'utilisateur, 2026-12-14) ; lettrine, ⁂ et notes en marge sont des options de « L'essentiel ».
+# Les autres fichiers de styles/ servent aux livres qui les utilisent déjà.
+BASE_STYLES = ("defaut", "litteraire", "roman", "sobre", "repere", "moderne")
 
 
 def style_names() -> list[str]:
@@ -42,6 +46,22 @@ def _merge(base: dict, over: dict) -> dict:
     for k, v in over.items():
         base[k] = _merge(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
     return base
+
+
+def write(path: Path, text: str) -> None:
+    """Écrit un fichier du livre d'un coup : à côté, puis mis à sa place. Une coupure en route laisse l'ancien entier, jamais un texte tronqué."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    for _ in range(10):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:  # Windows : fichier ouvert un instant par un autre programme (antivirus, synchronisation)
+            time.sleep(0.05)
+    path.write_text(text, encoding="utf-8", newline="\n")  # gardé ouvert plus longtemps : écrit sur place, refusé s'il est verrouillé
+    tmp.unlink()
 
 
 def _yaml(path: Path) -> dict:
@@ -62,6 +82,13 @@ def _load_printing(profile: str) -> dict:
     return printing
 
 
+def apply_density(cfg: dict, density) -> None:
+    """Densité : l'interligne de la charte, resserré ou aéré."""
+    factor = (cfg.get("density_leading") or {}).get(density)
+    if factor:
+        cfg["font"]["leading"] = round(max(1.1, cfg["font"]["leading"] * factor), 2)
+
+
 def load_config(pub: Path, style: str | None = None, profile: str | None = None, follow_format: bool = True) -> dict:
     """Styles : defaut -> <style> -> publication.yaml. Impression : profiles/defaut -> <profil> -> `printing:`.
     `margins_follow_format` : marges écrites pour l'A5, mises à l'échelle du format (sauf `follow_format=False` : valeurs écrites)."""
@@ -74,9 +101,7 @@ def load_config(pub: Path, style: str | None = None, profile: str | None = None,
         if not path.is_file():
             raise SystemExit(f"Style inconnu : {style!r}. Styles disponibles : {', '.join(style_names())}")
         cfg = _merge(cfg, _yaml(path))
-    factor = (cfg.get("density_leading") or {}).get(own.get("density", cfg.get("density")))
-    if factor:  # densité : l'interligne de la charte, resserré ou aéré ; celui écrit dans le livre (fusionné ensuite) l'emporte
-        cfg["font"]["leading"] = round(max(1.1, cfg["font"]["leading"] * factor), 2)
+    apply_density(cfg, own.get("density", cfg.get("density")))  # l'interligne écrit dans le livre (fusionné ensuite) l'emporte
     profile = profile or own.get("profile", "defaut")
     cfg["printing"] = _load_printing(profile)
     binding = (own.get("printing") or {}).get("binding", cfg["printing"]["binding"])
@@ -149,6 +174,8 @@ def _headings_tex(cfg: dict, specs: dict) -> tuple[str, dict]:
             lines.append(f"\\renewcommand\\the{name}{{\\{num['style']}{{{name}}}}}")
             label = f"\\the{name}".join(escape(x) for x in num["label"].split("{n}"))
         place = (num or {}).get("line")
+        if place == "margin":  # le numéro seul : « Chapitre I » en grand ne tiendrait pas dans la marge
+            label = f"\\the{name}"
         own, sep = place in ("own", "margin"), "1ex"
         shape = "[display]" if own else "[block]" if name == "chapter" else ""
         label = (label if num else f"\\the{name}") + ("" if own else "\\quad")
@@ -392,10 +419,10 @@ def _pdf_pages(pdf: Path) -> int:
 
 
 def _compile_book(out: Path, tex: Path, cfg: dict, bar: _Bar | None = None) -> None:
-    """Compile ; avec une table des matières, une 2e passe lui fait lire les numéros de page de la 1re, sauf si la passe n'a pas changé
-    la table (`.toc` identique avant et après : ses numéros étaient déjà les bons, comme quand on recompose un livre)."""
+    """Compile ; avec une table des matières, recommence tant que la passe change la table (`.toc`) : la 2e lui fait lire les numéros de
+    page de la 1re, une 3e les corrige quand la table, devenue plus longue, a décalé les chapitres. Table inchangée : numéros justes, on s'arrête."""
     toc = out / "interieur.toc"
-    for _ in range(2 if cfg["toc"]["position"] != "none" else 1):
+    for _ in range(4 if cfg["toc"]["position"] != "none" else 1):
         before = toc.read_bytes() if toc.is_file() else None
         _compile(out, tex, bar and bar.page)
         if bar:
@@ -607,9 +634,7 @@ def build(pub, style: str | None = None, profile: str | None = None, progress=No
         pages, rect = len(doc), doc[0].rect
         issues = validate(doc, (out / "interieur.log").read_text(encoding="utf-8", errors="replace"),
                           "\n".join(typed_numbers(x, cfg) for x in sources), cfg)  # les titres tels que composés
-        short = short_pages(doc, cfg) if cfg["ragged_bottom"] else []  # questions de la relecture (revision._short_pages)
     issues += image_issues(sources, files, (cfg["page"]["width_mm"] - m["inner"] - m["outer"]) / 10, cfg["quality"]["min_image_dpi"])
-    (out / "pages_courtes.yaml").write_text(yaml.safe_dump(short, allow_unicode=True, sort_keys=False), encoding="utf-8")
     log = (out / "interieur.log").read_text(encoding="utf-8", errors="replace")
     (out / "titres_courants.yaml").write_text(yaml.safe_dump(long_heads(log, heads["found"], cfg), allow_unicode=True, sort_keys=False),
                                               encoding="utf-8")  # questions de la relecture (revision._long_heads)
