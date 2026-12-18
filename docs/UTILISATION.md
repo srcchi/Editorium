@@ -88,8 +88,8 @@ explicitement : `python main.py revision <dossier> --accepter ID [ID…] --motif
 (écrit `config/revision.yaml`, à versionner avec le livre). Rien n'est jamais corrigé en silence.
 
 La même relecture s'ouvre dans le navigateur : `python main.py interface chemin/MaPublication` (serveur local, sans internet ;
-Ctrl+C pour l'arrêter). Plan du livre, texte section par section, points en bulles, par étapes : Titres (dont la
-comparaison avec la table des matières), Titres à confirmer, Listes, Tableaux et formules (dont « Titre du tableau ? » ; une ligne déjà demandée dans « Titres à confirmer », où « Titre du tableau » est proposé, ne l'est pas une seconde fois), Titre, auteur, papier,
+Ctrl+C pour l'arrêter). Plan du livre, texte section par section, points en bulles, par étapes : Structure (écran à part : parties ou
+chapitres, titres à vérifier tous ensemble, liste modifiable de tous les titres), Listes, Tableaux et formules (dont « Titre du tableau ? » ; une ligne déjà demandée dans « Structure », où « Titre du tableau » est proposé, ne l'est pas une seconde fois), Titre, auteur, papier,
 Finitions (après la génération du PDF du livre : titres trop longs pour le haut des pages ; ils ne bloquent pas la
 génération). Chaque paragraphe se modifie (✎), change de style (texte, citation, liste à puces ou numérotée, titre, titre du tableau voisin), se joint au
 suivant, se supprime, ou reçoit un titre avant lui (« ＋ Titre avant »). Le plan change le niveau ou la casse de plusieurs titres (« Première lettre seule en majuscule » : un titre tout en majuscules passe en minuscules, noms propres compris ; un titre qui a déjà des minuscules garde ses majuscules, « Lénine », « URSS »). « Rechercher » (ou Ctrl+F ; Ctrl+F une seconde fois : la recherche du navigateur) cherche un texte exact, majuscules comprises, dans tout le livre et ses notes, de paragraphe en paragraphe (Entrée, Maj+Entrée) ; « Remplacer ici » (le paragraphe surligné) ou « Tout remplacer », en une modification annulable (Ctrl+Z) ; appels de note et indications `<!-- … -->` ne sont jamais touchés, un mot à cheval sur de l'italique n'est pas trouvé. Chaque réponse s'applique

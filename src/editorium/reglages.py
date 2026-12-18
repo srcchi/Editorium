@@ -16,7 +16,8 @@ from .checkconfig import MARGIN_NOTES_MIN
 from .cover import inner_margin_mm
 
 KEYS = {"style": ["style"], "papier": ["printing", "interior", "paper"], "epaisseur": ["printing", "interior", "caliper_mm"],
-        "multiple": ["printing", "page_multiple"], "reliure": ["printing", "binding"], "recto": ["printing", "recto_only"]}
+        "multiple": ["printing", "page_multiple"], "reliure": ["printing", "binding"], "recto": ["printing", "recto_only"],
+        "haut": ["top_level"]}  # haut : les titres de niveau 1 sont des parties ou des chapitres
 # Reliures proposées à la création du livre (choix de l'utilisateur, 2026-12-11) : valeur de `printing.binding`, libellé.
 RELIURES = [["perfect", "Dos carré collé (livre)"], ["saddle", "Agrafée (brochure, jusqu'à 64 pages)"],
             ["spiral", "Spirale ou anneaux (mémoire, rapport)"], ["none", "Sans reliure (impression maison)"]]
@@ -104,6 +105,8 @@ def set_setting(pub, key: str, value) -> None:
             raise ValueError("Une feuille mesure entre 0,03 et 0,5 mm d'épaisseur.")
     if key == "reliure" and value not in dict(RELIURES):
         raise ValueError(f"Reliure inconnue : {value}")
+    if key == "haut" and value not in ("part", "chapter"):
+        raise ValueError("Partie ou chapitre ?")
     if key == "recto":
         value = bool(value)
     if key == "multiple":

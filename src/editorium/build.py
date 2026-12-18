@@ -418,19 +418,6 @@ def _pdf_pages(pdf: Path) -> int:
         return len(doc)
 
 
-def _compile_book(out: Path, tex: Path, cfg: dict, bar: _Bar | None = None) -> None:
-    """Compile ; avec une table des matières, recommence tant que la passe change la table (`.toc`) : la 2e lui fait lire les numéros de
-    page de la 1re, une 3e les corrige quand la table, devenue plus longue, a décalé les chapitres. Table inchangée : numéros justes, on s'arrête."""
-    toc = out / "interieur.toc"
-    for _ in range(4 if cfg["toc"]["position"] != "none" else 1):
-        before = toc.read_bytes() if toc.is_file() else None
-        _compile(out, tex, bar and bar.page)
-        if bar:
-            bar.end_pass(_pdf_pages(out / "interieur.pdf"))
-        if toc.is_file() and toc.read_bytes() == before:
-            break
-
-
 def table_line(cfg: dict) -> float:
     """Signes d'une ligne de tableau : 75 pour la charte par défaut au corps 0,85 (120 mm de texte, 11 pt), proportionnel à la largeur du
     texte et inverse du corps des tableaux. Marge intérieure `auto` comptée à son plancher (15 mm) : la tranche n'est pas encore connue."""
@@ -606,30 +593,31 @@ def build(pub, style: str | None = None, profile: str | None = None, progress=No
     papers = _yaml(ROOT / "profiles" / "papiers.yaml")
     m = cfg["margins_mm"]
     auto = m["inner"] == "auto"  # marge intérieure = extérieure + supplément de reliure selon l'épaisseur du livre
-    if auto:  # départ : le nombre de pages de la composition précédente (souvent le bon : une seule composition au lieu de deux)
-        m["inner"] = inner_margin_mm(_pdf_pages(pdf) if pdf.is_file() else 0, m["outer"], cfg["printing"], papers)
+    if auto:  # départ : les pages de la composition précédente (souvent les bonnes : une seule passe), sinon un ordre de grandeur, corrigé ensuite
+        m["inner"] = inner_margin_mm(_pdf_pages(pdf) if pdf.is_file() else _guess_pages("".join(sources)), m["outer"], cfg["printing"], papers)
     # repère : le PDF précédent s'il existe ; passes prévues : table des matières (x2) et marge recalculée une fois (x2)
     bar = _Bar(progress, _pdf_pages(pdf) if pdf.is_file() else _guess_pages("".join(sources)),
                (2 if cfg["toc"]["position"] != "none" else 1) * (2 if auto else 1)) if progress else None
-    converged = True
-    for _ in range(4):  # le nombre de pages dépend des marges : on recompose jusqu'à stabilité
-        tex.write_text(render_tex(cfg, body), encoding="utf-8")
-        _compile_book(out, tex, cfg, bar)
-        with pymupdf.open(pdf) as doc:
-            pages = len(doc)
-        missing = -pages % cfg["printing"]["page_multiple"]
-        if missing:  # contrainte de l'imprimeur : pages blanches en fin (les pages précédentes ne bougent pas)
-            tex.write_text(render_tex(cfg, body, missing), encoding="utf-8")
-            _compile_book(out, tex, cfg, bar)
-            with pymupdf.open(pdf) as doc:
-                pages = len(doc)
-        if not auto:
+    # Trois choses dépendent du nombre de pages, qui dépend d'elles : marge intérieure, pages blanches de l'imprimeur (en fin de livre) et
+    # numéros de la table des matières (chaque passe lit le `.toc` de la précédente). Chaque passe les corrige toutes ; fini quand rien ne bouge.
+    missing, converged, toc = 0, True, out / "interieur.toc"
+    for n in range(1, 11):
+        before = toc.read_bytes() if toc.is_file() else None
+        tex.write_text(render_tex(cfg, body, missing), encoding="utf-8")
+        _compile(out, tex, bar and bar.page)
+        total = _pdf_pages(pdf)
+        if bar:
+            bar.end_pass(total)
+        blank = -(total - missing) % cfg["printing"]["page_multiple"]
+        stable = blank == missing and (cfg["toc"]["position"] == "none" or not toc.is_file() or toc.read_bytes() == before)
+        if auto:
+            wanted = inner_margin_mm(total - missing + blank, m["outer"], cfg["printing"], papers)
+            converged = abs(wanted - m["inner"]) < 0.05
+            if not converged and n <= 5:  # ensuite la marge ne bouge plus : le livre hésite entre deux nombres de pages
+                m["inner"], stable = wanted, False
+        if stable:
             break
-        wanted = inner_margin_mm(pages, m["outer"], cfg["printing"], papers)
-        converged = abs(wanted - m["inner"]) < 0.05
-        if converged:
-            break
-        m["inner"] = wanted
+        missing = blank
     with pymupdf.open(pdf) as doc:
         pages, rect = len(doc), doc[0].rect
         issues = validate(doc, (out / "interieur.log").read_text(encoding="utf-8", errors="replace"),

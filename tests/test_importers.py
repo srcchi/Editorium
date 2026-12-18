@@ -547,10 +547,10 @@ def test_import_summary_in_plain_words():
                   ["page de titre non importée (7 lignes avant le premier titre) : L’IMPÉRIALISME / <!-- image ou équation absente : originaux/1.png -->",
                    "aucun titre natif ni table des matières : titres devinés par heuristique (peu fiable), à relire avec `revision`", TIP,
                    "titres : 40 sur 42 entrées de la table des matières du PDF retrouvées (niveau d'après leur retrait dans la table), 5 autres d'après la taille"])
-    assert out[0] == "Votre texte est importé. Trouvé : 11 titres, 119 notes de bas de page et 23 tableaux."
+    assert out[0] == "Trouvé : 11 titres, 119 notes de bas de page et 23 tableaux."
     assert "<!--" not in "".join(out) and "IMPÉRIALISME" not in "".join(out) and "revision" not in "".join(out)
-    assert out[1].startswith("La page de titre du fichier n'a pas été reprise") and "« Titres »" in out[2]
-    assert out[4] == "40 titres sur 42 retrouvés grâce à la table des matières du PDF, 5 autres devinés : à vérifier à l'étape « Titres »."
+    assert out[1].startswith("La page de titre du fichier n'a pas été reprise") and "« Structure »" in out[2]
+    assert out[4] == "40 titres sur 42 retrouvés grâce à la table des matières du PDF, 5 autres devinés : à vérifier à l'étape « Structure »."
 
 
 def test_docx_endnotes_and_content_controls_are_kept(tmp_path):
@@ -570,3 +570,13 @@ def test_docx_endnotes_and_content_controls_are_kept(tmp_path):
     md, stats, warn = convert(path)
     assert md == "Court.[^1][^2]\n\nMarx, 1867.\n\nEngels, 1878.\n\nSi a \\<b> c.\n\n[^1]: Fin.\n[^2]: Bas.\n"
     assert stats == {"notes": 2} and warn[0].startswith("page de titre")
+
+
+def test_title_and_author_are_guessed_or_left_empty(tmp_path):
+    from editorium.importers.oeuvre import guess
+    f = tmp_path / "x.txt"
+    page = lambda *l: ["page de titre non importée (3 lignes avant le premier titre) : " + " / ".join(l)]
+    assert guess(f, "", page("LA", "RÉVOLUTION", "PERMANENTE", "Léon Trotsky", "1928 - 1931")) == ("La révolution permanente", "Léon Trotsky")
+    assert guess(f, "", page("Les", "Leçons", "d'Octobre", "Lénine", "1924")) == ("Les Leçons d'Octobre", "Lénine")
+    assert guess(f, "Karl Marx\n\nFriedrich Engels\n\nLe manifeste\n\nTable des matières\n\nI 3", []) == ("Le manifeste", "Karl Marx, Friedrich Engels")
+    assert guess(f, "Un long paragraphe. " * 20, []) == ("", "")  # rien de sûr : rien

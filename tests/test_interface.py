@@ -408,8 +408,7 @@ def test_new_book_import_and_replacement_keep_the_old_text(tmp_path):
         assert status == 400 and sorted(p.name for p in (pub / "source").iterdir() if p.is_file()) == ["autre.md", "autre.txt"]
         assert len(anciens()) == 1
         assert _ask(s, "POST", "/api/importer", {"nom": "troisieme.txt", "donnees": txt("Trois.\n"), "remplacer": True})[0] == 200
-        assert anciens() == [["autre.md", "autre.txt"], ["livre.md", "livre.txt", "revision.yaml"]] or \
-            anciens() == [["livre.md", "livre.txt", "revision.yaml"], ["autre.md", "autre.txt"]]  # le premier texte rangé est gardé
+        assert anciens() == [["autre.md", "autre.txt", "revision.yaml"], ["livre.md", "livre.txt", "revision.yaml"]]  # le premier texte rangé est gardé
     finally:
         s.shutdown()
 
@@ -590,7 +589,7 @@ def test_books_can_be_put_in_the_bin_and_their_text_replaced_from_the_list(tmp_p
     try:
         donnees = base64.b64encode("Un texte.\n\nUn autre.\n".encode()).decode()
         status, body = _ask(s, "POST", "/api/importer-livre", {"nom": "b", "fichier": "t.txt", "donnees": donnees})[:2]
-        assert status == 200 and json.loads(body)["resume"][0].startswith("Votre texte est importé")
+        assert status == 200 and json.loads(body)["resume"][0] == "Aucun titre ni citation reconnus."
         assert (lib / "b" / "source" / "t.md").is_file()
         assert _ask(s, "POST", "/api/supprimer-livre", {"nom": "b"})[0] == 200 and list_books(lib) == []
     finally:
@@ -1205,3 +1204,42 @@ def test_own_style_is_deleted_only_when_no_book_uses_it(tmp_path):
     delete_style(tmp_path, "mienne")
     assert "mienne" not in build.style_names() and build.load_config(shop)["style"] == "defaut"
     assert (build.USER_STYLES / "_corbeille" / "mienne.yaml").is_file()
+
+
+def test_a_book_is_born_from_its_file_and_loads_step_by_step(tmp_path):
+    """Nouveau livre : fichier -> titre et auteur proposés puis confirmés (le dossier prend le titre) -> structure -> mise en page."""
+    import base64
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    s = serve(None, open_browser=False, library=lib)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    b64 = lambda x: base64.b64encode(x.encode()).decode()
+    livre = lambda: json.loads(_ask(s, "GET", "/api/livre")[1])
+    try:
+        assert _ask(s, "POST", "/api/nouveau-livre", {"fichier": "casse.odt", "donnees": b64("pas un odt")})[0] == 400
+        assert list(lib.iterdir()) == []  # import refusé : aucun livre vide ne reste
+        long = "Un vrai paragraphe de texte courant, assez long pour ne pas passer pour une ligne de la page de titre du livre."
+        assert _ask(s, "POST", "/api/nouveau-livre", {"fichier": "scan_01.txt", "donnees": b64(f"Karl Marx\n\nLe Capital\n\n1867\n\n{long}\n")})[0] == 200
+        b = livre()
+        assert b["chargement"] == 2 and b["propose"] == {"titre": "Le Capital", "auteur": "Karl Marx"} and b["import"]
+        assert _ask(s, "POST", "/api/oeuvre", {"titre": " ", "auteur": ""})[0] == 400 and livre()["chargement"] == 2
+        assert _ask(s, "POST", "/api/oeuvre", {"titre": "Le Capital : livre I", "auteur": ""})[0] == 200
+        b = livre()
+        assert (b["chargement"], b["titre"], b["auteur"]) == (3, "Le Capital : livre I", "")
+        assert [d.name for d in lib.iterdir()] == ["Le Capital  livre I"]  # sans le « : », interdit par Windows
+        assert any(p["id"].startswith("oeuvre:auteur_absent") for p in b["points"])  # un auteur laissé vide reste une question
+        assert _ask(s, "POST", "/api/reglage", {"cle": "haut", "valeur": "part"})[0] == 200 and livre()["niveaux"]["1"] == "Partie"
+        assert _ask(s, "POST", "/api/reglage", {"cle": "haut", "valeur": "chapter"})[0] == 200 and livre()["niveaux"]["1"] == "Chapitre"  # on change d'avis
+        assert _ask(s, "POST", "/api/chargement", {"etape": 0})[0] == 200 and livre()["chargement"] == 0
+        # une fois le livre chargé, changer son titre ne déplace plus son dossier
+        assert _ask(s, "POST", "/api/oeuvre", {"titre": "Autre", "auteur": "X"})[0] == 200 and [d.name for d in lib.iterdir()] == ["Le Capital  livre I"]
+    finally:
+        s.shutdown()
+
+
+def test_same_finds_the_common_ends():
+    from editorium.interface import _same
+    for old, new in [("", ""), ("abc", "abc"), ("aaa", "aa"), ("abXcd", "abYYcd"), ("abc", "xyz"), ("é" * 1000 + "a", "é" * 1000 + "b")]:
+        p, s = _same(old, new)
+        assert old[:p] == new[:p] and (not s or old[-s:] == new[-s:]) and p + s <= min(len(old), len(new))
+        assert p == min(len(old), len(new)) or old[p] != new[p]  # le plus long possible

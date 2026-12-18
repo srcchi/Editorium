@@ -5,6 +5,7 @@ commence à 1 (1,2,3 ; a,b,c ; I,II,III) avec le même délimiteur. Une suite qu
 signalée en priorité et n'est jamais convertie. Les suites sans erreur sont proposées en listes Markdown
 (directive `<!-- liste: a) -->` pour les types sans équivalent), dans un fichier à part : rien n'est modifié sans validation.
 """
+import functools
 import re
 from dataclasses import dataclass, field
 
@@ -176,6 +177,7 @@ def _scan(entries, kind: str, level: int = 0) -> list[Run]:
     return runs
 
 
+@functools.lru_cache(maxsize=16)  # demandé une vingtaine de fois par clic de l'interface sur le même texte ; résultat partagé : lecture seule
 def detect(md: str) -> list[Run]:
     """Suites de numérotations tapées : listes (paragraphes) et titres numérotés (par niveau de titre)."""
     blocks = _blocks(md)

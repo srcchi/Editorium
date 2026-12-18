@@ -158,9 +158,9 @@ def summary(stats: dict, warn: list[str]) -> list[str]:
     found = [f"{n} {word if n == 1 else plural}" for n, word, plural in ((titles, "titre", "titres"), (stats.get("citations", 0), "citation", "citations"),
              (stats.get("notes", 0), "note de bas de page", "notes de bas de page"), (stats.get("tableaux", 0), "tableau", "tableaux")) if n]
     found = ", ".join(found[:-1]) + " et " + found[-1] if len(found) > 1 else "".join(found)
-    out = [f"Votre texte est importé. Trouvé : {found}." if found else "Votre texte est importé, sans titre ni citation reconnus."]
+    out = [f"Trouvé : {found}." if found else "Aucun titre ni citation reconnus."]
     num = lambda w, k=0: re.findall(r"\d+", w)[k]
-    titres = "à vérifier à l'étape « Titres »"
+    titres = "à vérifier à l'étape « Structure »"
     # chaque avertissement de l'import (écrit pour la ligne de commande) en clair, avec l'étape de relecture où il se règle
     for w in warn:
         if w.startswith("page de titre et table des matières"):

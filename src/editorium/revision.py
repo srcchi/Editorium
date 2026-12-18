@@ -422,22 +422,36 @@ def _title_lines(phrases: list, tables: list) -> list[Item]:
     return phrases + [i for i in tables if i.code != "titre_tableau" or i.where not in asked]
 
 
+_LAST = {}  # {livre: (tout ce dont dépend collect, ses éléments)} : une réponse de l'interface le demande trois fois sur le même texte
+
+
 def collect(pub) -> list[Item]:
-    """Tous les éléments de relecture (acceptés ou non), erreurs d'abord puis dans l'ordre de l'entonnoir."""
+    """Tous les éléments de relecture (acceptés ou non), erreurs d'abord puis dans l'ordre de l'entonnoir. Éléments partagés : lecture seule."""
     from .build import load_config
+    from .importers import TOC_FILE
     pub = Path(pub)
     cfg = load_config(pub)
-    sources = sorted((pub / "source").glob("*.md"))
-    state = read_state(pub)
-    items = _work(cfg) + _toc_file(pub / "source", [(f.name, f.read_text(encoding="utf-8")) for f in sources], state)
+    texts = [(f.name, f.read_text(encoding="utf-8")) for f in sorted((pub / "source").glob("*.md"))]
+    full = read_state(pub)
+    state = {k: full[k] for k in ("decisions", "signales") if k in full}  # les seules réponses dont dépendent les questions
+    own = yaml.load((pub / "config" / "publication.yaml").read_text(encoding="utf-8"), Loader=_LOADER) or {}
+    side = [f.read_bytes() if f.is_file() else b"" for f in (pub / "source" / TOC_FILE, pub / "output" / "titres_courants.yaml")]
+    key = (texts, cfg, own, state, side)
+    last = _LAST.get(str(pub))
+    if not last or last[0] != key:
+        if len(_LAST) > 3:
+            _LAST.clear()
+        last = _LAST[str(pub)] = (key, _collect(pub, cfg, texts, own, state))
+    return list(last[1])
+
+
+def _collect(pub: Path, cfg: dict, texts: list, own: dict, state: dict) -> list[Item]:
+    items = _work(cfg) + _toc_file(pub / "source", texts, state)
     signals = state.get("signales", [])
-    own = yaml.safe_load((pub / "config" / "publication.yaml").read_text(encoding="utf-8")) or {}
     declared, typed = "top_level" in own, "typed" in (own.get("numbers") or {})
-    for src in sources:
-        md = src.read_text(encoding="utf-8")
-        items += _top_level(src.name, md, declared) + _typed(src.name, md, cfg, typed) + _toc(src.name, md) + _structure(src.name, md, cfg.get("rubrics"), state) + _levels_guess(src.name, md, state) + _signaled(src.name, md, signals)
-        items += _lists(src.name, md, state) + _title_lines(_phrases(src.name, md, state), _tables(src.name, md, state))
-    texts = [(f.name, f.read_text(encoding="utf-8")) for f in sources]
+    for name, md in texts:
+        items += _top_level(name, md, declared) + _typed(name, md, cfg, typed) + _toc(name, md) + _structure(name, md, cfg.get("rubrics"), state) + _levels_guess(name, md, state) + _signaled(name, md, signals)
+        items += _lists(name, md, state) + _title_lines(_phrases(name, md, state), _tables(name, md, state))
     items += _long_heads(pub, texts, cfg)
     order = list(STAGES)
     return sorted(items, key=lambda i: (i.level != "erreur", i.level == "piste", order.index(i.stage)))

@@ -21,24 +21,32 @@ La page d'accueil a deux onglets :
 
 ## 2. Créer un livre et charger son texte
 
-Tapez un nom dans « Nouveau livre », puis **Créer**. Une fenêtre « Préparer le livre » demande le format, la reliure, le papier et la
-charte : les valeurs proposées conviennent dans la plupart des cas, tout se change plus tard (⚙ Réglages).
+En haut de la page d'accueil, **Nouveau livre** > « Choisir le fichier du texte » : **.odt** (LibreOffice), **.docx** (Word), .rtf, .txt,
+.epub ou .pdf. Le chargement se fait en quatre étapes ; on peut le quitter, il reprendra au même endroit.
 
-Choisissez ensuite le fichier du texte : **.odt** (LibreOffice), **.docx** (Word), .rtf, .txt, .epub ou .pdf. Un résumé de l'import
-s'affiche : titres, notes, tableaux, images retrouvés.
+1. **Fichier** : Editorium le lit (quelques secondes, parfois plus pour un PDF).
+2. **Titre et auteur** : proposés d'après le fichier, à confirmer ou à corriger. Dessous : ce qui a été trouvé, et ce qui n'a pas pu être repris.
+3. **Table des matières** : dites si vos plus grands titres sont des parties ou des chapitres, répondez aux titres douteux, puis corrigez la
+   liste si besoin : texte d'un titre, niveau, « Retirer », « ＋ » (ajouter avant), recherche d'un titre manquant.
+4. **Mise en page** : format, reliure, papier et charte. Les valeurs proposées conviennent dans la plupart des cas.
+
+Editorium annonce ensuite le nombre de vérifications à réaliser ; il reste affiché en haut de la page.
 
 **Conseil, avant d'importer** : dans Word ou LibreOffice, appliquez les styles « Titre 1 », « Titre 2 »… aux titres et le style
 « Citation » aux citations. Editorium les reconnaît alors sans erreur. Sans ces styles, il devine : les titres sont retrouvés, mais leur
 niveau (partie, chapitre, section) est souvent à corriger.
 
-Le fichier d'origine n'est jamais modifié : Editorium travaille sur sa propre copie du texte.
+Le fichier d'origine n'est jamais modifié : Editorium travaille sur sa propre copie, dans `Documents\Editorium\<titre du livre>` (`source` : le
+texte ; `config` : réglages et réponses ; `output` : PDF et couverture ; `_sauvegardes` : versions précédentes). Rien n'est envoyé sur Internet.
 
 ## 3. Relire : répondre aux questions
 
-Le livre s'ouvre sur la **relecture**. En haut, les étapes (Titres, Titres à confirmer, Listes, Tableaux et formules, Titre, auteur,
+Le livre s'ouvre sur la **relecture**. En haut, les étapes (Structure, Listes, Tableaux et formules, Titre, auteur,
 papier…) ; à gauche, le plan du livre ; au centre, le texte ; à droite, des **bulles** : chacune pose une question sur un passage
 (« Ce paragraphe est-il un titre ? », « Ce tableau est-il correct ? »…). Cliquez sur la réponse qui convient. « ? » dans une bulle
 explique pourquoi la question est posée. **Rien ne change sans votre réponse.**
+
+L'étape **Structure** est un écran à part : parties ou chapitres, titres à vérifier tous ensemble, liste de tous les titres.
 
 Quand une étape est finie, **Étape suivante →**. Vous pouvez passer une étape sans répondre à tout et y revenir plus tard.
 
@@ -122,8 +130,8 @@ Vos chartes sont dans `Documents\Editorium\Chartes`.
 
 ## 11. Un problème ?
 
-« ? » (Aide, en haut à droite), puis **Signaler un problème**. Décrivez ce que vous faisiez ; des renseignements techniques sont joints
+« ? » (Aide, en haut à droite), puis **Signaler un problème** (le même bouton s'affiche à côté d'une erreur). Décrivez ce que vous faisiez ; des renseignements techniques sont joints
 (version, système, dernières erreurs ; pas le texte de votre livre, et votre nom d'utilisateur est masqué). Ensuite :
 
-- **Ouvrir sur GitHub** prépare un signalement sur le site du projet (compte GitHub gratuit nécessaire ; le signalement est public) ;
-- ou **Copier**, et envoyez le texte à la personne qui vous a donné Editorium.
+- **Signaler sur GitHub** ouvre la page du projet, message déjà rempli (compte GitHub gratuit nécessaire ; le message est public) ;
+- sans compte, **Copier le rapport**, puis collez-le (Ctrl+V) dans un mail à la personne qui vous a donné Editorium.

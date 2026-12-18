@@ -189,6 +189,7 @@ details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font
 #plan .niveaux button.fort { background:var(--vert); color:#fff; border:1px solid var(--vert); padding:6px 12px; border-radius:6px; }
 #plan .niveaux button:not(.lien):not(.fort) { background:var(--panneau); border:1px solid var(--trait); padding:6px 12px; border-radius:6px; }
 #plan .niveaux button.lien { text-align:left; padding:0; }
+.livre-ligne select { font:inherit; padding:5px; }
 .livre-ligne { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
 .livre-ligne .actions-l { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 @media (max-width:860px) { .fin-section { margin-right:0; } }
@@ -199,11 +200,20 @@ details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font
 .tuto-cible { outline:4px solid #f08c00 !important; outline-offset:3px; border-radius:6px; animation:tuto-halo 1s ease-in-out infinite alternate; }
 @keyframes tuto-halo { from { box-shadow:0 0 0 5px #f08c0033; } to { box-shadow:0 0 0 14px #f08c0066; } }
 @media (prefers-reduced-motion:reduce) { .tuto-cible { animation:none; box-shadow:0 0 0 10px #f08c0055; } }
+/* chargement d'un livre (4 étapes) et écran « Structure » */
+.fil-c { display:flex; flex-wrap:wrap; gap:6px 22px; padding:11px 8px; margin:0; list-style:none; } .fil-c li { color:var(--doux); } .fil-c li[aria-current] { color:var(--vert); font-weight:700; }
+#colonne.pleine .general { margin-right:0; } #colonne.pleine { max-width:900px; }
+.exemples { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:10px; } @media (max-width:860px) { .exemples { grid-template-columns:1fr; } }
+.exemples label { border:1px solid var(--trait); border-radius:9px; padding:10px 14px; cursor:pointer; } .exemples label:has(:checked) { border-color:var(--vert); background:var(--vert-clair); }
+.exemples input { accent-color:var(--vert); } .exemples span { display:block; } .exemples small { color:var(--doux); }
+.q-titre { border-top:1px solid var(--trait); padding:12px 8px; margin-top:10px; } .q-titre.actif { box-shadow:inset 3px 0 var(--vert); } .q-titre strong.q { display:flex; gap:8px; }
+.extrait { font:17px/1.5 "Libertinus Serif", Georgia, serif; margin:0 0 8px; } .extrait span { color:var(--doux); display:block; } .extrait mark { background:var(--surligne); color:inherit; }
+.titre-l { display:flex; gap:6px; align-items:center; padding:3px 0; } .titre-l .champ { flex:1; min-width:8em; margin:0; } .titre-l select { font:inherit; font-size:14.5px; width:10em; flex:none; } .titre-l button { flex:none; font-size:14px; padding:4px 8px; }
 </style>
 </head>
 <body>
 <header><nav id="fil" aria-label="Vous êtes ici"></nav><h1 id="titre">Chargement…</h1><span class="auteur" id="auteur"></span>
-  <span class="jauge">Questions traitées <progress id="j1" max="100"></progress><b id="j1b"></b></span>
+  <span class="jauge"><span id="j1n"></span> <progress id="j1" max="100" aria-label="Vérifications faites"></progress><b id="j1b"></b></span>
   <span class="jauge">Texte relu <progress id="j2" max="100"></progress><b id="j2b"></b></span>
   <span class="outils" id="outils"><button class="icone" data-act="annmodif" aria-label="Annuler">↶</button><button class="icone" data-act="retablir" aria-label="Rétablir">↷</button>
     <span class="groupe-o" role="group" aria-label="Texte"><button data-act="chercher" title="Rechercher et remplacer dans tout le livre (Ctrl+F)">Rechercher</button><button data-act="notes" title="Les notes de bas de page trouvées dans le livre">Notes</button><button data-act="historique" title="Voir les modifications du texte et en annuler une">Historique</button></span><span class="sep-o"></span>
@@ -230,11 +240,13 @@ const LOT = 'titres:lot';
 let nouvelles = []; // notes écrites dans le paragraphe en cours de modification, enregistrées avec lui
 let edition = null; // paragraphe en cours de modification
 let choisis = new Set(), modeNiv = false, dernier = null, cibleLivre = null; // édition des niveaux de titre ; livre dont on change le texte
+let tousDoutes = false; // écran « Structure » : toutes les questions, pas seulement les 10 premières
 let L = null, etape = null, sec = 0, actif = null, pliage = {}, pistes = false;
 let sel = [], ancre = null; // paragraphes choisis (ordre du texte) pour la barre d'outils ; ancre : dernier clic, pour Maj+clic
 const ouvertes = new Set(), plusChoix = new Set(); // bulles dont l'explication (« ? ») ou les autres choix sont dépliés
-const dire = (m, defaire) => { const e = $('#message'); e.innerHTML = `<span>${sup(m)}</span>` + (defaire ? `<button class="lien" data-defaire="${ech(defaire)}">Annuler</button>` : '');
-  e.hidden = false; clearTimeout(dire.t); dire.t = setTimeout(() => e.hidden = true, defaire ? 7000 : 4500); };
+const SIGNALER = '<button data-act="rapport">Signaler un problème</button>'; // à côté de chaque erreur
+const dire = (m, defaire) => { const e = $('#message'), imprevu = String(m).startsWith('Erreur inattendue'); e.innerHTML = `<span>${sup(m)}</span>` + (imprevu ? SIGNALER.replace('<button', '<button class="lien"') : '') + (defaire ? `<button class="lien" data-defaire="${ech(defaire)}">Annuler</button>` : '');
+  e.hidden = false; clearTimeout(dire.t); dire.t = setTimeout(() => e.hidden = true, imprevu ? 20000 : defaire ? 7000 : 4500); };
 const charge = (txt) => `<div class="charge" role="progressbar" aria-label="${ech(txt)}"><i></i></div><p class="detail">${ech(txt)}</p>`; // durée inconnue : la barre va et vient
 const duree = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`;
 // barre d'un travail de composition : remplie d'après les pages déjà sorties par LuaLaTeX ; sans avancement connu, elle va et vient
@@ -276,10 +288,13 @@ async function poster(chemin, q) {
 }
 // points de l'étape dans l'ordre du texte ; ceux qui concernent tout le livre d'abord ; les pistes seulement sur demande
 const ordre = p => p.bloc && p.bloc in L.ou ? L.ou[p.bloc] * 1e6 + L.sections[L.ou[p.bloc]].blocs.findIndex(b => b.id === p.bloc) : -1;
-const liste = () => L.points.filter(p => p.etape === etape && (compte(p) || pistes)).sort((a, b) => ordre(a) - ordre(b));
+const liste = () => L.points.filter(p => p.etape === etape && p.id !== LOT && p.id !== HAUT && (compte(p) || pistes)).sort((a, b) => ordre(a) - ordre(b));
 
 const APRES = ['courants']; // étape nourrie par le dernier PDF
-const ECRANS = ['mise', 'pdf']; // étapes sans le texte : un écran à part
+const ECRANS = ['titres', 'mise', 'pdf']; // étapes sans le texte : un écran à part
+const etapeTexte = () => Object.keys(L.etapes).find(k => !ECRANS.includes(k)); // la première étape qui montre le texte
+const aFaire = n => !n ? 'Tout est vérifié ✓' : n === 1 ? '1 vérification à réaliser' : n + ' vérifications à réaliser';
+const HAUT = 'structure:niveau_superieur:top'; // « parties ou chapitres ? » : réglée en haut de l'écran « Structure »
 let ecranVu = null; // écran affiché : un autre écran s'ouvre en haut de la page
 let retourNotes = null; // après « Voir dans … » depuis les notes : bouton de retour à la liste
 let ongletAccueil = 'livres'; // page d'accueil : Atelier des livres | Atelier des chartes
@@ -295,25 +310,29 @@ function accueil() { // liste des livres (Documents/Editorium) : ouvrir ou en cr
   const onglets = `<div class="onglets-r" role="tablist">` + [['livres', 'Atelier des livres'], ['chartes', 'Atelier des chartes']]
     .map(([k, n]) => `<button role="tab" data-accueil="${k}" aria-selected="${ongletAccueil === k}">${n}</button>`).join('') + '</div>';
   if (ongletAccueil === 'chartes') {
-    $('#colonne').innerHTML = `<div class="general">${onglets}<p class="detail">Une charte fixe l’aspect d’un livre : format, police, interligne, marges, titres. Essayez-la sur un texte d’essai, ajustez-la, puis enregistrez-la sous un nom : elle sera proposée pour tous vos livres. Les chartes fournies ne changent jamais : on en fait une copie.</p>`
-      + (lc => lc(L.chartes.filter(c => c.base)) + lc(L.chartes.filter(c => c.perso)))(l => l.map(c => `<div class="livre-ligne"><span><b>${ech(c.description.split(' :')[0] || c.nom)}</b> <span class="detail">${c.perso ? '(la vôtre) ' : ''}${ech(phrase(c.description))}</span></span>`
-        + `<span class="actions-l"><button class="fort" data-atelier="${ech(c.nom)}">Essayer dans l’atelier</button>${c.perso ? `<button class="lien" data-charte-supprimer="${ech(c.nom)}">Supprimer</button>` : ''}</span></div>`).join(''))
-      + `<div class="livre-ligne"><span><b>Reprendre l’atelier</b> <span class="detail">— là où vous l’avez laissé</span></span><span class="actions-l"><button data-act="atelier">Ouvrir</button></span></div></div>`;
+    const nomC = c => c.description.split(' :')[0] || c.nom, base = L.chartes.filter(c => c.base), perso = L.chartes.filter(c => c.perso);
+    const lignes = l => l.map(c => `<div class="livre-ligne"><span><b>${ech(nomC(c))}</b> <span class="detail">${ech(phrase(c.description))}</span></span>`
+      + `<span class="actions-l"><button data-atelier="${ech(c.nom)}">Essayer dans l’atelier</button>${c.perso ? `<button class="lien" data-charte-supprimer="${ech(c.nom)}">Supprimer</button>` : ''}</span></div>`).join('');
+    $('#colonne').innerHTML = `<div class="general">${onglets}<p class="detail">Une charte fixe l’aspect d’un livre : format, police, interligne, marges, titres. Les chartes fournies ne changent jamais : on en fait une copie.</p>`
+      + `<div class="livre-ligne"><b>Créer une nouvelle charte</b> <label>à partir de <select id="charte-depart">${[...base, ...perso].map(c => `<option value="${ech(c.nom)}">${ech(nomC(c))}</option>`).join('')}</select></label><span class="actions-l"><button class="fort" data-act="charte-neuve">Créer</button></span></div>`
+      + (L.atelier_commence ? `<div class="livre-ligne"><span><b>Reprendre l’atelier</b> <span class="detail">là où vous l’avez laissé</span></span><span class="actions-l"><button data-act="atelier">Ouvrir</button></span></div>` : '')
+      + (perso.length ? `<h3>Vos chartes</h3>${lignes(perso)}` : '') + `<h3>Chartes fournies</h3>${lignes(base)}</div>`;
     return;
   }
-  $('#colonne').innerHTML = `<div class="general">${onglets}`
+  $('#colonne').innerHTML = `<div class="general">${onglets}<div class="livre-ligne"><span><b>Nouveau livre</b> <span class="detail">à partir d’un fichier .odt, .docx, .rtf, .txt, .epub ou .pdf</span></span><span class="actions-l"><button class="fort" data-act="nouveau">Choisir le fichier du texte</button></span></div>`
+    + (L.corbeille.length ? `<div class="livre-ligne"><span><b>Corbeille</b> <span class="detail">${L.corbeille.length > 1 ? L.corbeille.length + ' livres retirés' : '1 livre retiré'}, dans le dossier _corbeille à côté de vos livres</span></span><span class="actions-l"><button data-act="vider-corbeille">Vider la corbeille</button></span></div>`
+      + '<details class="plus"><summary>Voir les livres retirés</summary>'
+      + L.corbeille.map(l => `<div class="livre-ligne"><span><b>${ech(l.titre)}</b>${l.auteur ? ' — ' + ech(l.auteur) : ''} <span class="detail">${l.nom === l.titre ? '' : `(dossier ${ech(l.nom)})`}</span></span><span class="actions-l"><button data-remettre="${ech(l.nom)}">Remettre dans la liste</button></span></div>`).join('') + '</details>' : '')
     + (L.livres.length ? L.livres.map(l => `<div class="livre-ligne"><span><b>${ech(l.titre)}</b>${l.auteur ? ' — ' + ech(l.auteur) : ''} <span class="detail">${l.erreur ? ech(l.erreur) + ' Corrigez ce fichier avec un éditeur de texte, puis rechargez la page.' : l.texte ? '' : '(sans texte)'}</span></span>`
       + `<span class="actions-l">${l.erreur ? '' : `<button class="fort" data-ouvrir="${ech(l.nom)}">Ouvrir</button><button data-remplacer="${ech(l.nom)}" title="Choisir le fichier du texte">${l.texte ? 'Changer le texte' : 'Charger le texte'}</button>`}`
-      + `<button class="lien" data-retirer="${ech(l.nom)}" data-titre="${ech(l.titre)}">Retirer de la liste</button></span></div>`).join('') : '<div class="livre-ligne"><span><b>Pour découvrir Editorium</b> <span class="detail">— un court livre déjà chargé, avec une visite guidée</span></span><span class="actions-l"><button class="fort" data-act="exemple">Essayer avec un livre d’exemple</button></span></div><p class="detail">Ou créez votre livre :</p>')
-    + `<div class="livre-ligne"><b>Nouveau livre</b> <input id="nouveau" class="champ" placeholder="Nom du livre"> <button class="fort" data-act="nouveau">Créer</button></div><p><button class="lien" data-act="visite">Revoir la visite guidée</button></p>`
-    + (L.corbeille.length ? `<details class="plus"><summary>Livres retirés (${L.corbeille.length})</summary><p class="detail">Rangés dans le dossier _corbeille, à côté de vos livres.</p>`
-      + L.corbeille.map(l => `<div class="livre-ligne"><span><b>${ech(l.titre)}</b>${l.auteur ? ' — ' + ech(l.auteur) : ''} <span class="detail">${l.nom === l.titre ? '' : `(dossier ${ech(l.nom)})`}</span></span><span class="actions-l"><button data-remettre="${ech(l.nom)}">Remettre dans la liste</button></span></div>`).join('') + '<p><button data-act="vider-corbeille">Vider la corbeille</button></p></details>' : '')
-    + `<input type="file" id="fichier-livre" accept=".odt,.docx,.rtf,.txt,.epub,.pdf" hidden></div>`;
+      + `<button class="lien" data-retirer="${ech(l.nom)}" data-titre="${ech(l.titre)}">Retirer de la liste</button></span></div>`).join('') : '<div class="livre-ligne"><span><b>Pour découvrir Editorium</b> <span class="detail">— un court livre déjà chargé, avec une visite guidée</span></span><span class="actions-l"><button class="fort" data-act="exemple">Essayer avec un livre d’exemple</button></span></div>')
+    + `<p><button class="lien" data-act="visite">Revoir la visite guidée</button></p>`
+    + ['fichier-livre', 'fichier-nouveau'].map(i => `<input type="file" id="${i}" accept=".odt,.docx,.rtf,.txt,.epub,.pdf" hidden>`).join('') + '</div>';
 }
 function rendre() {
   fil(); if (ECRANS.includes(etape)) retourNotes = null;
   // la colonne garde la hauteur de ses bulles et le défilement du texte : sans ceci, un écran plus court s'ouvrait sur du vide (page blanche)
-  const ecran = L.accueil ? 'accueil-' + ongletAccueil : ECRANS.includes(etape) ? etape : 'texte';
+  const ecran = L.accueil ? 'accueil-' + ongletAccueil : L.chargement ? 'chargement-' + L.chargement : ECRANS.includes(etape) ? etape : 'texte';
   if (ecran !== ecranVu) { ecranVu = ecran; $('#colonne').style.minHeight = ''; $('#feuille').scrollTop = 0; }
   $$('.jauge').forEach(e => e.hidden = !!(L.accueil || L.atelier));
   $('#outils').hidden = !!L.accueil;
@@ -324,28 +343,32 @@ function rendre() {
   if (L.accueil || !L.sections.length) $('#cherche').hidden = true;
   ann.title = h ? `Annuler (Ctrl+Z) : ${sansNote(resume(h))}` : 'Rien à annuler';
   ret.title = r ? `Rétablir (Ctrl+Y) : ${sansNote(resume(r))}` : 'Rien à rétablir';
+  $('#colonne').classList.remove('large'); $('#colonne').classList.toggle('pleine', !!L.accueil); $('#plan').hidden = !!L.accueil;
+  $$('#outils .groupe-o button:not([data-act=aide]), #outils .sep-o').forEach(e => e.hidden = !!L.chargement); // pendant le chargement : annuler, rétablir, aide
   if (L.accueil) return accueil();
   if (!L.sections.length) { // livre sans texte : seulement l'import
     $('#titre').textContent = L.titre; $('#etapes').innerHTML = $('#bandeau').innerHTML = $('#plan').innerHTML = '';
     $('#colonne').innerHTML = `<div class="general"><strong>Choisissez le fichier du texte</strong><p class="detail">.odt, .docx, .rtf, .txt, .epub ou .pdf. Conseil : si le fichier utilise les styles « Titre 1 », « Titre 2 »… et « Citation », le moteur reconnaît bien mieux les titres et les citations.</p>`
       + `<input type="file" id="fichier" accept=".odt,.docx,.rtf,.txt,.epub,.pdf"></div>`; return;
   }
+  if (L.chargement) return chargementPage();
   const tous = L.points.filter(compte), faits = tous.filter(fait).length;
   const poids = s => s.blocs.reduce((n, b) => n + b.html.length, 0), total = L.sections.reduce((n, s) => n + poids(s), 0);
   const lu = L.sections.filter(s => L.relu.includes(s.nom)).reduce((n, s) => n + poids(s), 0);
   [['j1', tous.length ? faits / tous.length : 1], ['j2', total ? lu / total : 0]].forEach(([k, v]) => { v = Math.floor(100 * v); $('#' + k).value = v; $('#' + k + 'b').textContent = v + ' %'; });
+  $('#j1n').textContent = aFaire(tous.length - faits);
   $('#titre').textContent = L.titre; $('#auteur').textContent = L.auteur; document.title = L.titre + ' — relecture';
   if (L.atelier) { $('#titre').textContent = 'Texte d’essai'; document.title = 'Atelier des chartes'; $('#auteur').textContent = L.titre; }
   const etat = ks => { const l = tous.filter(p => ks.includes(p.etape)), x = l.filter(fait).length; return !l.length ? 'aucune question' : x === l.length ? 'terminé' : x + ' / ' + l.length; };
   const onglet = (k, nom) => `<button data-etape="${k}" ${k === etape ? 'aria-current="step"' : ''}>${nom}<small>${k === 'mise' ? 'charte, format' : k === 'pdf' ? (L.pdf ? L.pdf + ' pages' : 'à faire') : APRES.includes(k) && !L.pdf ? 'après le PDF' : etat([k])}</small></button>`;
-  const ks = Object.keys(L.etapes), rang = k => `${ks.indexOf(k) + 1}. ${ech(L.etapes[k])}`, livre = k => ECRANS.includes(k) || APRES.includes(k);
+  const ks = Object.keys(L.etapes), rang = k => `${ks.indexOf(k) + 1}. ${ech(L.etapes[k])}`, livre = k => k !== 'titres' && (ECRANS.includes(k) || APRES.includes(k));
   $('#etapes').innerHTML = '<span class="groupe">Relecture</span>' + ks.filter(k => !livre(k)).map(k => onglet(k, rang(k))).join('')
     + '<span class="ligne-e"></span><span class="groupe">Livre</span>' + ks.filter(livre).map(k => onglet(k, rang(k))).join('');
   if (L.atelier) $('#etapes').innerHTML = `<p class="detail atelier">1. Choisissez une charte. 2. Changez ses réglages : l’aperçu à droite se recompose seul. 3. Imprimez un fascicule d’essai pour juger sur papier. 4. Enregistrez-la sous un nom : elle servira pour tous vos livres.</p>`
     + `<button data-etape="mise" ${etape === 'mise' ? 'aria-current="step"' : ''}>Charte et mise en page<small>charte, format, PDF</small></button>`;
   const ici = new Set(L.sections[sec].blocs.map(b => b.id)); sel = edition ? [edition] : sel.filter(id => ici.has(id));
-  const at = L.atelier && etape === 'mise'; $('#plan').hidden = at; $('#colonne').classList.toggle('large', at);
-  bandeau(); if (at) atelierPage(); else if (etape === 'mise') misePage(); else if (etape === 'pdf') pdfPage(); else texte(); if (!at) plan();
+  const at = L.atelier && etape === 'mise'; $('#plan').hidden = at; $('#colonne').classList.toggle('large', at); $('#colonne').classList.toggle('pleine', etape === 'titres');
+  bandeau(); if (at) atelierPage(); else if (etape === 'titres') garder($('#colonne'), () => $('#colonne').innerHTML = structure()); else if (etape === 'mise') misePage(); else if (etape === 'pdf') pdfPage(); else texte(); if (!at) plan();
   if (!edition) grille = null, brut = false; // la grille d'un tableau ne survit pas à la fin de sa modification
   $$('.grille textarea').forEach(hauteur);
   if (edition) ($('.edit') || $('.grille textarea'))?.focus();
@@ -354,13 +377,13 @@ function bandeau() { // barre d'outils : à gauche, ce qui agit sur les paragrap
   const l = liste(), reste = l.filter(p => compte(p) && !fait(p)).length, o = l.findIndex(p => p.id === actif);
   const caches = L.points.filter(p => p.etape === etape && !compte(p)).length, lot = L.points.find(p => p.id === LOT);
   $('#bandeau').innerHTML = (ECRANS.includes(etape) ? '<div class="outils-p"></div>' : outils()) + '<div class="nav-q">'
-    + (ECRANS.includes(etape) ? '' : `<span class="compte" title="Questions restantes dans cette étape">${!l.length ? 'Aucune question' : !reste ? 'Étape terminée' : reste === 1 ? '1 question' : reste + ' questions'}</span>`)
-    + (etape === 'titres' && lot ? `<button data-act="comparer" ${fait(lot) ? '' : 'class="fort"'}>${fait(lot) ? 'Revoir' : 'Valider'} les titres</button>` : '')
+    + (['mise', 'pdf'].includes(etape) ? '' : `<span class="compte" title="Questions restantes dans cette étape">${!l.length ? 'Aucune question' : !reste ? 'Étape terminée' : reste === 1 ? '1 question' : reste + ' questions'}</span>`)
+    + (etape === 'titres' && lot ? `${fait(lot) ? `<button data-defaire="${LOT}">Annuler la validation</button>` : '<button class="fort" data-act="valider" title="La liste des titres est juste">Valider les titres</button>'}` : '')
     + (caches && pistes ? `<button data-act="pistes-non" title="Elles restent disponibles ; inutile d’y répondre">Masquer les peu probables</button>` : '')
     + (caches && !pistes ? `<button data-act="pistes" title="Questions où le moteur doute peu : non comptées, à voir si vous voulez">Voir ${caches} question${caches > 1 ? 's' : ''} peu probable${caches > 1 ? 's' : ''}</button>` : '')
     + (l.length ? `<button data-act="prec" ${o < 1 ? 'disabled' : ''} aria-label="Question précédente" title="Question précédente">←</button><span class="compte">${o < 0 ? '–' : o + 1} / ${l.length}</span><button data-act="suiv" ${o === l.length - 1 || !reste ? 'disabled' : ''} aria-label="Question suivante" title="Question suivante">→</button>` : '')
     + (retourNotes ? `<button data-act="notes" title="Revenir à la liste des notes">↩ Retour aux notes</button>` : '')
-    + `<span class="sep"></span>${!L.atelier && Object.keys(L.etapes).indexOf(etape) > 0 ? '<button data-act="etape-prec" title="Étape précédente">← Précédente</button>' : ''}<button data-act="apercu" title="Le chapitre affiché, mis en page, en quelques secondes">Aperçu</button>`
+    + `<span class="sep"></span>${!L.atelier && Object.keys(L.etapes).indexOf(etape) > 0 ? '<button data-act="etape-prec" title="Étape précédente">← Précédente</button>' : ''}<button data-act="apercu" ${etape === 'titres' ? 'hidden' : ''} title="Le chapitre affiché, mis en page, en quelques secondes">Aperçu</button>`
     + (!L.atelier && Object.keys(L.etapes).indexOf(etape) < Object.keys(L.etapes).length - 1 ? `<button ${reste ? 'title="Les questions restantes attendront : on peut y revenir à tout moment"' : etape === 'pdf' && !L.pdf ? '' : 'class="fort"'} data-act="etape-suiv">Étape suivante →</button>` : '')
     + (APRES.includes(etape) ? `<button ${reste ? '' : 'class="fort"'} data-act="pdf-livre">${L.pdf ? 'Générer le PDF final' : 'Générer le PDF provisoire'}</button>` : '')
     + '</div>';
@@ -426,6 +449,62 @@ function bulle(p, classe) {
     + (rares ? `<button class="autres" data-autres="${ech(p.id)}">Autres choix (${rares}) ▾</button>` : n > 3 && plusChoix.has(p.id) ? `<button class="autres" data-autres="${ech(p.id)}">Moins de choix ▴</button>` : '') + '</div>'
     + (p.symboles && !fait(p) ? palette(p.symboles) : '') + '</div>';
 }
+// Chargement d'un livre : 1 fichier, 2 titre et auteur, 3 table des matières, 4 mise en page. L'étape est gardée avec le livre (L.chargement).
+const CHARGE = ['Fichier', 'Titre et auteur', 'Table des matières', 'Mise en page'];
+const filCharge = n => `<ol class="fil-c">${CHARGE.map((x, i) => `<li ${i + 1 === n ? 'aria-current="step"' : ''}>${i + 1 < n ? '✓' : i + 1 + '.'} ${x}</li>`).join('')}</ol>`;
+const doutes = () => liste().some(p => !fait(p));
+async function chargementPage() {
+  const n = L.chargement, col = $('#colonne'); etape = 'titres';
+  $('#titre').textContent = 'Chargement du livre'; $('#auteur').textContent = n > 2 ? L.titre : ''; document.title = 'Chargement du livre';
+  $('#etapes').innerHTML = filCharge(n); $('#plan').hidden = true; $('#plan').innerHTML = ''; col.classList.add('pleine'); $$('.jauge').forEach(e => e.hidden = true);
+  $('#bandeau').innerHTML = `<span>Étape ${n} sur 4</span><div class="nav-q">${n > 2 ? `<button data-charge="${n - 1}">← Précédente</button>` : ''}<button class="fort" data-act="charge-${n}" ${n === 3 && doutes() ? 'title="Les questions restantes attendront : on peut y revenir à tout moment"' : ''}>${n === 4 ? 'Terminer' : n === 3 && !doutes() ? 'Les titres sont justes, continuer →' : 'Continuer →'}</button></div>`;
+  if (n === 2) return garder(col, () => col.innerHTML = `<div class="general"><div><strong>Est-ce le bon titre et le bon auteur ?</strong><p class="detail">Proposés d’après votre fichier : corrigez-les si besoin.</p><div class="reg">`
+    + `<label class="ligne2">Titre <input id="o-titre" class="champ" style="width:min(34em, 70%)" value="${ech(L.propose.titre)}" placeholder="Titre du livre"></label><label class="ligne2">Auteur <input id="o-auteur" class="champ" style="width:min(34em, 70%)" value="${ech(L.propose.auteur)}" placeholder="Laissez vide s’il n’y en a pas"></label></div></div>`
+    + aSavoir() + `<div><strong>Ce n’est pas le bon fichier ?</strong><p><input type="file" id="fichier" aria-label="Choisir un autre fichier" accept=".odt,.docx,.rtf,.txt,.epub,.pdf"></p></div></div>`);
+  if (n === 3) return garder(col, () => col.innerHTML = structure());
+  if (!$('#p-format', col)) col.innerHTML = charge('Lecture des réglages…');
+  const R = await (await fetch('/api/reglages')).json(); if (L.chargement !== 4) return;
+  garder(col, () => col.innerHTML = `<div class="general"><div><strong>L’aspect du livre</strong><p class="detail">Les valeurs proposées conviennent : il suffit de terminer. Tout reste modifiable ensuite, à l’étape « Mise en page ».</p>${champsPreparer(R)}</div></div>`); majPreparer();
+}
+const aSavoir = () => L.import.length ? `<div><strong>Ce qu’Editorium a trouvé</strong>${L.import.map(x => `<p>${sup(x)}</p>`).join('')}</div>` : '';
+function bilan() { // fin du chargement : ce qui reste à vérifier, étape par étape
+  const reste = L.points.filter(p => compte(p) && !fait(p) && !APRES.includes(p.etape)), par = Object.keys(L.etapes).map(k => [k, reste.filter(p => p.etape === k).length]).filter(x => x[1]);
+  $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>${aFaire(reste.length)}</h2><p>${reste.length ? 'Editorium a relevé ce qui demande votre avis, étape par étape :' : 'Relisez le texte, puis passez à la mise en page.'}</p>`
+    + `<ul>${par.map(([k, n]) => `<li>${ech(L.etapes[k])} : <b>${n}</b></li>`).join('')}</ul><div class="actions"><button class="fort" data-act="fermer">Commencer</button></div>`;
+  if (!$('#dlg').open) $('#dlg').showModal();
+}
+const lesBlocs = () => L.sections.flatMap(s => s.blocs), leBloc = id => lesBlocs().find(b => b.id === id);
+const court = (s, n = 110) => { const t = /^\|/m.test(s ?? '') ? '(tableau)' : String(s ?? '').replace(/<!--.*?-->/g, '').replace(/^#+ |[*_\\]/gm, '').replace(/\[\^[^\]]+\]/g, '').trim(); return t.length > n ? t.slice(0, n).trim() + '…' : t; };
+function extrait(p, blocs) { // le passage d'une question, avec ce qui l'entoure
+  const i = blocs.findIndex(b => b.id === p.bloc); if (i < 0) return '';
+  const av = court(blocs[i - 1]?.md, 1e6);
+  return `<p class="extrait">${av ? `<span>${av.length > 90 ? '…' + ech(av.slice(-90)) : ech(av)}</span>` : ''}<mark>${ech(court(blocs[i].md, 220))}</mark>${blocs[i + 1] ? `<span>${ech(court(blocs[i + 1].md))}</span>` : ''}</p>`;
+}
+function structure() { // écran « Structure » (et étape 3 du chargement) : parties ou chapitres, titres à vérifier tous ensemble, liste de tous les titres
+  const blocs = lesBlocs(), T = blocs.filter(b => b.niveau), l = liste(), ouverts = l.filter(p => !fait(p)), repondus = l.filter(fait), s = n => n > 1 ? 's' : '';
+  const haut = L.points.find(p => p.id === HAUT), choisi = haut && !fait(haut) ? '' : L.niveaux[1] === 'Partie' ? 'part' : 'chapter';
+  const ex = [1, 2, 3].map(n => T.find(b => b.niveau === n)), dans = noms => noms.map((nom, i) => ex[i] ? `<span style="padding-left:${18 * i}px"><small>${nom} :</small> ${ech(court(ex[i].texte, 45))}</span>` : '').join('');
+  const carte = (v, titre, texte, noms) => `<label><input type="radio" name="haut" value="${v}" ${choisi === v ? 'checked' : ''}> <b>${titre}</b><small style="display:block">${texte}</small>${dans(noms)}</label>`;
+  const question = p => { const h = bulle(p, 'q-titre'), i = h.indexOf('>') + 1; return h.slice(0, i) + extrait(p, blocs) + h.slice(i); };
+  const caches = pistes ? 0 : L.points.filter(p => p.etape === 'titres' && !compte(p)).length;
+  const niveaux = b => [...new Set([...Object.keys(L.niveaux).map(Number), b.niveau])].map(n => `<option value="${n}" ${n === b.niveau ? 'selected' : ''}>${ech(L.niveaux[n] || 'Niveau ' + n)}</option>`).join('');
+  return `<div class="general"><div><strong>Vos plus grands titres sont-ils des parties ou des chapitres ?</strong><p class="detail">Une partie s’ouvre seule sur sa page et regroupe des chapitres. Voici ce que cela donne avec les titres de votre livre ; vous pourrez changer d’avis à tout moment.</p>`
+    + `<div class="exemples">${carte('chapter', 'Des chapitres', 'Exemple : Chapitre 1 › Intertitre', ['Chapitre', 'Intertitre', 'Sous-intertitre'])}${carte('part', 'Des parties', 'Exemple : Première partie › Chapitre 1 › Intertitre', ['Partie', 'Chapitre', 'Intertitre'])}</div></div>`
+    + `<div><strong>${ouverts.length ? `${ouverts.length} point${s(ouverts.length)} à vérifier` : 'Aucun titre à vérifier'}</strong>${ouverts.length ? '<p class="detail">Le passage concerné est surligné, entre ce qui le précède et ce qui le suit.</p>' : ''}${(tousDoutes ? ouverts : ouverts.slice(0, 10)).map(question).join('')}`
+    + (!tousDoutes && ouverts.length > 10 ? `<p><button data-act="tous-doutes">Voir les ${ouverts.length - 10} autres</button></p>` : '')
+    + (caches ? `<p><button class="lien" data-act="pistes">Voir aussi ${caches} question${s(caches)} peu probable${s(caches)}</button></p>` : '')
+    + (repondus.length ? `<details class="plus"><summary>${repondus.length} réponse${s(repondus.length)} donnée${s(repondus.length)} (à revoir ou changer)</summary>${repondus.map(question).join('')}</details>` : '') + '</div>'
+    + `<div><strong>Table des matières : ${T.length} titre${s(T.length)}</strong><p class="detail">Corrigez un titre en l’écrivant, changez son niveau dans la liste. « Retirer » en refait du texte. Ctrl+Z annule.${L.table.avec_table ? ' <button class="lien" data-act="comparer">Comparer avec la table des matières du fichier</button>' : ''}</p>`
+    + T.map((b, k) => `<div class="titre-l" style="padding-left:${22 * (b.niveau - 1)}px"><select data-titre-niv="${ech(b.id)}" aria-label="Niveau">${niveaux(b)}</select><input class="champ" id="t-${k}" data-titre="${ech(b.id)}" aria-label="Titre" value="${ech(titreBrut(b))}">`
+      + `<button data-titre-texte="${ech(b.id)}" title="Ce n’est pas un titre : en refaire du texte">Retirer</button><button data-act="titre-avant" data-bloc="${ech(b.id)}" aria-label="Ajouter un titre avant" title="Ajouter un titre juste avant celui-ci">＋</button>${L.chargement ? '' : `<button data-aller="${ech(b.id)}" title="Voir ce titre dans le texte">Voir</button>`}</div>`).join('') + '</div>'
+    + `<div><strong>Il manque un titre ?</strong><p class="detail">Écrivez quelques-uns de ses mots : s’il est dans le texte, un clic en fait un titre.</p><p><input id="t-cherche" class="champ" style="width:min(26em, 100%)" aria-label="Mots du titre manquant" placeholder="Mots du titre manquant"></p><div id="t-trouves"></div></div></div>`;
+}
+// un titre se corrige sans ses signes d'échappement ; avec une note ou de l'italique, tel qu'il est écrit (Markdown)
+const titreBrut = b => /\[\^|(?<!\\)[*_]/.test(b.brut) ? b.brut : b.texte;
+function titresManquants(q) { // paragraphes courts qui contiennent ces mots
+  q = q.trim().toLowerCase(); const l = q.length < 3 ? [] : lesBlocs().filter(b => !b.niveau && b.md.length < 250 && court(b.md, 1e3).toLowerCase().includes(q)).slice(0, 8);
+  $('#t-trouves').innerHTML = q.length < 3 ? '' : l.length ? l.map(b => `<div class="livre-ligne"><span>${ech(court(b.md, 160))}</span><span class="actions-l"><button data-en-titre="${ech(b.id)}">En faire un titre</button></span></div>`).join('') : '<p class="detail">Aucune ligne courte ne contient ces mots. Pour un titre absent du texte : « ＋ » à côté du titre qui le suit.</p>';
+}
 async function misePage() { // étape « Mise en page » : le chemin vers le PDF final, chaque point avec son état et de quoi le changer
   const col = $('#colonne'); if (!$('.liste-c', col)) col.innerHTML = charge('Lecture des réglages…'); // redessinée sur place : ni saut ni clignotement
   const R = await (await fetch('/api/reglages')).json(); if (etape !== 'mise') return;
@@ -464,7 +543,7 @@ function texte() {
   surligner(); placer();
 }
 function finSection(s) { // en bas de chaque section : ce qu'il reste à faire, puis la case « relu » et le passage à la suivante
-  const reste = L.points.filter(p => compte(p) && !fait(p) && p.bloc in L.ou && L.ou[p.bloc] === sec).length, relue = L.relu.includes(s.nom), derniere = sec === L.sections.length - 1;
+  const reste = L.points.filter(p => compte(p) && !fait(p) && p.etape !== 'titres' && p.bloc in L.ou && L.ou[p.bloc] === sec).length, relue = L.relu.includes(s.nom), derniere = sec === L.sections.length - 1;
   return `<div class="fin-section">${reste ? `Encore <b>${reste} question${reste > 1 ? 's' : ''}</b> dans cette section (à droite).`
       : relue ? 'Section relue ✓' : 'Plus de question ici. Relisez le texte, puis cochez « J’ai relu ».'}</div>`
     + `<div class="relu"><label><input type="checkbox" id="relu" ${relue ? 'checked' : ''}> J’ai relu « ${sup(s.nom)} »</label>`
@@ -575,6 +654,7 @@ async function atelierPage(recompose) {
 }
 function recomposer() { clearTimeout(A.t); A.t = setTimeout(composer, 400); } // petit délai : plusieurs changements rapprochés, une seule composition
 async function composer() {
+  if (!$('#a-apercu')) return; // atelier quitté entre-temps
   if (A.occupe) return A.encore = true;
   A.occupe = true; A.encore = false;
   const zone = () => $('#a-apercu'), etat = h => { const p = $('#a-etat'); if (p) suivre(p, h); };
@@ -587,7 +667,7 @@ async function composer() {
   A.occupe = false;
   if (A.encore) return composer();
   if (!zone()) return; // l'utilisateur a quitté l'atelier
-  if (e.etat === 'erreur') return etat(`<p>⚠ ${ech(e.message)}</p>`);
+  if (e.etat === 'erreur') return etat(`<p>⚠ ${ech(e.message)}</p>${SIGNALER}`);
   if (e.etat !== 'pret') return etat('<p class="detail">Composition annulée : elle reprendra au prochain changement de réglage.</p>');
   zone().innerHTML = `<div id="a-etat"><p class="detail">${e.pages - (e.page || 1) + 1} pages : « ${sup(L.sections[sec]?.nom)} », avec les réglages de gauche. Se recompose seul à chaque changement.</p></div><iframe class="pdf" title="Aperçu de la charte" src="/apercu.pdf?v=${e.numero}#navpanes=0&page=${e.page || 1}"></iframe>`;
 }
@@ -605,7 +685,7 @@ async function apercu(livre) { // PDF fabriqué en arrière-plan ; la page deman
     if (n && !dlg.open) return; // fermé par l'utilisateur : on cesse de demander
     const e = await (await fetch('/api/apercu')).json();
     if (e.etat === 'en cours') montre(`<h2>${livre ? 'PDF du livre' : 'Aperçu ' + sup(nom)}</h2>` + barre('Composition :', e, 'apercu'));
-    else if (e.etat === 'erreur') return montre(`<h2>Aperçu impossible</h2><p>${ech(e.message)}</p>`);
+    else if (e.etat === 'erreur') return montre(`<h2>Aperçu impossible</h2><p>${ech(e.message)}</p><p>${SIGNALER}</p>`);
     else if (e.etat !== 'pret') { dlg.close(); return dire('Composition annulée.'); }
     else { if (livre) { await charger(); rendre(); } // le PDF apporte des questions : titres trop longs
       return montre(`<h2>${livre ? 'PDF du livre' : 'Aperçu ' + sup(nom)}</h2>${provisoire}<p class="detail">${e.pages} pages.${livre ? ` <a href="/apercu.pdf?v=${e.numero}" download="livre.pdf">Télécharger le PDF</a>` : ' Les numéros de page et de note ne sont pas ceux du livre.'}</p><iframe class="pdf" title="Aperçu PDF" src="/apercu.pdf?v=${e.numero}${livre && e.page ? `#page=${e.page}` : ''}"></iframe>`); }
@@ -629,7 +709,7 @@ async function reglages() { // en onglets ; les travaux longs (comparaison, nomb
   const papier = R.papiers[R.papier], nomCharte = (R.chartes[R.charte] || R.charte).split(' :')[0];
   const libelle = t => ({ chartes:'Pages de chaque charte :', fascicule:'Fascicule d’essai :', pages:'Calcul du nombre de pages :' })[t.tache] || 'Calcul de la couverture :';
   const travail = enCours ? barre(libelle(t), t, 'calcul')
-    : t.etat === 'erreur' ? `<p class="detail">⚠ ${ech(t.message)}</p>` : '';
+    : t.etat === 'erreur' ? `<p class="detail">⚠ ${ech(t.message)}</p><p>${SIGNALER}</p>` : '';
   const debut = R.champs.find(g => g.nom === 'Pages de début'), groupes = R.champs.filter(g => g !== debut);
   const modif = g => g ? g.champs.filter(f => f.modifie).length : 0, nb = n => n ? `<span class="nb" title="Réglages changés pour ce livre">${n}</span>` : '';
   if (!groupes.some(g => g.nom === groupeReg)) groupeReg = groupes[0]?.nom;
@@ -700,22 +780,23 @@ function champ(f) { // un réglage de la charte : saisie selon le type, repère 
     : `<input class="champ" size="${f.type === 'texte' ? 28 : 6}" ${id} value="${ech(v == null ? '' : f.type === 'texte' ? v : nom(v))}">`; // un texte tel quel : « {n}. » garde son point
   return `<label class="ligne2"><span>${ech(f.libelle)}${f.modifie ? ` <span class="detail">(charte : ${ech(f.type === 'texte' ? f.base : nom(f.base))}) <button data-rev="${ech(f.chemin)}">rétablir</button></span>` : ''}</span>${ctl}</label>`;
 }
-let prepDepuisReglages = false;
-async function preparer(nouveau) { // format, reliure, papier, charte : à la création du livre (choix de l'utilisateur), puis depuis ⚙ Réglages
-  const R = await (await fetch('/api/reglages')).json(), dlg = $('#dlg'); dlg.className = 'grand';
+function champsPreparer(R) {
   const opt = (l, v) => l.map(([k, t]) => `<option value="${ech(k)}" ${k === v ? 'selected' : ''}>${ech(t)}</option>`).join('');
   const formats = R.formats.some(f => f[0] === R.format) ? R.formats : [...R.formats, [R.format, R.format.replace('x', ' x ') + ' mm']];
-  dlg.innerHTML = `<h2>${nouveau ? 'Préparer le livre' : 'Format, reliure, papier, charte'}</h2>
-    <p class="detail">${nouveau ? 'Les valeurs proposées conviennent : il suffit de valider. ' : ''}Tout reste modifiable ensuite dans ⚙ Réglages.</p><div class="reg">
+  return `<div class="reg">
     <label class="ligne2">Format du livre <select id="p-format" style="min-width:24em">${opt(formats, R.format)}</select></label>
     <label class="ligne2">Reliure <select id="p-reliure" style="min-width:24em">${opt(R.reliures, R.reliure)}</select></label>
     <label class="ligne2" id="p-recto-l"><span>Imprimer d’un seul côté de la feuille (sinon recto verso) <span class="detail" id="p-recto-n">— seulement avec une reliure à spirale ou sans reliure</span></span> <input type="checkbox" id="p-recto" ${R.recto ? 'checked' : ''}></label>
     <label class="ligne2">Papier <select id="p-papier">${opt(Object.entries(R.papiers).map(([k, x]) => [k, `${k} (${x.grammage} g)`]), R.papier)}</select></label>
-    <label class="ligne2">Charte (l’aspect du livre) <select id="p-charte">${optChartes(R, R.charte)}</select></label></div>
-    <div class="actions"><button class="fort" data-act="preparer-ok">Valider</button>${nouveau ? '<button data-act="fermer">Plus tard</button>' : '<button data-act="reglages">← Retour aux réglages</button>'}</div>`;
-  prepDepuisReglages = !nouveau;
+    <label class="ligne2">Charte (l’aspect du livre) <select id="p-charte">${optChartes(R, R.charte)}</select></label></div>`;
+}
+async function preparer() { // depuis ⚙ Réglages ; les mêmes champs terminent le chargement d'un livre
+  const R = await (await fetch('/api/reglages')).json(), dlg = $('#dlg'); dlg.className = 'grand';
+  dlg.innerHTML = `<h2>Format, reliure, papier, charte</h2><p class="detail">Tout reste modifiable ensuite dans ⚙ Réglages.</p>${champsPreparer(R)}
+    <div class="actions"><button class="fort" data-act="preparer-ok">Valider</button><button data-act="reglages">← Retour aux réglages</button></div>`;
   majPreparer(); if (!dlg.open) dlg.showModal();
 }
+const envoyerPreparation = () => poster('/api/preparer', { format:$('#p-format').value, reliure:$('#p-reliure').value, recto:$('#p-recto').checked, papier:$('#p-papier').value, charte:$('#p-charte').value });
 function majPreparer() { // recto seul : spirale ou sans reliure seulement
   const recto = ['spiral', 'none'].includes($('#p-reliure').value);
   $('#p-recto').disabled = !recto; $('#p-recto-n').hidden = recto; if (!recto) $('#p-recto').checked = false;
@@ -724,28 +805,22 @@ async function regler(cle, valeur) { if (await poster('/api/reglage', { cle, val
 const TROP_GROS = 60e6; // octets : le serveur lit au plus 80 Mio d'envoi (base64 = 4/3 du fichier)
 const tropGros = f => f.size > TROP_GROS && (dire(`« ${f.name} » fait ${Math.round(f.size / 1e6)} Mo : 60 Mo au plus. Ce sont souvent les images qui pèsent : enregistrez une copie avec des images réduites.`), true);
 function lireFichier(fichier) { return new Promise((ok, ko) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = ko; f.readAsDataURL(fichier); }); }
-function resumeImport(j) { // ce qui a été trouvé, en phrases courtes ; le détail technique reste dans source/
-  const l = j.resume || j.rapport || [];
-  $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>${ech(l[0] || 'Texte importé')}</h2>` + l.slice(1).map(x => `<p>${sup(x)}</p>`).join('')
-    + '<div class="actions"><button class="fort" data-act="fermer" data-resume>Continuer</button></div>';
-  if (!$('#dlg').open) $('#dlg').showModal();
+const lecture = nom => { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Chargement du livre</h2>${filCharge(1)}` + charge(`Lecture de « ${nom} » : titres, notes, tableaux… Quelques secondes, parfois plus pour un PDF.`); if (!$('#dlg').open) $('#dlg').showModal(); };
+async function envoyerFichier(fichier, chemin, q) { // étape 1 du chargement : envoie le fichier, puis ouvre l'étape 2 ; renvoie l'erreur, ou ''
+  if (tropGros(fichier)) return '';
+  lecture(fichier.name);
+  let r, j = {};
+  try {
+    const donnees = await lireFichier(fichier);
+    r = await fetch(chemin, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ ...q, donnees }) }); j = await r.json().catch(() => ({}));
+  } catch { j.erreur = 'Fichier illisible, ou Editorium est arrêté.'; }
+  $('#dlg').close(); if (!r?.ok) return j.erreur || 'Import refusé.';
+  etape = null; sec = 0; actif = null; await (chemin === '/api/importer-livre' ? poster('/api/ouvrir', { nom:q.nom }) : charger()); rendre(); if (T.vues) visite(new Set(['bienvenue', 'creer', 'import'])); return ''; // visite en cours : elle reprend au début pour ce livre
 }
-async function importer(fichier, remplacer = false) { // dépose un texte (.odt, .docx…) : il devient le texte du livre
-  if (tropGros(fichier)) return;
-  $('#dlg').className = ''; $('#dlg').innerHTML = '<h2>Import du texte</h2>' + charge('Lecture du fichier…'); if (!$('#dlg').open) $('#dlg').showModal();
-  const donnees = await lireFichier(fichier);
-  const q = await fetch('/api/importer', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ nom:fichier.name, donnees, remplacer }) });
-  const j = await q.json().catch(() => ({}));
-  if (!q.ok) { $('#dlg').close(); if (!remplacer && (j.erreur || '').startsWith('Ce livre a déjà un texte') && confirm('Remplacer le texte actuel par ce fichier ? L’ancien est conservé.')) return importer(fichier, true); return dire(j.erreur || 'Import refusé.'); }
-  etape = null; sec = 0; actif = null; await charger(); rendre(); resumeImport(j); suivant();
-}
-async function importerLivre(fichier, nom) { // depuis la liste des livres : remplace le texte d'un livre sans l'ouvrir
-  if (tropGros(fichier)) return;
-  $('#dlg').className = ''; $('#dlg').innerHTML = '<h2>Import du texte</h2>' + charge('Lecture du fichier…'); $('#dlg').showModal();
-  const q = await fetch('/api/importer-livre', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ nom, fichier:fichier.name, donnees:await lireFichier(fichier) }) });
-  const j = await q.json().catch(() => ({}));
-  if (!q.ok) { $('#dlg').close(); return dire(j.erreur || 'Import refusé.'); }
-  await charger(); rendre(); resumeImport(j);
+async function importer(fichier) { // dans un livre ouvert : le texte remplacé est conservé
+  const envoi = remplacer => envoyerFichier(fichier, '/api/importer', { nom:fichier.name, remplacer }); let e = await envoi(false);
+  if (e.startsWith('Ce livre a déjà un texte')) { if (!confirm('Remplacer le texte actuel par ce fichier ? L’ancien est conservé.')) return; e = await envoi(true); }
+  if (e) dire(e);
 }
 function viser(id) {
   const p = L.points.find(p => p.id === id); if (!p) return rendre();
@@ -789,7 +864,19 @@ document.addEventListener('click', async e => {
         : d.action === 'supprimer' ? `${n} paragraphes supprimés (Ctrl+Z pour annuler).` : `${n} paragraphes joints en un (Ctrl+Z pour annuler).`);
     sel = d.action === 'fusionner' ? [S[0].id] : niveau ? sel : []; return rendre(); // niveau : mêmes lignes, le choix reste
   }
-  if (d.etape) { etape = d.etape; actif = null; pistes = false; rendre(); suivant(); if (etape === 'titres' && !fait(L.points.find(p => p.id === LOT) || { choisi:1 })) comparer(); return; }
+  if (d.etape) { etape = d.etape; actif = null; pistes = false; rendre(); return etape === 'titres' ? undefined : suivant(); } // « Structure » s'ouvre en haut
+  if (d.act === 'tous-doutes') { tousDoutes = true; return rendre(); }
+  if (d.charge) { await poster('/api/chargement', { etape:Number(d.charge) }); return rendre(); }
+  if (d.act === 'charge-2') { if (await poster('/api/oeuvre', { titre:$('#o-titre').value, auteur:$('#o-auteur').value })) rendre(); return; }
+  if (d.act === 'charge-3') { const h = L.points.find(p => p.id === HAUT);
+    if (h && !fait(h)) { $('#feuille').scrollTop = 0; return dire('Choisissez d’abord, en haut : des chapitres ou des parties.'); }
+    if (!doutes()) await poster('/api/titres', {}); // sinon la liste reste à valider dans la relecture
+    await poster('/api/chargement', { etape:4 }); return rendre(); }
+  if (d.act === 'charge-4') { if (!await envoyerPreparation()) return; etape = null; await poster('/api/chargement', { etape:0 }); rendre(); return bilan(); }
+  if (d.titreTexte || d.enTitre) { const tous = lesBlocs(), i = tous.findIndex(x => x.id === (d.titreTexte || d.enTitre)), bl = tous[i], niv = tous.slice(0, i).findLast(x => x.niveau)?.niveau || 1;
+    if (await poster('/api/style', { bloc:bl.id, ancien:bl.md, style:d.titreTexte ? 'texte' : 'niveau:' + niv })) dire(d.titreTexte ? 'Ce n’est plus un titre (Ctrl+Z pour annuler).' : 'Titre ajouté à la table des matières, au même niveau que le précédent.'); return rendre(); }
+  if (d.act === 'charte-neuve') { if (L.atelier_commence && !confirm('Commencer une nouvelle charte ? Les réglages laissés dans l’atelier, s’ils ne sont pas enregistrés comme charte, seront perdus.')) return;
+    if (await poster('/api/atelier', { neuf:true, charte:$('#charte-depart').value })) { cochees = null; etape = 'mise'; sec = 0; actif = null; rendre(); dire('Réglez la charte, puis donnez-lui un nom dans « Garder ces réglages ».'); } return; }
   if (d.sym) { // insère le signe là où est le curseur dans le champ de la même bulle
     const p = b.closest('[data-pt]'), i = p ? $('.champ', p) : saisie(); if (d.sym === '{//}') { insererBarre(i); return p ? majFormule(i) : ecrit(i); }
     const a = i.selectionStart ?? i.value.length, z = i.selectionEnd ?? a;
@@ -807,7 +894,7 @@ document.addEventListener('click', async e => {
   if (d.annulerTravail) { b.disabled = true; A.encore = false; // la fenêtre qui suit le travail voit d'elle-même qu'il s'est arrêté
     const r = await fetch('/api/annuler-travail', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ travail:d.annulerTravail }) });
     if (d.annulerTravail === 'calcul' && r.ok) dire('Composition annulée.'); return; }
-  if (d.defaire) { $('#message').hidden = true; if (await poster('/api/defaire', { id:d.defaire })) dire('Réponse annulée.'); if ($('#dlg').open && d.defaire === LOT) return comparer(); return viser(d.defaire); }
+  if (d.defaire) { $('#message').hidden = true; if (await poster('/api/defaire', { id:d.defaire })) dire('Réponse annulée.'); if (d.defaire === LOT) return $('#dlg').open ? comparer() : rendre(); return viser(d.defaire); }
   if (d.signal) { await poster('/api/signaler', { cle:d.signal, oui:d.oui === 'true' }); rendre(); return comparer(); }
   if (d.pli) { pliage[d.pli] = b.getAttribute('aria-expanded') !== 'true'; return plan(); }
   if (d.aller) { if (ECRANS.includes(etape)) { etape = Object.keys(L.etapes).filter(k => !ECRANS.includes(k) && !APRES.includes(k)).pop(); pistes = false; } // cet écran ne montre pas le texte : retour à la dernière étape qui le montre
@@ -860,7 +947,7 @@ document.addEventListener('click', async e => {
     if (!L.relu.includes(L.sections[sec].nom)) await poster('/api/relu', { section:L.sections[sec].nom, relu:true });
     if (sec < L.sections.length - 1) { sec++; actif = null; rendre(); $('#feuille').scrollTop = 0; } return;
   }
-  if (d.act === 'etape-suiv' || d.act === 'etape-prec') { const k = Object.keys(L.etapes); etape = k[k.indexOf(etape) + (d.act === 'etape-suiv' ? 1 : -1)]; actif = null; pistes = false; rendre(); return suivant(); }
+  if (d.act === 'etape-suiv' || d.act === 'etape-prec') { const k = Object.keys(L.etapes); etape = k[k.indexOf(etape) + (d.act === 'etape-suiv' ? 1 : -1)]; actif = null; pistes = false; rendre(); return etape === 'titres' ? undefined : suivant(); }
   if (d.retirer) { if (!confirm('Retirer « ' + d.titre + ' » de la liste ?\nIl n’est pas effacé : « Livres retirés », en bas de cette page, permet de le remettre.')) return; if (await poster('/api/supprimer-livre', { nom:d.retirer })) { rendre(); dire('Livre retiré.'); } return; }
   if (d.charteSupprimer) { const c = L.chartes.find(x => x.nom === d.charteSupprimer), nom = c.description.split(' :')[0] || c.nom;
     if (confirm(`Supprimer votre charte « ${nom} » ?`) && await poster('/api/supprimer-charte', { nom:c.nom })) dire(`Charte « ${nom} » supprimée.`); return rendre(); }
@@ -907,7 +994,7 @@ document.addEventListener('click', async e => {
     return $('#dlg').showModal(); }
   if (d.noteAller) { const n = d.noteAller, k = L.sections.findIndex(s => s.blocs.some(b => b.md.includes(`[^${n}]`)));
     if (k < 0) return; $('#dlg').close();
-    if (ECRANS.includes(etape)) etape = Object.keys(L.etapes)[0];
+    if (ECRANS.includes(etape)) etape = etapeTexte();
     const id = L.sections[k].blocs.find(b => b.md.includes(`[^${n}]`)).id; sec = k; actif = null; sel = [id]; retourNotes = n; rendre();
     return document.getElementById(id)?.scrollIntoView({ block:'center' }); }
   if (d.act === 'historique') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Modifications du texte</h2><p class="detail">La plus récente en haut. En annuler une ne touche pas aux autres.</p>`
@@ -927,16 +1014,15 @@ document.addEventListener('click', async e => {
     return dlg.open || dlg.showModal();
   }
   if (d.act === 'apercu' || d.act === 'apercu-livre') return apercu(d.act === 'apercu-livre');
-  if (d.ouvrir) { if (await poster('/api/ouvrir', { nom:d.ouvrir })) { etape = null; sec = 0; actif = null; rendre(); suivant(); } return; }
+  if (d.ouvrir) { etape = null; sec = 0; actif = null; if (await poster('/api/ouvrir', { nom:d.ouvrir })) { rendre(); if (etape !== 'titres') suivant(); } return; }
   if (d.accueil) { ongletAccueil = d.accueil; return rendre(); }
   if ('fil' in d) { cochees = null; ongletAccueil = d.fil; await poster('/api/accueil', {}); edition = null; retourNotes = null; return rendre(); }
   if (d.act === 'atelier' || d.atelier) { cochees = null; if (await poster('/api/atelier', d.atelier ? { charte:d.atelier } : {})) { etape = 'mise'; sec = 0; actif = null; rendre(); } return; }
-  if (d.act === 'nouveau') { if (await poster('/api/nouveau', { nom:$('#nouveau').value })) { etape = null; sec = 0; actif = null; rendre(); await preparer(true); if (T.vues) visite(new Set(['bienvenue', 'creer'])); } return; } // visite en cours : elle reprend au début pour ce livre
+  if (d.act === 'nouveau') return $('#fichier-nouveau').click();
   if (d.act === 'exemple') { if (await poster('/api/nouveau', { exemple:true })) { etape = null; sec = 0; actif = null; rendre(); if (T.vues) visite(new Set(['bienvenue', 'creer'])); } return; }
-  if (d.act === 'preparer') return preparer(false);
+  if (d.act === 'preparer') return preparer();
   if (d.act === 'reliure-conseil') return regler('reliure', d.reliure);
-  if (d.act === 'preparer-ok') { if (await poster('/api/preparer', { format:$('#p-format').value, reliure:$('#p-reliure').value, recto:$('#p-recto').checked,
-      papier:$('#p-papier').value, charte:$('#p-charte').value })) { dire('Préparation enregistrée.'); if (prepDepuisReglages) return reglages(); $('#dlg').close(); rendre(); } return; }
+  if (d.act === 'preparer-ok') { if (await envoyerPreparation()) { dire('Préparation enregistrée.'); return reglages(); } return; }
   if (d.act === 'aide') { $('#dlg').className = ''; $('#dlg').innerHTML = `<h2>Aide</h2>
     <ol><li><b>Répondre</b> : les questions de chaque étape (onglets en haut) sont dans les bulles, à droite du texte. Rien ne change sans votre réponse. « ? » dit pourquoi la question est posée.</li>
     <li><b>Choisir un paragraphe</b> : un clic. <b>Plusieurs à la suite</b> : clic sur le premier, puis touche Maj enfoncée et clic sur le dernier. <b>Plusieurs séparés</b> : touche Ctrl enfoncée et clic sur chacun. Échap : ne plus rien choisir.</li>
@@ -952,11 +1038,11 @@ document.addEventListener('click', async e => {
     <p>Décrivez ce que vous faisiez, ce que vous attendiez et ce qui s’est passé :</p><textarea id="rap-desc" rows="4" style="width:100%"></textarea>
     <p class="detail">Renseignements techniques joints (pas le texte de votre livre ; votre nom d’utilisateur est masqué). Relisez-les, vous pouvez les modifier :</p>
     <textarea id="rap-tech" rows="8" style="width:100%;font-family:monospace;font-size:12px">${ech(r.texte)}</textarea>
-    <p class="detail">« Ouvrir sur GitHub » prépare un signalement sur le site du projet : il faut un compte GitHub (gratuit), et le signalement sera <b>public</b>. Sans compte : « Copier » puis envoyez le texte à la personne qui vous a donné Editorium.</p>
-    <div class="actions"><button data-act="rapport-copier">Copier</button><button data-act="rapport-github" data-adresse="${ech(r.adresse)}">Ouvrir sur GitHub</button><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
+    <p class="detail"><b>Signaler sur GitHub</b> ouvre la page du projet, message déjà rempli : il reste à l’envoyer (compte GitHub gratuit nécessaire ; le message sera <b>public</b>). <b>Sans compte</b> : « Copier le rapport », puis collez-le (Ctrl+V) dans un mail à la personne qui vous a donné Editorium.</p>
+    <div class="actions"><button class="fort" data-act="rapport-github" data-adresse="${ech(r.adresse)}">Signaler sur GitHub</button><button data-act="rapport-copier">Copier le rapport</button><button data-act="fermer">Fermer</button></div>`; return $('#dlg').showModal(); }
   if (d.act === 'rapport-copier' || d.act === 'rapport-github') {
     const desc = $('#rap-desc').value.trim(), corps = (desc || '(pas de description)') + '\n\n```\n' + $('#rap-tech').value + '\n```';
-    if (d.act === 'rapport-copier') { await navigator.clipboard.writeText(corps).then(() => dire('Rapport copié.'), () => dire('Copie refusée : sélectionnez le texte et faites Ctrl+C.')); return; }
+    if (d.act === 'rapport-copier') { await navigator.clipboard.writeText(corps).then(() => dire('Rapport copié : collez-le (Ctrl+V) dans un mail ou un message.'), () => dire('Copie refusée : sélectionnez le texte et faites Ctrl+C.')); return; }
     const titre = (desc.split('\n')[0] || 'Problème').slice(0, 80); // shortcut: corps coupé à 6000 caractères (limite de longueur d'une adresse), le reste par « Copier »
     return window.open(`${d.adresse}?title=${encodeURIComponent(titre)}&body=${encodeURIComponent(corps.slice(0, 6000))}`, '_blank'); }
   if (d.restaurer) { if (!confirm('Revenir à la version du ' + d.restaurer + ' ? L’état actuel est sauvegardé avant.')) return;
@@ -978,7 +1064,7 @@ document.addEventListener('click', async e => {
     if (await poster('/api/comparer-chartes', { chartes:c })) return reglages(); return; }
   if (d.act === 'couverture' || d.act === 'pages') { if (await poster({ couverture: '/api/couverture', pages: '/api/pages' }[d.act], {})) return reglages(); return; }
   if (d.act === 'comparer') return comparer();
-  if (d.act === 'valider') { await poster('/api/titres', {}); $('#dlg').close(); dire('Titres validés.', LOT); return suivant(); }
+  if (d.act === 'valider') { await poster('/api/titres', {}); $('#dlg').close(); dire('Titres validés.', LOT); return rendre(); }
   if (d.act === 'pistes-non') { pistes = false; return suivant(); }
   if (d.act === 'pistes') { pistes = true; viser(liste().find(p => !compte(p) && !fait(p))?.id ?? liste().find(p => !compte(p)).id); return dire('Voici la première question peu probable ; → passe à la suivante. Elles ne comptent pas dans l’avancement.'); }
   if (d.act === 'fermer') b.closest('dialog').close();
@@ -989,7 +1075,7 @@ document.addEventListener('keydown', e => { if (e.target.matches('sup.note') && 
     if (e.key === 'Escape') { $('#cherche').hidden = true; return rendre(); }
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && L?.sections?.length && !L.accueil && !$('#dlg').open) { e.preventDefault(); return ouvrirCherche(); }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && L?.sections?.length && !L.accueil && !L.chargement && !$('#dlg').open) { e.preventDefault(); return ouvrirCherche(); }
   if (e.key === 'Escape' && sel.length && !edition && !$('#dlg').open) { sel = []; $$('#colonne .bloc.choisi').forEach(x => x.classList.remove('choisi')); return bandeau(); }
   // Ctrl+Z / Ctrl+Y (ou Ctrl+Maj+Z) sur le livre ; dans un champ de saisie, le navigateur garde les siens
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.matches('input, textarea, [contenteditable]') || $('#dlg').open) return;
@@ -1026,7 +1112,7 @@ function trouver() { // après chaque frappe ou remplacement ; le compteur dit o
 function allerA(k) {
   if (!C.liste.length) return;
   C.i = (k + C.liste.length) % C.liste.length; const m = C.liste[C.i];
-  if (ECRANS.includes(etape)) etape = Object.keys(L.etapes)[0];
+  if (ECRANS.includes(etape)) etape = etapeTexte();
   sec = m.sec; actif = null; sel = [m.id]; rendre();
   document.getElementById(m.id)?.scrollIntoView({ block:'center' });
 }
@@ -1074,9 +1160,18 @@ function montrer(h, m) { // après annuler / rétablir : va au paragraphe touch�
 document.addEventListener('input', e => { const c = e.target.dataset?.case; // case de la grille d'un tableau : gardée à chaque frappe
   if (c && grille) { const [i, j] = c.split(',').map(Number); grille.lignes[i][j] = e.target.value; hauteur(e.target); } });
 const hauteur = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }; // case de la grille : tout son texte visible
+document.addEventListener('input', e => { if (e.target.id === 't-cherche') titresManquants(e.target.value); });
 document.addEventListener('change', async e => {
   if (e.target.id === 'fichier' && e.target.files[0]) return importer(e.target.files[0]);
-  if (e.target.id === 'fichier-livre' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; return confirm('Remplacer le texte de ce livre par « ' + f.name + ' » ?\nL’ancien est conservé.') ? importerLivre(f, cibleLivre) : undefined; }
+  if (e.target.id === 'fichier-nouveau' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; const x = await envoyerFichier(f, '/api/nouveau-livre', { fichier:f.name }); return x && dire(x); }
+  if (e.target.id === 'fichier-livre' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; const l = L.livres.find(x => x.nom === cibleLivre);
+    if (l?.texte && !confirm('Remplacer le texte de ce livre par « ' + f.name + ' » ?\nL’ancien est conservé.')) return;
+    const x = await envoyerFichier(f, '/api/importer-livre', { nom:cibleLivre, fichier:f.name }); return x && dire(x); }
+  if (e.target.name === 'haut') { if (await poster('/api/reglage', { cle:'haut', valeur:e.target.value })) dire('Niveaux des titres mis à jour.'); return rendre(); }
+  if (e.target.dataset.titreNiv) { const b = leBloc(e.target.dataset.titreNiv); if (await poster('/api/niveaux', { niveau:Number(e.target.value), titres:[{ bloc:b.id, ancien:b.md }] })) dire('Niveau changé (Ctrl+Z pour annuler).'); return rendre(); }
+  if (e.target.dataset.titre) { const b = leBloc(e.target.dataset.titre), v = e.target.value.trim(); e.target.defaultValue = e.target.value;
+    if (!v) { dire('Un titre ne peut pas être vide : « Retirer » en fait du texte.'); return rendre(); }
+    if (v !== titreBrut(b) && await poster('/api/modifier', { bloc:b.id, ancien:b.md, nouveau:'#'.repeat(b.niveau) + ' ' + v })) dire('Titre corrigé (Ctrl+Z pour annuler).'); return rendre(); }
   if (e.target.matches('input.champ')) e.target.defaultValue = e.target.value; // envoyé : ce n'est plus un brouillon
   if (e.target.dataset.champ) { const c = e.target; if (await poster('/api/charte', { chemin: c.dataset.champ, valeur: c.type === 'checkbox' ? c.checked : c.value })) dire('Réglage enregistré.'); return suite(); }
   if (e.target.id === 'a-charte') { if (await poster('/api/reglage', { cle:'style', valeur:e.target.value })) dire('Charte changée.'); return atelierPage(true); }
@@ -1107,28 +1202,26 @@ document.addEventListener('mousedown', e => { if (e.shiftKey && e.target.closest
 // première pas encore vue dont l'écran et la cible sont affichés ; sinon aucune. Elle est vue quand l'action décrite est faite (fini) ou
 // par « Suivant » (« Compris » s'il y a une action à faire : la bulle se cache). fen : bulle d'une fenêtre ouverte. Les bulles vues : localStorage (propre au navigateur), « fini » après la dernière ou
 // « Terminer » ; tout recommence depuis l'Aide ou l'accueil, et pour un nouveau livre tant que la visite n'est pas terminée.
-const faites = () => L.points.filter(fait).length, relecture = () => L.sections?.length && !ECRANS.includes(etape) && !APRES.includes(etape);
+const faites = () => L.points.filter(fait).length, relecture = () => L.sections?.length && !L.chargement && !ECRANS.includes(etape) && !APRES.includes(etape);
 const VISITE = [
   // accueil
   { id:'bienvenue', nu:true, cible:'.onglets-r', quand:() => L.accueil && ongletAccueil === 'livres', fini:() => !L.accueil, titre:'Bienvenue dans Editorium',
-    texte:'Votre texte devient un livre prêt à imprimer, en cinq temps : créer le livre, charger le texte, le relire, choisir son aspect, fabriquer le PDF. Cette visite vous suit à chaque étape.' },
-  { id:'creer', cible:'#nouveau', quand:() => L.accueil && ongletAccueil === 'livres', fini:() => !L.accueil, titre:'Créer un livre',
-    texte:'Écrivez le nom du livre, puis cliquez sur « Créer ». Vos livres restent dans la liste de cette page : « Ouvrir » les reprend où vous les aviez laissés.' },
-  // fenêtre « Préparer le livre »
-  { id:'preparer', fen:true, cible:'[data-act=preparer-ok]', quand:() => !prepDepuisReglages, fini:() => !$('#dlg').open, titre:'Préparer le livre',
-    texte:'Le format, la reliure, le papier et l’aspect (la charte). Si vous ne savez pas encore, gardez les valeurs proposées et cliquez sur « Valider » : tout se change plus tard.' },
+    texte:'Votre texte devient un livre prêt à imprimer, en quatre temps : charger le texte, le relire, choisir son aspect, fabriquer le PDF. Cette visite vous suit à chaque étape.' },
+  { id:'creer', cible:'[data-act=nouveau]', quand:() => L.accueil && ongletAccueil === 'livres', fini:() => !L.accueil, titre:'Créer un livre',
+    texte:'Cliquez ici et choisissez le fichier de votre texte : LibreOffice (.odt), Word (.docx), .rtf, .txt, .epub ou .pdf. Votre fichier n’est jamais modifié : Editorium travaille sur une copie. Vos livres restent dans la liste de cette page : « Ouvrir » les reprend où vous les aviez laissés.' },
   // page d'import
   { id:'import', cible:'#fichier', quand:() => !L.accueil && !L.sections.length, fini:() => !L.accueil && L.sections.length > 0, titre:'Charger le texte',
     texte:'Cliquez ici et choisissez le fichier de votre texte : LibreOffice (.odt), Word (.docx), .rtf, .txt, .epub ou .pdf. Votre fichier n’est jamais modifié : Editorium travaille sur une copie.' },
-  { id:'resume', fen:true, cible:'[data-resume]', fini:() => !$('#dlg').open, titre:'Ce qu’Editorium a trouvé',
-    texte:'Vérifiez d’un coup d’œil que les nombres de titres, de notes et de tableaux sont plausibles, puis cliquez sur « Continuer ». La relecture commence ensuite.' },
+  // chargement
+  { id:'oeuvre', cible:'#o-titre', quand:() => L.chargement === 2, fini:() => L.chargement !== 2, titre:'Titre et auteur',
+    texte:'Editorium les a cherchés dans votre fichier. Corrigez-les si besoin, puis « Continuer », en haut à droite.' },
+  { id:'structure', cible:'.exemples', quand:() => L.chargement === 3, fini:() => L.chargement !== 3, titre:'La table des matières',
+    texte:'Dites d’abord si vos plus grands titres sont des parties ou des chapitres. Plus bas : les titres à vérifier, puis la liste complète, à corriger directement.' },
+  { id:'preparer', cible:'#p-format', quand:() => L.chargement === 4, fini:() => L.chargement !== 4, titre:'L’aspect du livre',
+    texte:'Le format, la reliure, le papier et la charte. Si vous ne savez pas encore, gardez les valeurs proposées et cliquez sur « Terminer » : tout se change plus tard.' },
   // relecture
   { id:'etapes', cible:'#etapes [aria-current]', quand:relecture, titre:'La relecture, étape par étape',
-    texte:'Editorium a relevé ce qui demande votre avis et l’a rangé par étape : titres, listes, tableaux… Sous chaque étape, ce qu’il reste à voir.' },
-  { id:'titres', cible:'#bandeau [data-act=comparer]', quand:() => relecture() && etape === 'titres' && !fait(L.points.find(p => p.id === LOT) || { choisi:1 }),
-    fini:() => !!$('#dlg[open] [data-act=valider]'), titre:'D’abord, les titres', texte:'Ils forment la table des matières. Cliquez sur « Valider les titres » pour voir la liste de ceux qu’Editorium a trouvés.' },
-  { id:'liste-titres', fen:true, cible:'[data-act=valider]', fini:() => !$('#dlg').open, titre:'La liste des titres',
-    texte:'Parcourez-la. Tout est juste : « Valider ces titres ». Il y a une erreur : « Fermer », corrigez dans le texte (bulle suivante), puis revenez valider.' },
+    texte:'Editorium a relevé ce qui demande votre avis et l’a rangé par étape : structure, listes, tableaux… Sous chaque étape, ce qu’il reste à voir.' },
   { id:'question', cible:['#colonne [data-pt]:not(.faite)'], quand:relecture, fini:t => faites() > t.base, titre:'Une question',
     texte:'Editorium vous pose une question, sur un passage ou sur tout le livre. Cliquez sur la réponse qui convient ; « ? » explique pourquoi la question est posée. Rien ne change sans votre réponse.' },
   { id:'corriger', cible:'#colonne .bloc', quand:relecture, titre:'Corriger vous-même',
@@ -1185,7 +1278,7 @@ tutoEl.addEventListener('click', e => { const b = e.target.closest('[data-tuto]'
   if (b.dataset.tuto === 'fin') visite(null); else if (T.v) vue(); });
 { let lu = localStorage.getItem('editorium-visite'); if (lu !== 'fini') { try { lu = JSON.parse(lu); } catch { lu = null; } T.vues = new Set(Array.isArray(lu) ? lu : []); } } // ancien format (un numéro) : on reprend au début
 setInterval(tuto, 400); // suit le défilement, les fenêtres ouvertes et les réponses données
-charger().then(() => { rendre(); suivant(); const lot = L.points.find(p => p.id === LOT); if (etape === 'titres' && lot && !fait(lot)) comparer(); });
+charger().then(() => { rendre(); if (etape !== 'titres') suivant(); });
 </script>
 </body>
 </html>

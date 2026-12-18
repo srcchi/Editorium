@@ -42,9 +42,9 @@ _MD.add_render_rule("html_inline", _html_token)
 _MD.add_render_rule("html_block", _html_token)
 _DIRECTIVE = re.compile(r"<!--\s*liste\s*:\s*([1aAiI])\s*[.)]\s*-->")
 _NOTE_REF = re.compile(r"\[\^([^\]]+)\]")
-STEPS = {"titres": "Titres", "phrases": "Titres à confirmer", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Titre, auteur, papier", "mise": "Mise en page", "pdf": "PDF provisoire",
+STEPS = {"titres": "Structure", "listes": "Listes", "tableaux": "Tableaux et formules", "livre": "Titre, auteur, papier", "mise": "Mise en page", "pdf": "PDF provisoire",
          "courants": "Finitions"}
-_STEP_OF = {"table_des_matieres": "titres", "structure": "titres", "phrases": "phrases", "listes": "listes", "tableaux": "tableaux",
+_STEP_OF = {"table_des_matieres": "titres", "structure": "titres", "phrases": "titres", "listes": "listes", "tableaux": "tableaux",
             "oeuvre": "livre", "impression": "livre", "courants": "courants"}
 # Palette pour écrire une formule sans copier-coller : seulement des signes que la police du livre (Libertinus) dessine
 # « {//} » : fraction à barre (mdtex)
@@ -144,7 +144,7 @@ def describe(pub, item, cfg, texts: dict | None = None) -> dict:
     path, ln = _line(pub, item.where)
     current, texts = None, texts if texts is not None else {}
     read = lambda f: texts[f.name] if f.name in texts else texts.setdefault(f.name, f.read_text(encoding="utf-8"))
-    lines_of = lambda f: texts.setdefault(("lignes", f.name), read(f).split("\n"))  # découpé une fois pour toutes les bulles (lecture seule)
+    lines_of = lambda f: texts.get(("lignes", f.name)) or texts.setdefault(("lignes", f.name), read(f).split("\n"))  # découpé une fois pour toutes les bulles (lecture seule)
     if path and path.is_file() and ln:
         m = re.match(r"^(#{1,6}) ", lines_of(path)[ln - 1])
         current = len(m.group(1)) if m else None
@@ -414,15 +414,19 @@ def _edit(pub, item, choice: str, value: str) -> tuple[Path, str]:
 _CONTEXT = 40  # caractères gardés avant et après la zone changée, pour la retrouver même si elle est vide (repère retiré)
 
 
+def _common(a: str, b: str) -> int:
+    """Longueur du début commun, par moitiés : lettre par lettre, un livre de 500 pages prenait une seconde à chaque clic."""
+    lo, hi = 0, min(len(a), len(b))
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        lo, hi = (mid, hi) if a[lo:mid] == b[lo:mid] else (lo, mid - 1)
+    return lo
+
+
 def _same(old: str, new: str) -> tuple[int, int]:
-    """Nombre de caractères identiques au début et à la fin de deux textes."""
-    p = 0
-    while p < min(len(old), len(new)) and old[p] == new[p]:
-        p += 1
-    s = 0
-    while s < min(len(old), len(new)) - p and old[-1 - s] == new[-1 - s]:
-        s += 1
-    return p, s
+    """Longueurs du début et de la fin communs (la fin ne recouvre pas le début)."""
+    a = _common(old, new)
+    return a, _common(old[a:][::-1], new[a:][::-1])
 
 
 def _region(old: str, new: str) -> dict:
@@ -1100,6 +1104,8 @@ def book(pub) -> dict:
             i = _find(texts[name], rec)
             where = block_of(name, texts[name].count("\n", 0, i + len(rec["contexte"])) + 1 if i is not None else rec["ligne"])
         points.append({"id": k, **rec["point"], "bloc": where, "choisi": rec["choix"], "valeur": rec["valeur"]})
+    for p in points:  # réponse enregistrée quand « Titres à confirmer » était une étape à part
+        p["etape"] = "titres" if p["etape"] == "phrases" else p["etape"]
     table = _table(pub, sections)
     if any(r["titre"] for r in table["lignes"]):
         same = sum(1 for r in table["lignes"] if r["titre"] and (r["toc"] or not table["avec_table"]) and not r["signale"])
@@ -1108,7 +1114,10 @@ def book(pub) -> dict:
                        else f"{same} titres trouvés, sans table des matières pour comparer : relisez la liste.",
                        "choix": [{"cle": "comparer", "libelle": "Voir la liste"}], "champ": None, "bloc": None,
                        "choisi": "accepter" if state.get("titres_valides") else None, "valeur": ""})
-    return {"titre": cfg.get("title") or pub.name, "auteur": cfg.get("author") or "", "etapes": STEPS, "palette": PALETTE, "pdf": _pdf_pages(pub), "sections": sections,
+    propose = state.get("propose") or {}
+    return {"chargement": state.get("chargement") or 0, "import": state.get("import") or [], "propose": {
+                "titre": cfg.get("title") or propose.get("titre") or "", "auteur": cfg.get("author") or propose.get("auteur") or ""},
+            "titre": cfg.get("title") or pub.name, "auteur": cfg.get("author") or "", "etapes": STEPS, "palette": PALETTE, "pdf": _pdf_pages(pub), "sections": sections,
             "points": points, "niveaux": _levels(cfg), "prochaine_note": next_note(pub), "modifications": len(state.get("modifications", [])), "historique": history(pub), "manque": re.sub(r"\((?!\?)", "(?:", MISSING_RE.pattern), "retablir": [_summary(g[0]) for g in state.get("annulees", [])[-1:]], "notes": notes, "relu": state.get("relu", []), "table": table}
 
 
@@ -1355,6 +1364,7 @@ def import_upload(pub, nom: str, donnees: str, remplacer: bool = False) -> dict:
     import binascii
     import shutil
     from .importers import FORMATS, TOC_FILE, import_text, summary
+    from .importers.oeuvre import guess
     nom = Path(nom).name
     if Path(nom).suffix.lower() not in FORMATS:
         raise ValueError(f"Format non pris en charge ({Path(nom).suffix or nom}). Formats acceptés : {', '.join(FORMATS)}.")
@@ -1393,7 +1403,22 @@ def import_upload(pub, nom: str, donnees: str, remplacer: bool = False) -> dict:
             raise
         raise ValueError(f"« {nom} » n'a pas pu être lu : fichier abîmé, ou d'un autre format que ne le dit son extension. "
                          "Le texte du livre n'a pas changé.") from e
-    return {"rapport": [f"{source.name} -> {out.name} : {stats}", *warn], "resume": summary(stats, warn)}
+    resume = summary(stats, warn)
+    titre, auteur = guess(source, out.read_text(encoding="utf-8"), warn)
+    # chargement en cours (étape 2 : titre et auteur) : gardé avec le livre, pour reprendre là où on l'a laissé
+    revision.save(pub, {"chargement": 2, "import": resume, "propose": {"titre": titre, "auteur": auteur}})
+    return {"rapport": [f"{source.name} -> {out.name} : {stats}", *warn], "resume": resume}
+
+
+def set_work(pub, titre: str, auteur: str) -> None:
+    """Titre et auteur confirmés au chargement ; un auteur laissé vide reste une question de la relecture."""
+    if not titre.strip():
+        raise ValueError("Écrivez le titre du livre.")
+    f = Path(pub) / "config" / "publication.yaml"
+    text = f.read_text(encoding="utf-8")
+    for key, v in (("title", titre), ("author", auteur)):
+        text = reglages.set_yaml_value(text, [key], " ".join(v.split()))
+    write(f, text)
 
 
 def _compare_styles(pub, chartes: list, progress=None):
@@ -1558,11 +1583,45 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
             return
         pub = _library_book(library, str(q["nom"]), create=True)
 
+    def new_book_from_file(q):  # « Nouveau livre » : le livre naît du fichier ; import refusé, rien n'est créé
+        nonlocal pub
+        import shutil
+        if library is None:
+            raise ValueError("Aucune liste de livres ouverte.")
+        nom = base = Path(str(q["fichier"])).stem
+        n = 1
+        while (Path(library) / nom).exists():
+            n += 1
+            nom = f"{base} ({n})"
+        livre = _library_book(library, nom, create=True)
+        try:
+            import_upload(livre, str(q["fichier"]), str(q["donnees"]))
+        except BaseException:
+            shutil.rmtree(livre, ignore_errors=True)
+            raise
+        changer()
+        pub = livre
+
+    def work(q):  # titre et auteur confirmés ; pendant le chargement, le dossier (nommé d'après le fichier) prend le titre du livre
+        nonlocal pub
+        set_work(pub, str(q["titre"]), str(q.get("auteur", "")))
+        nom = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", str(q["titre"])).strip()[:80].strip(" .").lstrip("_ ")
+        if library is not None and _state(pub).get("chargement") and nom and not (pub.parent / nom).exists():
+            changer()
+            try:
+                pub = pub.rename(pub.parent / nom)
+            except OSError:  # dossier ouvert dans un autre programme, nom réservé par Windows : il garde son nom, le livre a son titre
+                pass
+        if _state(pub).get("chargement"):
+            revision.save(pub, {"chargement": 3})
+
     def workshop(q):
         nonlocal pub
         if library is None:
             raise ValueError("Aucune liste de livres ouverte.")
         changer()
+        if q.get("neuf"):  # « Créer une nouvelle charte » : les réglages laissés dans l'atelier sont oubliés (la page a demandé)
+            (Path(library) / ATELIER / "config" / "publication.yaml").unlink(missing_ok=True)
         pub = open_workshop(library)
         if q.get("charte"):  # « Essayer dans l'atelier » depuis la liste des chartes
             reglages.set_setting(pub, "style", str(q["charte"]))
@@ -1595,7 +1654,9 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
         with calcul.lock:
             if calcul.state.get("tache") == "pages" and calcul.state["etat"] != "en cours":
                 calcul.state = {"etat": "aucun", "numero": calcul.state["numero"]}
-    actions = {"/api/ouvrir": open_book, "/api/nouveau": new_book, "/api/atelier": workshop, "/api/accueil": home, **actions_import, "/api/apercu": lambda q: lance(apercu, (lambda p, g, i=int(q.get("section", 0)): _book_at(p, i, g)) if q.get("livre") else (lambda p, g, i=int(q.get("section", 0)): _chapter(p, i, g)),
+    actions = {"/api/nouveau-livre": new_book_from_file, "/api/oeuvre": work,
+               "/api/chargement": lambda q: revision.save(pub, {"chargement": int(q["etape"])}),
+               "/api/ouvrir": open_book, "/api/nouveau": new_book, "/api/atelier": workshop, "/api/accueil": home, **actions_import, "/api/apercu": lambda q: lance(apercu, (lambda p, g, i=int(q.get("section", 0)): _book_at(p, i, g)) if q.get("livre") else (lambda p, g, i=int(q.get("section", 0)): _chapter(p, i, g)),
                                               livre=bool(q.get("livre"))),
                "/api/reglage": lambda q: regle(lambda: reglages.set_setting(pub, str(q["cle"]), q["valeur"])),
                "/api/preparer": lambda q: regle(lambda: reglages.prepare(pub, q)),
@@ -1624,7 +1685,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                "/api/restaurer": lambda q: restore(pub, str(q["nom"])),
                "/api/annuler-travail": lambda q: {"annule": (apercu if q.get("travail") == "apercu" else calcul).cancel()}}
     # actions qui ne changent ni le texte ni les réglages du livre ouvert : pas de sauvegarde avant elles
-    reading = {"/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/accueil", "/api/apercu", "/api/pages", "/api/comparer-chartes",
+    reading = {"/api/nouveau-livre", "/api/chargement", "/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/accueil", "/api/apercu", "/api/pages", "/api/comparer-chartes",
                "/api/fascicule", "/api/couverture", "/api/supprimer-charte", "/api/supprimer-livre", "/api/remettre-livre", "/api/vider-corbeille", "/api/importer-livre", "/api/restaurer", "/api/annuler-travail"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -1669,7 +1730,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(200, guide_page(), "text/html; charset=utf-8")
             if pub is None:  # bibliothèque : aucun livre ouvert, seule la liste des livres existe
                 own = set(reglages.styles()) - {p.stem for p in (ROOT / "styles").glob("*.yaml")}
-                body = {"accueil": True, "livres": list_books(library), "corbeille": list_books(library / "_corbeille"),
+                body = {"accueil": True, "atelier_commence": (library / ATELIER / "config" / "publication.yaml").is_file(), "livres": list_books(library), "corbeille": list_books(library / "_corbeille"),
                         "chartes": [{"nom": n, "description": d, "perso": n in own, "base": n in BASE_STYLES} for n, d in reglages.styles().items()]}
                 return self._send(409 if self.path.startswith("/api/") else 404, json.dumps(body, ensure_ascii=False).encode("utf-8"))
             if self.path == "/api/apercu":
@@ -1701,7 +1762,7 @@ def _handler(pub: Path | None, port_holder: list, library: Path | None = None):
                 return self._send(403, b"{}")
             if self.path not in actions:
                 return self._send(404, b"{}")
-            if pub is None and self.path not in ("/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/supprimer-charte", "/api/supprimer-livre", "/api/remettre-livre", "/api/vider-corbeille", "/api/importer-livre"):
+            if pub is None and self.path not in ("/api/nouveau-livre", "/api/ouvrir", "/api/nouveau", "/api/atelier", "/api/supprimer-charte", "/api/supprimer-livre", "/api/remettre-livre", "/api/vider-corbeille", "/api/importer-livre"):
                 return self._send(409, b"{}")
             try:
                 with action_lock:  # une action à la fois : chacune lit puis réécrit les mêmes fichiers
