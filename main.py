@@ -4,12 +4,12 @@ import sys
 
 import yaml
 
-from editorium.build import build
+from editorium.build import build, typst_exe
 
 
 def doctor() -> int:
-    ok = bool(shutil.which("lualatex"))
-    print(f"python {sys.version.split()[0]} | lualatex : {'ok' if ok else 'INTROUVABLE'}")
+    ok = bool(typst_exe())
+    print(f"python {sys.version.split()[0]} | typst : {'ok' if ok else 'INTROUVABLE'}")
     return 0 if ok else 1
 
 

@@ -18,12 +18,12 @@ def _doc(texts, size=(419.5, 595.3), folio=True, nofolio=()):  # A5 en points ; 
     return doc
 
 
-def _codes(doc, log="", md=""):
-    return {i["code"] for i in validate(doc, log, md, load_config(__import__("pathlib").Path(PUB)))}
+def _codes(doc, md=""):
+    return {i["code"] for i in validate(doc, md, load_config(__import__("pathlib").Path(PUB)))}
 
 
 def test_clean_document():
-    assert _codes(_doc(["Un", "Deux"])) == set()
+    assert _codes(_doc(["Un", "Deux"])) == {"police_de_remplacement"}  # ces pages d'essai sont en Helvetica
 
 
 def test_odd_pages_and_multiple():
@@ -34,15 +34,26 @@ def test_wrong_format():
     assert "format" in _codes(_doc(["a", "b"], size=(500, 700)))
 
 
-def test_log_defects():
-    log = "Missing character: x\n" + "Overfull \\hbox\n" * 20
-    assert {"glyphe_manquant", "lignes_trop_larges"} <= _codes(_doc(["a", "b"]), log)
+def test_lines_out_of_the_text_block():
+    doc = _doc(["a", "b"])
+    for y in range(200, 400, 10):
+        doc[1].insert_text((380, y), "déborde")
+    cfg = load_config(__import__("pathlib").Path(PUB))
+    cfg["margins_mm"]["inner"] = 15
+    assert "lignes_trop_larges" in {i["code"] for i in validate(doc, "", cfg)}
 
 
-def test_missing_characters_are_named():
-    log = "Missing character: There is no ⁂ (U+2042) in font LibertinusSerif!\n" * 2
-    msg = next(i["message"] for i in validate(_doc(["a", "b"]), log, "", load_config(__import__("pathlib").Path(PUB))) if i["code"] == "glyphe_manquant")
-    assert msg.count("⁂ (U+2042)") == 1
+def test_missing_and_replaced_characters_are_named(tmp_path):
+    """Caractère pris dans une autre police : avertissement ; absent de toutes : erreur."""
+    from editorium.build import build, typst_exe
+    if not typst_exe():
+        __import__("pytest").skip("Typst absent")
+    (tmp_path / "config").mkdir(), (tmp_path / "source").mkdir()
+    (tmp_path / "config" / "publication.yaml").write_text("title: T\nauthor: A\n", encoding="utf-8")
+    (tmp_path / "source" / "a.md").write_text("# Un\n\nTexte ∮𝔄 et \U0010fffd.\n", encoding="utf-8")
+    build(tmp_path)
+    issues = {i["code"]: i["message"] for i in __import__("yaml").safe_load((tmp_path / "output" / "controle.yaml").read_text(encoding="utf-8"))}
+    assert "U+10FFFD" in issues["glyphe_manquant"] and "U+1D504" in issues["police_de_remplacement"]
 
 
 def test_html_left_out_is_reported():
@@ -94,9 +105,9 @@ def test_part_pages_are_exempt_from_page_number():
     cfg = load_config(pathlib.Path(PUB))
     doc = lambda: _doc(["x", "y", "Première partie", "", "Texte", "Suite"], nofolio={2})  # page de partie sans folio
     cfg["top_level"] = "part"
-    assert "folio_manquant" not in {i["code"] for i in validate(doc(), "", "# Première partie\n", cfg)}
+    assert "folio_manquant" not in {i["code"] for i in validate(doc(), "# Première partie\n", cfg)}
     cfg["top_level"] = "chapter"  # sans mode « partie », la même page sans numéro est une erreur
-    assert "folio_manquant" in {i["code"] for i in validate(doc(), "", "# Première partie\n", cfg)}
+    assert "folio_manquant" in {i["code"] for i in validate(doc(), "# Première partie\n", cfg)}
 
 
 def test_part_named_like_the_book_and_blank_verso_of_a_part():
@@ -104,15 +115,15 @@ def test_part_named_like_the_book_and_blank_verso_of_a_part():
     cfg = load_config(pathlib.Path(PUB))
     cfg["top_level"] = "part"
     doc = _doc(["Anti", "", "Anti", "", "Texte sans chapitre", "Suite"], nofolio={2})  # page de titre, puis partie du même nom
-    assert not {"folio_manquant", "page_blanche"} & {i["code"] for i in validate(doc, "", "# Anti\n\nTexte sans chapitre\n", cfg)}
+    assert not {"folio_manquant", "page_blanche"} & {i["code"] for i in validate(doc, "# Anti\n\nTexte sans chapitre\n", cfg)}
 
 
 def test_margin_warnings():
     cfg = load_config(__import__("pathlib").Path(PUB))
     doc = _doc(["Un", "Deux"])
-    assert not {"marge_faible", "marge_interieure_large"} & {i["code"] for i in validate(doc, "", "", cfg)}
+    assert not {"marge_faible", "marge_interieure_large"} & {i["code"] for i in validate(doc, "", cfg)}
     cfg["margins_mm"].update(inner=12, outer=8)
-    msg = [i["message"] for i in validate(doc, "", "", cfg) if i["code"] == "marge_faible"][0]
+    msg = [i["message"] for i in validate(doc, "", cfg) if i["code"] == "marge_faible"][0]
     assert "outer 8 mm" in msg and "inner 12 mm" in msg
     cfg["margins_mm"].update(inner=24, outer=14)
-    assert "marge_interieure_large" in {i["code"] for i in validate(doc, "", "", cfg)}
+    assert "marge_interieure_large" in {i["code"] for i in validate(doc, "", cfg)}

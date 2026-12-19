@@ -231,3 +231,6 @@ output/
 .~lock.*#
 .venv/
 *.egg-info/
+
+# Typst (docs/SETUP.md)
+/bin/

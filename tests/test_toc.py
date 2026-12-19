@@ -1,16 +1,15 @@
 """Table des matières en début (par défaut) ou en fin d'ouvrage : présence, numéros de page exacts, profondeur, titre, validation."""
 import re
-import shutil
 from pathlib import Path
 
 import pymupdf
 import pytest
 import yaml
 
-from editorium.build import build, load_config, render_tex
+from editorium.build import build, load_config, typst_exe
 from editorium.validator import _norm
 
-pytestmark = pytest.mark.skipif(not shutil.which("lualatex"), reason="lualatex absent")
+pytestmark = pytest.mark.skipif(not typst_exe(), reason="Typst absent")
 PARA = "Un paragraphe de texte courant, assez long pour remplir des lignes et des pages. " * 12
 
 
@@ -52,7 +51,7 @@ def _entries(doc, start):
     return out
 
 
-@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
+@pytest.mark.slow  # compose des PDF avec Typst (plus de 20 s)
 def test_toc_at_the_end_with_exact_page_numbers(tmp_path):
     pub = _pub(tmp_path)
     doc = pymupdf.open(build(pub))
@@ -67,7 +66,7 @@ def test_toc_at_the_end_with_exact_page_numbers(tmp_path):
     assert not any("section" in t for t, _ in entries)
 
 
-@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
+@pytest.mark.slow  # compose des PDF avec Typst (plus de 20 s)
 def test_toc_depth_title_and_none(tmp_path):
     doc = pymupdf.open(build(_pub(tmp_path, "toc: {position: end, depth: section, title: Sommaire}\n")))
     assert any(p.get_text().strip().startswith("Sommaire") for p in doc)
@@ -77,7 +76,7 @@ def test_toc_depth_title_and_none(tmp_path):
     assert not any("Table des matières" in p.get_text() for p in doc2)
 
 
-@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
+@pytest.mark.slow  # compose des PDF avec Typst (plus de 20 s)
 def test_toc_adds_pages_and_book_stays_even(tmp_path):
     n_none = len(pymupdf.open(build(_pub(tmp_path / "a", "toc: {position: none}\n"))))
     n_end = len(pymupdf.open(build(_pub(tmp_path / "b"))))
@@ -96,8 +95,10 @@ def test_invalid_toc_config(tmp_path):
 
 
 def test_no_empty_toc_page(tmp_path):
-    cfg = load_config(_pub(tmp_path))
-    assert "\\tableofcontents" in render_tex(cfg, "\\chapter{Un}") and "\\tableofcontents" not in render_tex(cfg, "Texte sans titre.")
+    pub = _pub(tmp_path, "toc: {position: start}\n")
+    (pub / "source" / "texte.md").write_text("Texte sans titre.\n", encoding="utf-8")
+    with pymupdf.open(build(pub)) as doc:
+        assert not any("Table des matières" in p.get_text() for p in doc)
 
 
 def test_long_toc_at_the_start_has_the_right_pages_at_once(tmp_path):
@@ -112,3 +113,15 @@ def test_long_toc_at_the_start_has_the_right_pages_at_once(tmp_path):
         real = next(i for i in range(toc[-1] + 1, len(doc)) if "Chapitre H" in doc[i].get_text())
         said = re.search(r"Chapitre H[\s.]*(\d+)", "\n".join(doc[i].get_text() for i in toc))[1]
     assert int(said) == real + 1
+
+
+def test_a_long_note_spilling_before_a_chapter_keeps_its_page_number(tmp_path):
+    """La page qui ne porte que la fin d'une note n'est pas une page blanche : elle a son numéro ; la vraie page blanche n'en a pas."""
+    for n in (45, 75):  # la note finit sur une page impaire, puis paire
+        pub = _pub(tmp_path / str(n), "toc: {position: none}\n")
+        (pub / "source" / "texte.md").write_text("# P\n\n## Un\n\nMot[^1].\n\n## Deux\n\nFin.\n\n[^1]: " + PARA[:81] * n + "\n", encoding="utf-8")
+        with pymupdf.open(build(pub)) as doc:
+            for i, p in enumerate(doc):
+                text = p.get_text().split()
+                assert not text or text[-1] == str(i + 1) or len(text) < 3, (n, i + 1)
+        assert not yaml.safe_load((pub / "output" / "controle.yaml").read_text(encoding="utf-8"))

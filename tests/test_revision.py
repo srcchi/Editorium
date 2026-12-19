@@ -1,12 +1,12 @@
 """Relecture avant génération : éléments (erreurs puis doutes), acceptation explicite, blocage du build en ligne de commande."""
 import importlib.util
-import shutil
 import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
+from editorium.build import typst_exe
 from editorium.revision import accept, accepted, collect, open_items, report
 
 ROOT = Path(__file__).parents[1]
@@ -103,13 +103,13 @@ def test_cli_build_is_blocked_until_the_review_is_done(tmp_path, monkeypatch, ca
     assert not (pub / "output" / "interieur.pdf").exists()
     assert _cli(monkeypatch, "revision", pub, "--accepter-etape", "structure", "--motif", "voulu") == 0
     assert "relecture terminée" in capsys.readouterr().out
-    if shutil.which("lualatex"):
+    if typst_exe():
         assert _cli(monkeypatch, "build", pub) == 0 and (pub / "output" / "interieur.pdf").exists()
 
 
 def test_cli_force_bypasses_the_gate(tmp_path, monkeypatch):
-    if not shutil.which("lualatex"):
-        pytest.skip("lualatex absent")
+    if not typst_exe():
+        pytest.skip("Typst absent")
     pub = _pub(tmp_path, "# Un\n\n### Saut\n\nTexte.\n\n# Fin\n")
     assert _cli(monkeypatch, "build", pub, "--force") == 0 and (pub / "output" / "interieur.pdf").exists()
 

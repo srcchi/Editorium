@@ -476,37 +476,27 @@ def test_a_failing_action_answers_instead_of_dropping_the_connection(server, mon
     assert _ask(s, "POST", "/api/relu", [1, 2])[0] == 400  # un JSON qui n'est pas un objet
 
 
-def test_lualatex_has_a_time_limit(monkeypatch, tmp_path):
+def test_typst_has_a_time_limit(monkeypatch, tmp_path):
     import subprocess
     from editorium import build
-    monkeypatch.setattr(build.shutil, "which", lambda n: "lualatex")
-    class Bloque:  # LuaLaTeX qui ne finit jamais
-        stdout, killed = iter([]), False
+    monkeypatch.setattr(build, "typst_exe", lambda: "typst")
+    class Bloque:  # Typst qui ne finit jamais
+        killed = False
         def __init__(self, *a, **k): pass
-        def wait(self, timeout): raise subprocess.TimeoutExpired("lualatex", timeout)
+        def communicate(self, timeout): raise subprocess.TimeoutExpired("typst", timeout)
         def kill(self): Bloque.killed = True
     monkeypatch.setattr(build.subprocess, "Popen", Bloque)
-    with pytest.raises(SystemExit, match="30 minutes"):
-        build._compile(tmp_path, tmp_path / "interieur.tex")
+    with pytest.raises(SystemExit, match="10 minutes"):
+        build._compile(tmp_path)
     assert Bloque.killed
 
 
-def test_lualatex_pages_are_counted_for_the_progress_bar(monkeypatch, tmp_path):
+def test_progress_bar_never_goes_back():
     from editorium import build
-    class Fini:
-        stdout = iter(["Package: fontspec [2026/01/02 v2.9]\n", "(./interieur.aux) [1{c:/map/pdftex.map}] [2] [3<./img.png>]\n",
-                       "Overfull \\hbox in paragraph []\\TU/Libertinus [4]\n"])
-        def __init__(self, *a, **k): pass
-        def wait(self, timeout): return 0
-    monkeypatch.setattr(build.shutil, "which", lambda n: "lualatex")
-    monkeypatch.setattr(build.subprocess, "Popen", Fini)
-    seen = []
-    build._compile(tmp_path, tmp_path / "interieur.tex", seen.append)
-    assert seen == [3, 4]  # une date de paquet ou « [] » ne comptent pas
-    bar, got = build._Bar(None, 10, 2), []
-    bar.report = got.append
-    bar.page(5), bar.end_pass(10), bar.page(10), bar.end_pass(10), bar.page(5)  # une 3e passe imprévue
-    assert got == [0.25, 0.99, 2.5 / 3]
+    got = []
+    bar = build._Bar(got.append, 2)
+    bar.end_pass(), bar.end_pass(), bar.end_pass()  # une 3e passe imprévue
+    assert got == sorted(got) and got[-1] < 1
 
 
 def test_a_running_composition_can_be_cancelled_and_leaving_the_book_cancels_it(server):
@@ -515,7 +505,7 @@ def test_a_running_composition_can_be_cancelled_and_leaving_the_book_cancels_it(
     s, pub = server
     for leave in (False, True):
         assert _ask(s, "POST", "/api/pages", {})[0] == 200
-        for _ in range(100):  # LuaLaTeX lancé
+        for _ in range(100):  # Typst lancé
             if build._RUNNING:
                 break
             time.sleep(0.1)
@@ -524,7 +514,7 @@ def test_a_running_composition_can_be_cancelled_and_leaving_the_book_cancels_it(
         else:
             assert json.loads(_ask(s, "POST", "/api/annuler-travail", {"travail": "calcul"})[1])["annule"]
             assert json.loads(_ask(s, "GET", "/api/reglages")[1])["travail"]["etat"] == "aucun"
-        for _ in range(100):  # LuaLaTeX arrêté, sans erreur signalée
+        for _ in range(100):  # Typst arrêté, sans erreur signalée
             if not build._RUNNING and not build._CANCELLED:
                 break
             time.sleep(0.1)
@@ -894,9 +884,9 @@ def test_list_items_go_down_or_up_one_level(tmp_path):
     assert _text(pub) == "# T\n\nDeux groupes :\n\n1. Le premier, en trois :\n\n   2. Allemand,\n\n   3. Anglais.\n\nSuite du texte.\n"
     html = "".join(b["html"] for s in book(pub)["sections"] for b in s["blocs"])
     assert book(pub)["historique"][0]["quoi"] == "Liste : 2 élément(s) un niveau plus bas"
-    from editorium.mdtex import md_to_tex
-    tex = md_to_tex(_text(pub))
-    assert r"\item Le premier, en trois :" in tex and r"\begin{liste}{B}{1}{\arabic{listeB}.}" in tex  # liste dans la liste (commence à 2)
+    from editorium.mdtyp import md_to_typ
+    tex = md_to_typ(_text(pub))
+    assert '#element("1.")[Le premier, en trois' in tex and '#element("2.")[Allemand,' in tex  # liste dans la liste (commence à 2)
     assert "<li>Le premier, en trois :" in html or "Le premier" in html
     apply_many(pub, "niveau-moins", blocs("3. Anglais."))
     assert "\n   2. Allemand,\n\n3. Anglais.\n" in _text(pub)

@@ -233,7 +233,7 @@ details.carte summary { cursor:pointer; font-weight:600; color:var(--vert); font
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ech = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 // appel de note [^12] dans un texte affiché : en exposant ; là où l'exposant est impossible (infobulle), retiré
-// fraction à barre, écrite {a//b} dans le texte : la plus intérieure d'abord (même règle que mdtex)
+// fraction à barre, écrite {a//b} dans le texte : la plus intérieure d'abord (même règle que mdtyp)
 const barres = h => { for (let a; a !== h;) { a = h; h = h.replace(/\{((?:(?!\/\/)[^{}])+)\/\/((?:(?!\/\/)[^{}])+)\}/g, '<span class="frac"><span>$1</span><span>$2</span></span>'); } return h; };
 const sup = s => barres(ech(s).replace(/\[\^([^\]]+)\]/g, '<sup>$1</sup>')), sansNote = s => String(s ?? '').replace(/\[\^[^\]]+\]/g, '');
 const LOT = 'titres:lot';
@@ -249,7 +249,7 @@ const dire = (m, defaire) => { const e = $('#message'), imprevu = String(m).star
   e.hidden = false; clearTimeout(dire.t); dire.t = setTimeout(() => e.hidden = true, imprevu ? 20000 : defaire ? 7000 : 4500); };
 const charge = (txt) => `<div class="charge" role="progressbar" aria-label="${ech(txt)}"><i></i></div><p class="detail">${ech(txt)}</p>`; // durée inconnue : la barre va et vient
 const duree = s => s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')}`;
-// barre d'un travail de composition : remplie d'après les pages déjà sorties par LuaLaTeX ; sans avancement connu, elle va et vient
+// barre d'un travail de composition : remplie d'après les passes déjà faites ; sans avancement connu, elle va et vient
 const barre = (txt, e, travail) => '<div class="suivi"><div class="avance">' + (e.avance == null ? charge(txt + ' démarrage…') : `<div class="charge" role="progressbar" aria-label="${ech(txt)}" aria-valuenow="${Math.round(100 * e.avance)}"><i class="plein" style="width:${100 * e.avance}%"></i></div>`
   + `<p class="detail">${ech(txt)} ${Math.round(100 * e.avance)} %${e.reste != null ? ', encore environ ' + duree(e.reste) : ''}</p>`) + `</div><button data-annuler-travail="${travail}">Annuler la composition</button></div>`;
 // affiche h dans la zone ; si un suivi y est déjà, seule sa barre change : un bouton remplacé pendant le clic perdait ce clic
@@ -320,13 +320,12 @@ function accueil() { // liste des livres (Documents/Editorium) : ouvrir ou en cr
     return;
   }
   $('#colonne').innerHTML = `<div class="general">${onglets}<div class="livre-ligne"><span><b>Nouveau livre</b> <span class="detail">à partir d’un fichier .odt, .docx, .rtf, .txt, .epub ou .pdf</span></span><span class="actions-l"><button class="fort" data-act="nouveau">Choisir le fichier du texte</button></span></div>`
-    + (L.corbeille.length ? `<div class="livre-ligne"><span><b>Corbeille</b> <span class="detail">${L.corbeille.length > 1 ? L.corbeille.length + ' livres retirés' : '1 livre retiré'}, dans le dossier _corbeille à côté de vos livres</span></span><span class="actions-l"><button data-act="vider-corbeille">Vider la corbeille</button></span></div>`
-      + '<details class="plus"><summary>Voir les livres retirés</summary>'
-      + L.corbeille.map(l => `<div class="livre-ligne"><span><b>${ech(l.titre)}</b>${l.auteur ? ' — ' + ech(l.auteur) : ''} <span class="detail">${l.nom === l.titre ? '' : `(dossier ${ech(l.nom)})`}</span></span><span class="actions-l"><button data-remettre="${ech(l.nom)}">Remettre dans la liste</button></span></div>`).join('') + '</details>' : '')
     + (L.livres.length ? L.livres.map(l => `<div class="livre-ligne"><span><b>${ech(l.titre)}</b>${l.auteur ? ' — ' + ech(l.auteur) : ''} <span class="detail">${l.erreur ? ech(l.erreur) + ' Corrigez ce fichier avec un éditeur de texte, puis rechargez la page.' : l.texte ? '' : '(sans texte)'}</span></span>`
       + `<span class="actions-l">${l.erreur ? '' : `<button class="fort" data-ouvrir="${ech(l.nom)}">Ouvrir</button><button data-remplacer="${ech(l.nom)}" title="Choisir le fichier du texte">${l.texte ? 'Changer le texte' : 'Charger le texte'}</button>`}`
       + `<button class="lien" data-retirer="${ech(l.nom)}" data-titre="${ech(l.titre)}">Retirer de la liste</button></span></div>`).join('') : '<div class="livre-ligne"><span><b>Pour découvrir Editorium</b> <span class="detail">— un court livre déjà chargé, avec une visite guidée</span></span><span class="actions-l"><button class="fort" data-act="exemple">Essayer avec un livre d’exemple</button></span></div>')
     + `<p><button class="lien" data-act="visite">Revoir la visite guidée</button></p>`
+    + (L.corbeille.length ? `<details class="plus"><summary>Livres retirés (${L.corbeille.length})</summary><p><button data-act="vider-corbeille">Vider la corbeille</button> <span class="detail">Rangés dans le dossier _corbeille, à côté de vos livres.</span></p>`
+      + L.corbeille.map(l => `<div class="livre-ligne"><span><b>${ech(l.titre)}</b>${l.auteur ? ' — ' + ech(l.auteur) : ''} <span class="detail">${l.nom === l.titre ? '' : `(dossier ${ech(l.nom)})`}</span></span><span class="actions-l"><button data-remettre="${ech(l.nom)}">Remettre dans la liste</button></span></div>`).join('') + '</details>' : '')
     + ['fichier-livre', 'fichier-nouveau'].map(i => `<input type="file" id="${i}" accept=".odt,.docx,.rtf,.txt,.epub,.pdf" hidden>`).join('') + '</div>';
 }
 function rendre() {

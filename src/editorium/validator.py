@@ -40,15 +40,33 @@ def _in_margin(box, page, cfg: dict) -> bool:
     return box[2] <= outer
 
 
-def validate(doc, log: str, md: str, cfg: dict) -> list[dict]:
-    """doc : document PyMuPDF ; log : interieur.log ; md : texte Markdown source ; cfg : config fusionnée."""
+def _foreign(doc, cfg: dict) -> tuple[list[str], list[str]]:
+    """(caractères qu'aucune police n'a, caractères pris dans une autre police que celles de la charte)."""
+    plain = lambda s: re.sub(r"[\W_]", "", s).lower()
+    specs = (cfg["headings"].get("levels") or {}).values()
+    wanted = {plain(x) for x in (cfg["font"]["main"], cfg["font"]["sans"], *(sp.get("family", "") for sp in specs)) if x} | {"dejavusansmono"}  # code
+    known = lambda name: any(plain(name.split("+")[-1]).startswith(w) for w in wanted)
+    absent, other = {}, {}
+    for p in doc:
+        for span in p.get_texttrace():
+            for char in span["chars"]:
+                if char[1] == 0:  # glyphe 0 : la case vide de la police
+                    absent[f"{chr(char[0])} (U+{char[0]:04X})"] = None
+                elif not known(span["font"]) and not chr(char[0]).isspace():
+                    other[f"{chr(char[0])} (U+{char[0]:04X})"] = None
+    return list(absent), [c for c in other if c not in absent]
+
+
+def validate(doc, md: str, cfg: dict) -> list[dict]:
+    """doc : document PyMuPDF ; md : texte Markdown source ; cfg : config fusionnée."""
     issues: list[dict] = []
 
     def add(level: str, code: str, message: str) -> None:
         issues.append({"level": level, "code": code, "message": message})
 
     n = len(doc)
-    raw = [p.get_text() for p in doc]
+    body = lambda p: (0, cfg["margins_mm"]["top"] / _PT_MM - 2, p.rect.width, p.rect.height)  # sans le titre courant, parfois égal à un titre
+    raw = [p.get_text(clip=body(p)) for p in doc]
     if cfg.get("footnotes", {}).get("place") == "margin":  # notes de la marge après le texte : sinon elles précèdent le titre du chapitre
         raw = ["\n".join(b[4] for b in sorted(p.get_text("blocks"), key=lambda b: _in_margin(b, p, cfg))) for p in doc]
     pages = [_norm(t) for t in raw]
@@ -74,16 +92,21 @@ def validate(doc, log: str, md: str, cfg: dict) -> list[dict]:
     if inner is not None and inner > q["max_inner_mm"]:
         add("warning", "marge_interieure_large", f"marge intérieure {inner} mm au-delà de {q['max_inner_mm']} mm (usage courant)")
 
-    if "Missing character" in log:  # « Missing character: There is no ⁂ (U+2042) in font … »
-        chars = dict.fromkeys(f"{c} (U+{u})" for c, u in re.findall(r"Missing character: There is no (.+?) \(U\+([0-9A-Fa-f]+)\)", log))
-        add("error", "glyphe_manquant", "caractère absent de la police" + (f" : {', '.join(list(chars)[:8])}" if chars else "")
-            + " (imprimé en blanc ; voir interieur.log)")
-    from .mdtex import ignored
+    absent, other = _foreign(doc, cfg)
+    if absent:
+        text = "".join(raw)  # le PDF ne dit pas toujours quel était le caractère : ceux du texte qu'on n'y retrouve pas
+        absent = [f"{c} (U+{ord(c):04X})" for c in dict.fromkeys(md) if ord(c) > 0xA0 and c.isprintable() | (ord(c) > 0xFFFF) and c not in text] or absent
+        add("error", "glyphe_manquant", f"caractère absent de toutes les polices : {', '.join(absent[:8])} (imprimé par un rectangle vide)")
+    if other:
+        add("warning", "police_de_remplacement", f"caractère absent de la police du livre, pris dans une autre : {', '.join(other[:8])}")
+    from .mdtyp import ignored
     lost = ignored(md)
     if lost["html"]:
         add("warning", "html_ignore", f"{lost['html']} balise(s) HTML du texte non reprise(s) dans le livre, avec leur contenu")
 
-    overfull = log.count("Overfull \\hbox")
+    right = [page["width_mm"] - (m["outer"] if printing["recto_only"] or i % 2 == 0 else m["inner"]) for i in range(n)] if inner is not None else []
+    # mots qui finissent au-delà du bord droit (1,5 mm toléré : la ponctuation de fin de ligne y déborde exprès)
+    overfull = sum(w[2] * _PT_MM > edge + 1.5 and not _in_margin(w, p, cfg) for p, edge in zip(doc, right) for w in p.get_text("words"))
     limit = q["overfull_per_100_pages"] * n / 100 + q["overfull_slack"]
     if overfull > limit:
         add("warning", "lignes_trop_larges", f"{overfull} lignes dépassent la justification (seuil {limit:.0f})")

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from editorium.build import build
+from editorium.build import build, typst_exe
 from editorium.cover import cover_dimensions
 
 PAPERS = {"standard_80": {"grammage": 80, "estimated_caliper_mm": 0.10}}
@@ -39,7 +39,7 @@ def test_unknown_paper():
         cover_dimensions(10, 148, 210, {**PRINTING, "interior": {"paper": "x", "caliper_mm": None}}, PAPERS)
 
 
-@pytest.mark.skipif(not shutil.which("lualatex"), reason="lualatex absent")
+@pytest.mark.skipif(not typst_exe(), reason="Typst absent")
 def test_profile_pads_pages_and_cover_matches_pdf(tmp_path):
     import pymupdf
     shutil.copytree(Path(__file__).parents[1] / "examples" / "Brochure_demo", tmp_path / "pub")

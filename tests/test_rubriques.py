@@ -1,4 +1,5 @@
 """Rubriques récurrentes : détection, question à l'utilisateur, mise en page choisie."""
+import re
 import shutil
 from pathlib import Path
 
@@ -6,8 +7,8 @@ import pymupdf
 import pytest
 import yaml
 
-from editorium.build import build, load_config
-from editorium.mdtex import md_to_tex
+from editorium.build import build, load_config, typst_exe
+from editorium.mdtyp import md_to_typ
 from editorium.rubriques import answers, detect, key, pending, report
 from editorium.validator import validate
 
@@ -32,23 +33,23 @@ def test_pending_and_answers():
 
 
 def test_rubric_rendering_by_mode():
-    page = md_to_tex(MD, rubrics=answers({"Lecture": "page"}))
-    assert page.count("\\rubriquepage{") == 3 and "\\subsubsection" not in page
-    inline = md_to_tex(MD, rubrics=answers({"Lecture": "inline"}))
-    assert inline.count("\\rubriqueinline{") == 3
-    section = md_to_tex(MD, rubrics=answers({"Lecture": "section"}))
-    assert "rubrique" not in section and "rubrique" not in md_to_tex(MD)  # `section` ou sans réponse : titre ordinaire
-    assert "\\subsubsection{Lecture}" in section
+    page = md_to_typ(MD, rubrics=answers({"Lecture": "page"}))
+    assert page.count("#rubriquepage[") == 3 and "subsubsection" not in page
+    inline = md_to_typ(MD, rubrics=answers({"Lecture": "inline"}))
+    assert inline.count("#rubriqueinline[") == 3
+    section = md_to_typ(MD, rubrics=answers({"Lecture": "section"}))
+    assert "rubrique" not in section and "rubrique" not in md_to_typ(MD)  # `section` ou sans réponse : titre ordinaire
+    assert '#titre("subsubsection")[Lecture]' in section
 
 
 def test_validator_asks_until_answered():
     cfg = load_config(Path(__file__).parents[1] / "examples" / "Brochure_demo")
     doc = pymupdf.open()
     doc.new_page(), doc.new_page()
-    issue = [i for i in validate(doc, "", MD, cfg) if i["code"] == "rubrique_a_confirmer"]
+    issue = [i for i in validate(doc, MD, cfg) if i["code"] == "rubrique_a_confirmer"]
     assert len(issue) == 1 and "Lecture" in issue[0]["message"] and "niveaux différents" in issue[0]["message"]
     cfg["rubrics"] = {"Lecture": "page"}
-    assert not [i for i in validate(doc, "", MD, cfg) if i["code"] == "rubrique_a_confirmer"]
+    assert not [i for i in validate(doc, MD, cfg) if i["code"] == "rubrique_a_confirmer"]
 
 
 @pytest.mark.parametrize("yaml_text, message", [
@@ -71,8 +72,8 @@ def _pub(tmp_path, rubrics):
     return pub
 
 
-@pytest.mark.skipif(not shutil.which("lualatex"), reason="lualatex absent")
-@pytest.mark.slow  # compose des PDF avec LuaLaTeX (plus de 20 s)
+@pytest.mark.skipif(not typst_exe(), reason="Typst absent")
+@pytest.mark.slow  # compose des PDF avec Typst (plus de 20 s)
 def test_page_mode_starts_a_new_page_and_report_counts_pages(tmp_path):
     pub = _pub(tmp_path, {"Lecture": "page"})
     with pymupdf.open(build(pub)) as doc:
@@ -88,9 +89,9 @@ def test_page_mode_starts_a_new_page_and_report_counts_pages(tmp_path):
 
 def test_page_rubric_breaks_after_but_not_before_its_own_subtitles():
     md = "# Ch\n\n## Sec\n\nT.\n\n#### Lecture\n\nA.\n\n## Suite\n\nB.\n\n#### Questions de contrôle\n\n##### Intro\n\nQ.\n\n##### Chap\n\nR.\n\n# Fin\n"
-    tex = md_to_tex(md, rubrics=answers({"Lecture": "page", "Questions de contrôle": "page"}))
+    tex = md_to_typ(md, rubrics=answers({"Lecture": "page", "Questions de contrôle": "page"}))
     # saut après « Lecture » (avant « Suite », niveau supérieur) ; aucun saut devant les titres internes de « Questions de contrôle »
-    assert tex.index("\\rubriquepage{Lecture}") < tex.index("\\clearpage\n\\section{Suite}")
-    assert tex.count("\\clearpage\n") == 2                                   # avant « Suite » et avant le chapitre « Fin »
-    assert "\\clearpage\n\\subsubsection{Intro}" not in tex and "\\clearpage\n\\subsubsection{Chap}" not in tex
-    assert "\\clearpage\n\\chapter{Fin}" in tex
+    assert tex.index("#rubriquepage[Lecture]") < tex.index('#saut(false)\n#titre("section")[Suite]')
+    assert tex.count("#saut(false)\n") == 2                                   # avant « Suite » et avant le chapitre « Fin »
+    assert not re.search(r"#saut\(false\)\n#titre\(.*\)\[(Intro|Chap)\]", tex)
+    assert '#saut(false)\n#titre("chapter")[Fin]' in tex

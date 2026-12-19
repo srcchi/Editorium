@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from editorium.build import build
+from editorium.build import build, typst_exe
 from editorium.cover import cover_dimensions
 from editorium.cover_svg import SLUG, template_svg
 
@@ -46,7 +46,7 @@ def test_very_thin_spine_has_no_label():
     assert "Tranche" not in template_svg(_svg(pages=10)[0])  # 5 feuilles x 0,1 = 0,5 mm
 
 
-@pytest.mark.skipif(not shutil.which("lualatex"), reason="lualatex absent")
+@pytest.mark.skipif(not typst_exe(), reason="Typst absent")
 def test_build_writes_svg_and_pdf(tmp_path):
     import pymupdf
     shutil.copytree(Path(__file__).parents[1] / "examples" / "Brochure_demo", tmp_path / "pub")

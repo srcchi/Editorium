@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from editorium.importers import TOC_FILE, odt  # noqa: E402
-from editorium.mdtex import LINE_CHARS, citations, french_quotes  # noqa: E402
+from editorium.mdtyp import LINE_CHARS, citations, french_quotes  # noqa: E402
 from editorium.revision import isolated_lines  # noqa: E402
 
 NOTE = re.compile(r"\[\^[^\]]+\]")

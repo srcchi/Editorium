@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from editorium.mdtex import md_to_tex
+from editorium.mdtyp import md_to_typ
 from editorium.numerotations import _roman, detect, markers, propose, report
 
 
@@ -86,8 +86,8 @@ def test_nested_list_when_the_outer_one_resumes():
     new, n = propose(md, runs)
     assert n == 2 and new == ("<!-- liste: I. -->\n1. Un\n\n2. Deux\n\n   <!-- liste: A. -->\n   1. a\n\n   2. b\n\n"
                               "   3. c\n\n3. Trois\n")
-    tex = md_to_tex(new)
-    assert tex.count("\\begin{liste}{A}") == 1 and "\\begin{liste}{B}{0}{\\Alph{listeB}.}" in tex  # III. dans la même liste
+    tex = md_to_typ(new)
+    assert '#element("A.")[' in tex and '#element("III.")[' in tex  # III. dans la même liste
     dash = "a) - Un\n\nb) - Deux\n"
     assert propose(dash, detect(dash))[0].endswith("1. \\- Un\n\n2. \\- Deux\n")  # un tiret, pas une puce
     # une suite qui commence juste après le dernier élément d'une autre, sans reprise : le détail de cet élément (2026-12-13)

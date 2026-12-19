@@ -105,7 +105,7 @@ Résultats dans `output/` :
 | `couverture.svg` / `.pdf` | gabarit de couverture (fond perdu, sécurité, plis, traits de coupe) |
 | `controle.yaml` | résultat du contrôle qualité |
 | `build.yaml` | configuration finale utilisée |
-| `interieur.tex` / `.log` | source LaTeX et journal (pour comprendre une erreur) |
+| `interieur.typ`, `modele.typ`, `reglages.json`, `interieur.log` | ce que Typst compose (texte, gabarit, réglages) et ses messages |
 
 ## Comparer des maquettes (planche d'essai)
 ```
@@ -186,7 +186,7 @@ Pages de début (facultatives, `front:` dans publication.yaml ou panneau « Page
 
 Marges proportionnelles au format : `margins_follow_format: true` (défaut `false`) ; les marges de la charte sont alors celles de l'A5, multipliées par largeur / 148 (extérieure, intérieure fixée) et hauteur / 210 (haut, bas), jamais sous `quality.min_outer_mm` (10 mm). Politzer en 12 x 19 : 340 pages au lieu de 362.
 
-Police Palatino : `font: {main: TeX Gyre Pagella}` (Réglages > Ajuster > Texte) ; plus large que Libertinus à corps égal (Politzer : 278 pages au lieu de 258). Paquet TeX `tex-gyre` requis (docs/SETUP.md).
+Police Palatino : `font: {main: TeX Gyre Pagella}` (Réglages > Ajuster > Texte) ; plus large que Libertinus à corps égal (Politzer : 278 pages au lieu de 258). Fournie dans `fonts/` (docs/SETUP.md).
 La liste complète des réglages et leurs valeurs permises : `styles/defaut.yaml` et `profiles/defaut.yaml`.
 Une clé inconnue ou une valeur invalide arrête le build avec un message clair.
 

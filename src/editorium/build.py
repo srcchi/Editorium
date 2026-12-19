@@ -1,4 +1,5 @@
-"""Chaîne : dossier de publication -> LaTeX -> PDF -> dimensions de couverture."""
+"""Chaîne : dossier de publication -> Typst -> PDF -> dimensions de couverture."""
+import json
 import math
 import os
 import re
@@ -14,7 +15,7 @@ from . import __version__
 from .checkconfig import check_config
 from .cover import cover_dimensions, inner_margin_mm
 from .cover_svg import template_svg
-from .mdtex import LINE_CHARS, citations, escape, md_to_tex
+from .mdtyp import LINE_CHARS, citations, md_to_typ, typo
 from .rubriques import answers
 from .validator import validate
 
@@ -128,11 +129,6 @@ def scale_margins(cfg: dict) -> None:
 
 
 _NUMBERING = {"none": -1, "chapters": 0, "sections": 1, "subsections": 2}
-_CHAPTER_START = {"right": "right", "any": "any"}
-
-
-_ALIGN = {"left": "\\raggedright", "center": "\\centering", "right": "\\raggedleft", "justify": ""}
-
 
 def level_specs(cfg: dict) -> dict:
     """Réglages typographiques par niveau : défauts issus des clés `headings.*`, surchargés par `headings.levels.<niveau>`."""
@@ -147,206 +143,53 @@ def level_specs(cfg: dict) -> dict:
     return base
 
 
-def _headings_tex(cfg: dict, specs: dict) -> tuple[str, dict]:
-    """LaTeX des titres (titlesec) généré depuis les réglages par niveau ; renvoie aussi les styles de partie."""
-    s, fonts = cfg["font"]["size_pt"], {}
-
-    def style(sp, align=True, sized=True):
-        fam = sp["family"]
-        if fam in ("serif", "sans"):
-            fam_cmd = {"serif": "\\rmfamily", "sans": "\\sffamily"}[fam]
-        else:  # nom de police installée : une commande par police
-            fam_cmd = "\\hfont" + "".join(chr(65 + int(d)) for d in str(fonts.setdefault(fam, len(fonts))))
-        size = f"\\fontsize{{{round(s * sp['scale'], 2)}pt}}{{{round(s * sp['scale'] * 1.2, 2)}pt}}\\selectfont" if sp["scale"] and sized else ""
-        return ("\\normalfont\\hyphenpenalty=10000 " + ("\\bfseries" if sp["bold"] else "") + ("\\itshape" if sp["italic"] else "")
-                + fam_cmd + (_ALIGN[sp["align"]] if align else "") + size)
-
-    h = cfg["headings"]
-    spacing = {"chapter": f"{round(s * h['chapter_drop'], 1)}pt}}{{{round(s * h['chapter_after'], 1)}pt",
-               "section": "2.2ex plus .4ex}{1.2ex", "subsection": "1.8ex plus .4ex}{1ex",
-               "subsubsection": "1.4ex plus .3ex}{.8ex"}
-    lines = []
-    for name in ("chapter", "section", "subsection", "subsubsection"):
-        if name not in specs or name == "rubric":  # sous-sous-section : réglage de la classe `book` sauf si la charte la définit
-            continue
-        num = cfg["numbers"].get(name)
-        if num:  # numéro : forme choisie par la charte ; seul au-dessus du titre (line: own) ou devant lui
-            lines.append(f"\\renewcommand\\the{name}{{\\{num['style']}{{{name}}}}}")
-            label = f"\\the{name}".join(escape(x) for x in num["label"].split("{n}"))
-        place = (num or {}).get("line")
-        if place == "margin":  # le numéro seul : « Chapitre I » en grand ne tiendrait pas dans la marge
-            label = f"\\the{name}"
-        own, sep = place in ("own", "margin"), "1ex"
-        shape = "[display]" if own else "[block]" if name == "chapter" else ""
-        label = (label if num else f"\\the{name}") + ("" if own else "\\quad")
-        if place == "margin":  # seul dans la marge extérieure, sur la ligne de base du titre (la ligne du numéro est reprise par le titre)
-            label, sep = f"\\numeroenmarge{{\\fontsize{{{round(s * 2.8, 2)}pt}}{{{round(s * 2.8, 2)}pt}}\\selectfont {label}}}", "-\\baselineskip"
-        lines.append(f"\\titleformat{{\\{name}}}{shape}{{{style(specs[name])}}}{{{label}}}{{{sep if own else '0pt'}}}{{}}")
-        lines.append(f"\\titlespacing*{{\\{name}}}{{0pt}}{{{spacing[name]}}}")
-    defs = [f"\\newfontfamily\\hfont{''.join(chr(65 + int(d)) for d in str(i))}{{{name}}}" for name, i in fonts.items()]
-    return "\n".join(defs + lines), {"RUBRIC_STYLE": style(specs["rubric"]), "PART_STYLE": style(specs["part"], align=False, sized=False), "PART_ALIGN": _ALIGN[specs["part"]["align"]]}
-
-
-def _margin_notes_tex(cfg: dict) -> str:
-    """Notes dans la marge extérieure (`footnotes.place: margin`) ; marginfix les empile sans chevauchement ni débordement en bas de page."""
-    if cfg["footnotes"]["place"] != "margin":
-        return ""
-    return ("\\usepackage{marginfix}\n\\setlength\\marginparsep{4mm}\\setlength\\marginparpush{4pt}"
-            f"\\setlength\\marginparwidth{{{round(cfg['margins_mm']['outer'] - 4 - cfg['quality']['min_outer_mm'], 1)}mm}}\n"
-            "\\newcommand\\notemarge[1]{\\footnotemark\\marginpar{\\footnotesize\\raggedright\\hyphenpenalty=50\\setlength\\parindent{0pt}\\textsuperscript{\\thefootnote}\\,#1}}")
-
-
-_BLANK_PAGE = "\\thispagestyle{empty}\\null\\clearpage"
-
-
 def front_pages(cfg: dict) -> int:
     """Nombre de pages de début composées (chaque groupe occupe un recto et son verso) : 0 = ni faux-titre, ni page de titre, ni
-    dédicace, ni épigraphe (`\\maketitle` seul). Dédicace ou épigraphe sans page de titre : \\maketitle et son verso comptent."""
+    dédicace, ni épigraphe (page de titre simple). Dédicace ou épigraphe sans page de titre : cette page simple et son verso comptent."""
     f = cfg["front"]
     n = 2 * f["half_title"] + 2 * f["title_page"]
     extra = 2 * bool(f["dedication"].strip()) + 2 * bool(f["epigraph"].strip())
     return n + extra + (2 if extra and not n else 0)
 
 
-def _pagestyle_tex(cfg: dict) -> str:
-    """Styles de page : `plain` (ouverture de chapitre : numéro en bas, centré, même quand il est en haut ailleurs) et `courant` (autres pages :
-    titres courants `running_heads`, numéro en bas ou en haut côté extérieur). Les titres viennent des marques `\\courantchapter{n}{…}`
-    et `\\courantsection{n}{…}` que mdtex écrit après chaque titre (n = rang du titre, `heads["found"]`) ; un titre plus large que la
-    ligne n'est pas imprimé et son rang est écrit au journal (`Editorium titre courant trop long: n`, « livre » = titre du livre)."""
-    rh, s = cfg["running_heads"], cfg["font"]["size_pt"]
-    size = f"\\fontsize{{{round(s * rh['size_scale'], 2)}pt}}{{{round(s * rh['size_scale'] * 1.2, 2)}pt}}\\selectfont"
-    shape = {"italic": "\\itshape", "smallcaps": "\\scshape", "upright": ""}[rh["style"]]
-    short = rh.get("short") or {}
-    src = {"none": "", "chapter": "\\leftmark", "section": "\\rightmark"}
-    for k in ("title", "author"):
-        text = cfg.get(k, "")
-        src[k] = f"\\courantde{{livre}}{{{escape(short.get(text, text))}}}"
-    head = lambda k: f"\\courant{{{src[rh[k]]}}}" if rh[k] != "none" else ""
-    folio = rh["folio"] == "head"
-    lines = [
-        # point final retiré, usage des titres courants (« Conséquences. » -> « Conséquences » ; « ? » et « ! » gardés)
-        r"\ExplSyntaxOn\NewDocumentCommand\sanspoint{m}{\tl_set:Nn\l_tmpa_tl{#1}\regex_replace_once:nnN{[\.\:\;]\s*\Z}{}\l_tmpa_tl"
-        r"\tl_use:N\l_tmpa_tl}\ExplSyntaxOff",
-        r"\renewcommand\chaptermark[1]{}\renewcommand\sectionmark[1]{}",  # marques écrites par mdtex (\courantchapter, \courantsection)
-        r"\newcommand\courantchapter[2]{\markboth{\courantde{#1}{#2}}{\courantde{#1}{#2}}}\newcommand\courantsection[2]{\markright{\courantde{#1}{#2}}}",
-        # titre courant : dans la largeur de la ligne (moins la place du numéro de page s'il est en haut), sinon rien et son rang au journal
-        r"\NewDocumentCommand\courantde{mm}{\sbox0{\sanspoint{#2}}\ifdim\wd0>\dimen0 \typeout{Editorium titre courant trop long: #1}\else\usebox0\fi}",
-        "\\newcommand\\courant[1]{{\\normalfont" + size + shape
-        + ("\\dimen0=\\dimexpr\\headwidth-4em\\relax" if folio else "\\dimen0=\\headwidth") + "\\nouppercase{#1}}}",
-        "\\fancypagestyle{plain}{\\fancyhf{}\\fancyfoot[C]{\\thepage}\\renewcommand{\\headrulewidth}{0pt}}",  # ouverture : numéro en bas
-        "\\fancypagestyle{courant}{\\fancyhf{}\\renewcommand{\\headrulewidth}{0pt}"
-        + f"\\fancyhead[CE]{{{head('left')}}}\\fancyhead[CO]{{{head('right')}}}"
-        + ("\\fancyhead[LE,RO]{{\\normalfont" + size + "\\thepage}}" if folio else "\\fancyfoot[C]{\\thepage}") + "}",
-        "\\pagestyle{courant}",
-    ]
-    return "\n".join(lines)
+_LANG = {"french": "fr", "english": "en", "german": "de", "italian": "it", "spanish": "es"}
 
 
-def _front_tex(cfg: dict) -> str:
-    """Faux-titre, verso blanc, page de titre, verso (mentions légales) ; sans numéro de page. `\\maketitle` si rien n'est demandé."""
-    f, s = cfg["front"], cfg["font"]["size_pt"]
-    if not front_pages(cfg):
-        return "\\maketitle"
-    if not (f["half_title"] or f["title_page"]):  # dédicace ou épigraphe seulement : la page de titre simple, puis elles
-        return "\\maketitle\\cleardoublepage\n" + _dedication_tex(cfg)
-    size = lambda k, t, extra="": f"{{{extra}\\fontsize{{{round(s * k, 2)}pt}}{{{round(s * k * 1.2, 2)}pt}}\\selectfont {t}\\par}}"
-    title, author = escape(cfg.get("title", "")), escape(cfg.get("author", ""))
-    out = []
-    if f["half_title"]:
-        out.append("\\thispagestyle{empty}\\null\\vfill\\begin{center}" + size(1.8, title) + "\\end{center}\\vfill\\clearpage" + _BLANK_PAGE)
-    if f["title_page"]:
-        block = [size(2.2, title, "\\bfseries ")]
-        if f["subtitle"]:
-            block.append("\\vskip 1em" + size(1.3, escape(f["subtitle"]), "\\itshape "))
-        block.append("\\vskip 3em" + size(1.3, author))
-        if f["translator"]:
-            block.append("\\vskip 1em" + size(1.0, "traduit par " + escape(f["translator"])))
-        pub = size(1.0, escape(f["publisher"])) if f["publisher"] else ""
-        out.append("\\thispagestyle{empty}\\null\\vskip 0.2\\textheight\\begin{center}" + "".join(block) + "\\end{center}\\vfill\\begin{center}" + pub + "\\end{center}\\clearpage")
-        lines = ([escape(f["copyright"])] if f["copyright"] else []) + ([f"ISBN : {escape(f['isbn'])}"] if f["isbn"] else []) \
-            + ([f"Dépôt légal : {escape(f['legal_deposit'])}"] if f["legal_deposit"] else []) + ([f"Imprimé par {escape(f['printer'])}"] if f["printer"] else [])
-        out.append("\\thispagestyle{empty}\\null\\vfill{\\footnotesize\\raggedright " + "\\par\\smallskip ".join(lines) + "\\par}\\clearpage"
-                   if f["legal"] and lines else _BLANK_PAGE)
-    return "\n".join(out + [_dedication_tex(cfg)])
-
-
-def _dedication_tex(cfg: dict) -> str:
-    """Dédicace puis épigraphe, chacune sur un recto (en haut, au tiers, alignée à droite, en italique) avec son verso blanc."""
-    f, out = cfg["front"], []
-    if f["dedication"].strip():
-        out.append("\\thispagestyle{empty}\\null\\vskip 0.25\\textheight{\\raggedleft\\itshape " + escape(f["dedication"].strip()) + "\\par}\\clearpage" + _BLANK_PAGE)
-    if f["epigraph"].strip():
-        who = f"\\par\\vskip 0.8em\\raggedleft\\upshape --- {escape(f['epigraph_author'].strip())}" if f["epigraph_author"].strip() else ""
-        out.append("\\thispagestyle{empty}\\null\\vskip 0.25\\textheight\\hfill\\begin{minipage}{0.65\\textwidth}\\raggedright\\itshape "
-                   + escape(f["epigraph"].strip()) + who + "\\par\\end{minipage}\\par\\clearpage" + _BLANK_PAGE)
-    return "\n".join(out)
-
-
-_OPENING = {"none": r"\newcommand\ouverture[2]{#1#2}", "smallcaps": r"\newcommand\ouverture[2]{\textsc{#1#2}}",
-            "lettrine": r"\usepackage{lettrine}\newcommand\ouverture[2]{\lettrine[lines=2]{#1}{#2}}"}  # 1er mot d'un chapitre (mdtex)
-
-
-def _scene_tex(sep: str) -> str:
-    """Séparateur de scène (`***` du Markdown) : filet, ligne blanche, ou texte centré (« ⁂ », « * * * »)."""
-    inner = {"rule": r"\hrule", "blank": ""}.get(sep, r"{\centering " + escape(sep) + r"\par}")
-    return r"\newcommand\separateur{\par\bigskip" + inner + r"\bigskip}"
-
-
-def render_tex(cfg: dict, body: str, extra_blank: int = 0) -> str:
-    f, p, m = cfg["font"], cfg["page"], cfg["margins_mm"]
-    s, h = f["size_pt"], cfg["headings"]
-    part = cfg["top_level"] == "part"  # les parties (niveau -1) sont numérotées dès secnumdepth >= -1
-    specs = level_specs(cfg)
-    heads, part_vals = _headings_tex(cfg, specs)
-    ind = cfg["paragraph"]["indent_mm"]
-    toc = cfg["toc"]
-    entries = ["part", "chapter", "section", "subsection"][:{"chapter": 2, "section": 3, "subsection": 4}[toc["depth"]]]
-    empty = body and not re.search(r"\\(?:" + "|".join(entries) + r")[\[{]", body)  # aucun titre à y mettre : pas de page « Table des matières » vide
-    toc_tex = ("" if toc["position"] == "none" or empty else
-               (f"\\renewcommand\\contentsname{{{escape(toc['title'])}}}" if toc["title"] else "") + "\\tableofcontents\n")
-    ch = "1em" if part else "0em"  # chapitres en retrait sous les parties
-    vals = {**part_vals, "TOC": toc_tex if toc["position"] == "end" else "", "TOC_START": toc_tex if toc["position"] == "start" else "", "TOC_DEPTH": {"chapter": 0, "section": 1, "subsection": 2}[toc["depth"]],
-            "TOC_CH_INDENT": ch, "TOC_SEC_INDENT": "2.5em" if part else "1.5em", "TOC_SUB_INDENT": "4.5em" if part else "3.5em", "HEADINGS": heads, "PARINDENT": "" if ind is None else f"\\setlength{{\\parindent}}{{{ind}mm}}",
-            "SECNUMDEPTH": _NUMBERING[cfg["numbering"]] - (cfg["numbering"] == "none" and part), "CHAPTER_START": _CHAPTER_START[cfg["chapter_start"]],
-            "SIDES": "oneside" if cfg["printing"]["recto_only"] else "twoside",
-            "END_PAGES": ("\\cleardoublepage" if cfg["even_pages"] else "\\clearpage") + _BLANK_PAGE * extra_blank,
-            "SANSFONT": f["sans"], "PAGE_BOTTOM": r"\raggedbottom" if cfg["ragged_bottom"] else r"\flushbottom",
-            "H1": round(s * specs["chapter"]["scale"], 2), "H1L": round(s * specs["chapter"]["scale"] * 1.2, 2),
-            "PART": round(s * specs["part"]["scale"], 2), "PARTL": round(s * specs["part"]["scale"] * 1.2, 2),
-            "PART_SHIFT": m["bottom"] - m["top"], "CHAPTER_DROP": round(s * h["chapter_drop"], 1), "CHAPTER_AFTER": round(s * h["chapter_after"], 1),"FONT": f["main"], "LANGUAGE": cfg["language"], "WIDTH": p["width_mm"], "HEIGHT": p["height_mm"],
-            "INNER": m["inner"], "OUTER": m["outer"], "TOP": m["top"], "BOTTOM": m["bottom"],
-            "SIZE": f["size_pt"],
-            "QUOTE_INDENT": cfg["quotes"]["indent_mm"], "QUOTE_SPACE": cfg["quotes"]["space_pt"],
-            "QUOTE_STYLE": "\\itshape" if cfg["quotes"]["italic"] else "",
-            "LIST_INDENT": cfg["lists"]["indent_mm"], "LIST_SEP": cfg["lists"]["label_sep_mm"],
-            "LIST_ITEMSEP": cfg["lists"]["item_gap_pt"], "LIST_SPACE": cfg["lists"]["space_pt"],
-            "LIST_BULLET": escape(cfg["lists"]["bullet"]),
-            "TABSIZE": round(s * cfg["tables"]["size_scale"], 2), "TABLEAD": round(s * cfg["tables"]["size_scale"] * 1.2, 2),
-            "TABHEADSIZE": round(s * cfg["tables"]["size_scale"] * cfg["tables"]["head_scale"], 2),
-            "TABHEADLEAD": round(s * cfg["tables"]["size_scale"] * cfg["tables"]["head_scale"] * 1.2, 2),
-            "FOOTSIZE": round(s * cfg["footnotes"]["size_scale"], 2),
-            "FOOTLEAD": round(s * cfg["footnotes"]["size_scale"] * f["leading"], 3), "LEADING": round(f["size_pt"] * f["leading"], 3),
-            "JUSTIFY": "" if cfg["justify"] else "\\raggedright",
-            "PAGESTYLE": _pagestyle_tex(cfg), "HEADSEP": cfg["running_heads"]["gap_mm"],
-            "HEADHEIGHT": round(max(s * cfg["running_heads"]["size_scale"] * 1.2, 12), 2),
-            "MARGIN_NOTES": _margin_notes_tex(cfg), "OPENING": _OPENING[cfg["opening"]], "SCENE": _scene_tex(cfg["scene_break"]),
-            "FRONT": _front_tex(cfg), "TITLE": escape(cfg.get("title", "")), "AUTHOR": escape(cfg.get("author", "")), "BODY": body}
-    tex = (ROOT / "templates" / "interieur.tex").read_text(encoding="utf-8")
-    for k, v in vals.items():
-        tex = tex.replace(f"<<{k}>>", str(v))
-    return tex
-
-
-_SHIPOUT = re.compile(r"\[-?\d+(?=[\]{<\s]|$)")  # « [12] » : LuaLaTeX vient de sortir une page (pas « [2026/… » d'une date de paquet)
+def write_book(out: Path, cfg: dict, body: str, heads: dict) -> Path:
+    """Écrit dans `out` ce que Typst compose : le gabarit, les réglages (`reglages.json`) et le texte (`interieur.typ`)."""
+    shutil.copyfile(ROOT / "templates" / "modele.typ", out / "modele.typ")
+    title, author = (typo(str(cfg.get(k) or "")) for k in ("title", "author"))
+    short = cfg["running_heads"].get("short") or {}
+    running = {k: typo(re.sub(r"\s*[.:;]\s*$", "", short.get(cfg.get(k, ""), str(cfg.get(k) or "")))) or None for k in ("title", "author")}
+    vals = {k: cfg[k] for k in ("font", "page", "margins_mm", "justify", "printing", "running_heads", "chapter_start", "headings", "top_level",
+                                "opening", "scene_break", "quotes", "lists", "tables", "images", "toc", "footnotes", "paragraph", "quality")}
+    vals |= {"title": title, "author": author, "courant": running, "niveaux": level_specs(cfg), "lang": _LANG.get(cfg["language"], "fr"),
+             "numbers": {k: v for k, v in cfg["numbers"].items() if isinstance(v, dict)},
+             "titre_toc": typo(cfg["toc"]["title"] or "Table des matières"),
+             "front": {k: typo(v.strip()) if isinstance(v, str) else v for k, v in cfg["front"].items()}}
+    (out / "reglages.json").write_text(json.dumps(vals, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    run = "(" + "".join(f"[{t}], " if t else "none, " for t in heads.get("texts", [])) + ")"
+    (out / "mesures.typ").write_text('#import "modele.typ": *\n#set text(font: c.font.main, size: corps, lang: c.lang)\n'
+                                     f"#trop-longs({run})\n", encoding="utf-8")
+    long = json.loads(_typst(out, ["eval", "--in", "mesures.typ", "query(<trop-longs>).first().value"]))
+    heads["long"] = long
+    for n, k in ((0, "title"), (-1, "author")):
+        if n in long:
+            vals["courant"][k] = None
+    (out / "reglages.json").write_text(json.dumps(vals, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    run = "(" + "".join(f"[{t}], " if t and i not in long else "none, " for i, t in enumerate(heads.get("texts", []), 1)) + ")"
+    typ = out / "interieur.typ"
+    typ.write_text(f'#import "modele.typ": *\n#show: livre.with(courants: {run})\n#debut\n\n{body}\n#fin\n', encoding="utf-8")
+    return typ
 
 
 CANCELLED = "Composition annulée."
-_RUNNING: dict = {}  # fil d'exécution -> LuaLaTeX en cours, pour cancel()
-_CANCELLED: set = set()  # fils dont la composition est annulée : leur LuaLaTeX suivant ne démarre pas
+_RUNNING: dict = {}  # fil d'exécution -> Typst en cours, pour cancel()
+_CANCELLED: set = set()  # fils dont la composition est annulée : leur Typst suivant ne démarre pas
 
 
 def cancel(thread_id: int) -> None:
-    """Annule la composition du fil `thread_id` (interface : bouton « Annuler », ou livre quitté) : son LuaLaTeX est arrêté et aucun
+    """Annule la composition du fil `thread_id` (interface : bouton « Annuler », ou livre quitté) : son Typst est arrêté et aucun
     autre ne démarre dans ce fil (une comparaison de chartes en lance plusieurs). `uncancel` le libère quand son travail est fini."""
     _CANCELLED.add(thread_id)
     if (p := _RUNNING.get(thread_id)) is not None:
@@ -357,59 +200,58 @@ def uncancel(thread_id: int) -> None:
     _CANCELLED.discard(thread_id)
 
 
-def _compile(out: Path, tex: Path, on_page=None) -> None:
-    """Lance LuaLaTeX ; `on_page(n)` est appelé à chaque page sortie (n pages depuis le début de cette passe)."""
-    lualatex = shutil.which("lualatex")
-    if not lualatex:
-        raise SystemExit("lualatex introuvable dans le PATH (voir docs/SETUP.md).")
+def typst_exe() -> str | None:
+    """Typst : celui du programme (`bin/`), sinon celui du PATH."""
+    return shutil.which("typst", path=str(ROOT / "bin")) or shutil.which("typst")
+
+
+def _typst(out: Path, args: list[str]) -> str:
+    """Lance Typst dans `out`, avec les seules polices du programme et du système ; renvoie sa sortie."""
+    exe = typst_exe()
+    if not exe:
+        raise SystemExit("Typst introuvable (voir docs/SETUP.md).")
     me = threading.get_ident()
     if me in _CANCELLED:
         raise SystemExit(CANCELLED)
-    p = _RUNNING[me] = subprocess.Popen([lualatex, "-interaction=nonstopmode", "-halt-on-error", tex.name], cwd=out, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-    log = []
-
-    def read():  # lu à part : wait() garde ainsi sa limite de temps
-        n = 0
-        for line in p.stdout:
-            log.append(line)
-            if on_page and (k := len(_SHIPOUT.findall(line))):
-                n += k
-                on_page(n)
-    reader = threading.Thread(target=read, daemon=True)
-    reader.start()
+    p = _RUNNING[me] = subprocess.Popen([exe, args[0], "--font-path", str(ROOT / "fonts"), *args[1:]], cwd=out, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     try:
-        code = p.wait(timeout=1800)  # sans limite, un blocage figerait aussi les travaux de l'interface
+        text, errors = p.communicate(timeout=600)  # sans limite, un blocage figerait aussi les travaux de l'interface
     except subprocess.TimeoutExpired:
         p.kill()
-        raise SystemExit(f"LuaLaTeX n'a pas fini en 30 minutes : arrêté, voir {out / 'interieur.log'}") from None
+        raise SystemExit("Typst n'a pas fini en 10 minutes : arrêté.") from None
     finally:
         _RUNNING.pop(me, None)
-    reader.join()
     if me in _CANCELLED:
         raise SystemExit(CANCELLED)
-    if code:
-        raise SystemExit(f"Échec LuaLaTeX, voir {out / 'interieur.log'}\n{''.join(log)[-800:]}")
+    (out / "interieur.log").write_text(errors, encoding="utf-8")
+    if unknown := re.search(r"unknown font family: (.+)", errors):  # Typst en prendrait une autre sans le dire
+        raise SystemExit(f"Police introuvable sur cet ordinateur : {unknown[1].strip()}")
+    if p.returncode:
+        raise SystemExit(f"Échec de la composition (Typst), voir {out / 'interieur.log'}\n{errors[:800]}")
+    return text
+
+
+def _compile(out: Path) -> None:
+    _typst(out, ["compile", "interieur.typ", "interieur.pdf"])
 
 
 class _Bar:
-    """Avancement d'une composition, pour une barre : pages sorties / pages attendues, sur le nombre de passes prévu.
+    """Avancement d'une composition, pour une barre : passes finies sur le nombre de passes prévu (Typst ne dit rien pendant une passe).
     `report(fraction)` reçoit une valeur entre 0 et 0,99 (la fin est dite par le retour de build)."""
 
-    def __init__(self, report, pages: int, passes: int):
-        self.report, self.pages, self.passes, self.done = report, max(pages, 1), passes, 0
+    def __init__(self, report, passes: int):
+        self.report, self.passes, self.done = report, passes, 0
+        report(0.05)
 
-    def page(self, n: int) -> None:
-        if self.report:  # une passe de plus que prévu : le total grandit (l'interface ne fait jamais reculer la barre)
-            self.report(min(0.99, (self.done + min(n, self.pages) / self.pages) / max(self.passes, self.done + 1)))
-
-    def end_pass(self, pages: int) -> None:
-        self.done, self.pages = self.done + 1, max(pages, 1)
+    def end_pass(self) -> None:
+        self.done += 1
+        self.report(min(0.99, self.done / max(self.passes, self.done + 1)))
 
 
 def _guess_pages(text: str) -> int:
-    """Pages attendues, SEULEMENT pour la barre d'avancement d'une première composition (le vrai nombre est lu dans le PDF)."""
-    return max(1, len(text) // (LINE_CHARS * 30))  # shortcut: ~30 lignes de 70 signes par page A5 ; la barre se recale dès la 2e passe
+    """Pages attendues, SEULEMENT pour la marge intérieure de départ d'une première composition (le vrai nombre est lu dans le PDF)."""
+    return max(1, len(text) // (LINE_CHARS * 30))  # shortcut: ~30 lignes de 70 signes par page A5 ; la marge se recale dès la 2e passe
 
 
 def _pdf_pages(pdf: Path) -> int:
@@ -432,8 +274,8 @@ _CM = re.compile(r"(\d+(?:[.,]\d+)?)\s*cm")
 
 def prepare_images(pub, out: Path, texts: list[str], dpi: float) -> dict:
     """Copie dans `out/images/` les images citées par le texte (chemins relatifs à source/), sous des noms sans espace ni accent ;
-    GIF et autres formats que LuaLaTeX ne lit pas -> PNG, SVG -> PDF (PyMuPDF). Renvoie {chemin du Markdown : {"file", "w_cm", "px"}} :
-    largeur naturelle = pixels à `dpi`, ou taille du dessin (SVG, PDF). Une image absente ou illisible n'y est pas (mdtex la signale)."""
+    GIF et autres formats que le gabarit ne lit pas -> PNG, SVG -> PDF (PyMuPDF). Renvoie {chemin du Markdown : {"file", "w_cm", "px"}} :
+    largeur naturelle = pixels à `dpi`, ou taille du dessin (SVG, PDF). Une image absente ou illisible n'y est pas (mdtyp la signale)."""
     import pymupdf
     files, dest = {}, out / "images"
     shutil.rmtree(dest, ignore_errors=True)
@@ -488,19 +330,10 @@ def image_issues(texts: list[str], files: dict, text_cm: float, min_dpi: float) 
     return out
 
 
-_LONG_HEAD = re.compile(r"Editorium titre courant trop long: (\w+)")
-
-
-def long_heads(log: str, found: list[str], cfg: dict) -> list[str]:
-    """Titres (texte Markdown) trop larges pour le titre courant, d'après le journal de LuaLaTeX ; « livre » = titre ou auteur du livre."""
-    out = []
-    for n in dict.fromkeys(_LONG_HEAD.findall(log)):
-        if n == "livre":
-            rh = cfg["running_heads"]
-            out += [cfg.get(k, "") for k in ("title", "author") if k in (rh["left"], rh["right"])]
-        elif n.isdigit() and 0 < int(n) <= len(found):
-            out.append(found[int(n) - 1])
-    return list(dict.fromkeys(t for t in out if t))
+def long_heads(heads: dict, cfg: dict) -> list[str]:
+    """Titres (texte Markdown) trop larges pour le titre courant, mesurés par Typst (`trop-longs` du gabarit)."""
+    names = {0: cfg.get("title", ""), -1: cfg.get("author", "")}
+    return list(dict.fromkeys(t for n in heads.get("long", []) if (t := names.get(n) or heads["found"][n - 1])))
 
 
 UNNUMBERED = "<!-- sans numéro -->"  # repère posé avant un titre que la charte ne numérote pas (cf. typed_numbers)
@@ -529,14 +362,17 @@ def typed_numbers(md: str, cfg: dict, whole: str = "") -> str:
                      for i, l in enumerate(lines))
 
 
-def _body(cfg: dict, texts: list[str], files: dict | None = None, heads: dict | None = None) -> str:
-    """Corps LaTeX des textes ; `heads` reçoit dans `found` les titres de chapitre et de section, dans l'ordre (titres courants)."""
+def _body(cfg: dict, texts: list[str], files: dict | None = None, heads: dict | None = None, chapters: int = 0) -> str:
+    """Corps Typst des textes ; `heads` reçoit les titres de chapitre et de section, dans l'ordre (titres courants). `chapters` : chapitres
+    numérotés avant cet extrait."""
     q = cfg["quotes"]
-    heads = {"short": cfg["running_heads"].get("short") or {}, "found": []} if heads is None else heads
+    heads = {"found": []} if heads is None else heads
+    heads["short"] = cfg["running_heads"].get("short") or {}
     tables = {**cfg["tables"], "line": table_line(cfg)}
-    figures = {**cfg["images"], "files": files or {}}
-    return "\n".join(md_to_tex(citations(typed_numbers(t, cfg), q["block_lines"] * LINE_CHARS, q["inline_italic"]), cfg["top_level"],
-                               q["guillemets"] == "auto", answers(cfg["rubrics"]), tables, figures, heads, cfg["opening"] != "none",
+    numbers = {"depth": _NUMBERING[cfg["numbering"]] + (cfg["numbering"] != "none"), "styles": cfg["numbers"], "count": {"chapter": chapters}}
+    return "\n".join(md_to_typ(citations(typed_numbers(t, cfg), q["block_lines"] * LINE_CHARS, q["inline_italic"]), cfg["top_level"],
+                               q["guillemets"] == "auto", answers(cfg["rubrics"]), tables, {"files": files or {}}, heads,
+                               cfg["opening"], numbers,
                                cfg["footnotes"]["margin_max_chars"] if cfg["footnotes"]["place"] == "margin" else 0) for t in texts)
 
 
@@ -555,8 +391,6 @@ def preview(pub, md: str, progress=None, style: str | None = None, out: Path | N
     """PDF provisoire d'un extrait (un chapitre) dans output/apercu/ (ou `out`) : charte du livre (ou `style`, au format du livre, avec
     ses ajustements), mais marge intérieure estimée sans connaître la tranche, pas de pages blanches d'imprimeur, numéros de page et de
     note comptés depuis l'extrait. Renvoie (pdf, pages)."""
-    import pymupdf
-
     pub = Path(pub).resolve()
     cfg = load_config(pub, style)
     if style:  # shortcut: format du livre imposé après coup (marges proportionnelles non recalculées), à revoir si une charte change de format
@@ -567,14 +401,13 @@ def preview(pub, md: str, progress=None, style: str | None = None, out: Path | N
         m["inner"] = inner_margin_mm(0, m["outer"], cfg["printing"], _yaml(ROOT / "profiles" / "papiers.yaml"))
     out = Path(out) if out else pub / "output" / "apercu"
     out.mkdir(parents=True, exist_ok=True)
-    tex = out / "interieur.tex"
     files = prepare_images(pub, out, [md], cfg["quality"]["min_image_dpi"])
     whole = "\n\n".join(p.read_text(encoding="utf-8") for p in sorted((pub / "source").glob("*.md")))
-    body = _body({**cfg, "numbers": {**cfg["numbers"], "typed": "keep"}}, [typed_numbers(md, cfg, whole)], files)
-    tex.write_text(render_tex({**cfg, "toc": {**cfg["toc"], "position": "none"}}, f"\\setcounter{{chapter}}{{{_chapters_before(md, whole, cfg)}}}\n" + body), encoding="utf-8")
-    _compile(out, tex, _Bar(progress, _guess_pages(md), 1).page)
-    with pymupdf.open(out / "interieur.pdf") as doc:
-        return out / "interieur.pdf", len(doc)
+    heads = {"found": []}
+    body = _body({**cfg, "numbers": {**cfg["numbers"], "typed": "keep"}}, [typed_numbers(md, cfg, whole)], files, heads, _chapters_before(md, whole, cfg))
+    write_book(out, {**cfg, "toc": {**cfg["toc"], "position": "none"}}, body, heads)
+    _compile(out)
+    return out / "interieur.pdf", _pdf_pages(out / "interieur.pdf")
 
 
 def build(pub, style: str | None = None, profile: str | None = None, progress=None) -> Path:
@@ -587,44 +420,42 @@ def build(pub, style: str | None = None, profile: str | None = None, progress=No
     out = pub / "output"
     out.mkdir(exist_ok=True)
     files = prepare_images(pub, out, sources, cfg["quality"]["min_image_dpi"])
-    heads = {"short": cfg["running_heads"].get("short") or {}, "found": []}
+    heads = {"found": []}
     body = _body(cfg, sources, files, heads)
-    tex, pdf = out / "interieur.tex", out / "interieur.pdf"
+    pdf = out / "interieur.pdf"
     papers = _yaml(ROOT / "profiles" / "papiers.yaml")
     m = cfg["margins_mm"]
     auto = m["inner"] == "auto"  # marge intérieure = extérieure + supplément de reliure selon l'épaisseur du livre
     if auto:  # départ : les pages de la composition précédente (souvent les bonnes : une seule passe), sinon un ordre de grandeur, corrigé ensuite
         m["inner"] = inner_margin_mm(_pdf_pages(pdf) if pdf.is_file() else _guess_pages("".join(sources)), m["outer"], cfg["printing"], papers)
-    # repère : le PDF précédent s'il existe ; passes prévues : table des matières (x2) et marge recalculée une fois (x2)
-    bar = _Bar(progress, _pdf_pages(pdf) if pdf.is_file() else _guess_pages("".join(sources)),
-               (2 if cfg["toc"]["position"] != "none" else 1) * (2 if auto else 1)) if progress else None
-    # Trois choses dépendent du nombre de pages, qui dépend d'elles : marge intérieure, pages blanches de l'imprimeur (en fin de livre) et
-    # numéros de la table des matières (chaque passe lit le `.toc` de la précédente). Chaque passe les corrige toutes ; fini quand rien ne bouge.
-    missing, converged, toc = 0, True, out / "interieur.toc"
-    for n in range(1, 11):
-        before = toc.read_bytes() if toc.is_file() else None
-        tex.write_text(render_tex(cfg, body, missing), encoding="utf-8")
-        _compile(out, tex, bar and bar.page)
+    bar = _Bar(progress, 2 if auto else 1) if progress else None
+    # la marge intérieure dépend du nombre de pages, qui dépend d'elle ; Typst règle lui-même la table des matières
+    converged = True
+    for n in range(1, 7):
+        write_book(out, cfg, body, heads)
+        _compile(out)
         total = _pdf_pages(pdf)
         if bar:
-            bar.end_pass(total)
-        blank = -(total - missing) % cfg["printing"]["page_multiple"]
-        stable = blank == missing and (cfg["toc"]["position"] == "none" or not toc.is_file() or toc.read_bytes() == before)
-        if auto:
-            wanted = inner_margin_mm(total - missing + blank, m["outer"], cfg["printing"], papers)
-            converged = abs(wanted - m["inner"]) < 0.05
-            if not converged and n <= 5:  # ensuite la marge ne bouge plus : le livre hésite entre deux nombres de pages
-                m["inner"], stable = wanted, False
-        if stable:
+            bar.end_pass()
+        missing = -total % (math.lcm(2, cfg["printing"]["page_multiple"]) if cfg["even_pages"] else cfg["printing"]["page_multiple"])
+        if not auto:
             break
-        missing = blank
+        wanted = inner_margin_mm(total + missing, m["outer"], cfg["printing"], papers)
+        converged = abs(wanted - m["inner"]) < 0.05
+        if converged or n == 6:  # après 6 passes, le livre hésite entre deux nombres de pages : la marge ne bouge plus
+            break
+        m["inner"] = wanted
+    if missing:  # pages blanches de l'imprimeur, en fin de livre : elles ne déplacent rien
+        with pymupdf.open(pdf) as doc:
+            for _ in range(missing):
+                doc.new_page(width=doc[0].rect.width, height=doc[0].rect.height)
+            doc.save(out / "complet.pdf", garbage=1)
+        os.replace(out / "complet.pdf", pdf)
     with pymupdf.open(pdf) as doc:
         pages, rect = len(doc), doc[0].rect
-        issues = validate(doc, (out / "interieur.log").read_text(encoding="utf-8", errors="replace"),
-                          "\n".join(typed_numbers(x, cfg) for x in sources), cfg)  # les titres tels que composés
+        issues = validate(doc, "\n".join(typed_numbers(x, cfg) for x in sources), cfg)  # les titres tels que composés
     issues += image_issues(sources, files, (cfg["page"]["width_mm"] - m["inner"] - m["outer"]) / 10, cfg["quality"]["min_image_dpi"])
-    log = (out / "interieur.log").read_text(encoding="utf-8", errors="replace")
-    (out / "titres_courants.yaml").write_text(yaml.safe_dump(long_heads(log, heads["found"], cfg), allow_unicode=True, sort_keys=False),
+    (out / "titres_courants.yaml").write_text(yaml.safe_dump(long_heads(heads, cfg), allow_unicode=True, sort_keys=False),
                                               encoding="utf-8")  # questions de la relecture (revision._long_heads)
     page = cfg["page"]
     cover = cover_dimensions(pages, page["width_mm"], page["height_mm"], cfg["printing"], papers)

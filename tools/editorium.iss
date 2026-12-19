@@ -1,5 +1,5 @@
 ; Installateur Windows d'Editorium (Inno Setup 6). Construit par `python tools/build_installer.py` : ne pas lancer à la main.
-; Installation PAR UTILISATEUR (sans droits d'administrateur) : le dossier doit rester modifiable, LuaLaTeX y écrit le cache des polices.
+; Installation PAR UTILISATEUR (sans droits d'administrateur) : le dossier doit rester modifiable.
 ; Les livres de l'utilisateur sont dans Documents\Editorium, hors de ce dossier : la désinstallation n'y touche pas.
 #ifndef Version
   #define Version "0.0.0"
@@ -32,6 +32,10 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 [Tasks]
 Name: "bureau"; Description: "Créer une icône sur le Bureau"; GroupDescription: "Icônes :"; Flags: unchecked
 
+[InstallDelete]
+; mise à jour depuis une version d'avant la 0.2.0 : LaTeX (près de 200 Mo) n'est plus utilisé
+Type: filesandordirs; Name: "{app}\tex"
+
 [Files]
 Source: "{#Portable}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
@@ -47,7 +51,7 @@ Filename: "{app}\Editorium.bat"; Description: "Lancer Editorium"; Flags: postins
 Type: filesandordirs; Name: "{app}"
 
 [Code]
-// Avant de supprimer les fichiers : fermer les programmes lancés DEPUIS ce dossier (Python de l'interface, LuaLaTeX), sinon leurs
+// Avant de supprimer les fichiers : fermer les programmes lancés DEPUIS ce dossier (Python de l'interface, Typst), sinon leurs
 // fichiers verrouillés restent après la désinstallation. Aucun autre programme n'est touché. Le chemin est passé entre apostrophes
 // PowerShell (une apostrophe du chemin doublée).
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

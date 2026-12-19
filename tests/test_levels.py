@@ -1,11 +1,12 @@
 """Réglages typographiques par niveau (`headings.levels`) et alinéa (`paragraph.indent_mm`)."""
+import json
 import shutil
 from pathlib import Path
 
 import pytest
 import yaml
 
-from editorium.build import build, load_config, render_tex
+from editorium.build import build, level_specs, load_config, typst_exe
 
 DEMO = Path(__file__).parents[1] / "examples" / "Brochure_demo"
 
@@ -18,25 +19,21 @@ def _pub(tmp_path, yaml_text):
 
 def test_default_levels(tmp_path):
     """Défauts du système (charte retenue sur planche) : sections sans empattement 1,05x, alinéa 5 mm."""
-    tex = render_tex(load_config(_pub(tmp_path, "title: T\n")), "")
-    assert "\\titleformat{\\section}{\\normalfont\\hyphenpenalty=10000 \\bfseries\\sffamily\\raggedright\\fontsize{11.55pt}{13.86pt}\\selectfont}" in tex
-    assert "\\titleformat{\\subsection}{\\normalfont\\hyphenpenalty=10000 \\bfseries\\itshape\\rmfamily\\raggedright}" in tex
-    assert "\\setlength{\\parindent}{5mm}" in tex and "\\subsubsection" not in tex and "newfontfamily" not in tex
+    cfg = load_config(_pub(tmp_path, "title: T\n"))
+    specs = level_specs(cfg)
+    assert specs["section"] == {"family": "sans", "scale": 1.05, "align": "left", "bold": True, "italic": False}
+    assert specs["subsection"]["italic"] and "subsubsection" not in specs and cfg["paragraph"]["indent_mm"] == 5
 
 
 def test_level_overrides_and_indent(tmp_path):
-    cfg = load_config(_pub(tmp_path, """title: T
-paragraph: {indent_mm: 5}
+    specs = level_specs(load_config(_pub(tmp_path, """title: T
 headings:
   levels:
     section: {family: sans, align: center, scale: 1.4, italic: true}
     subsubsection: {family: "Libertinus Sans", bold: false}
-"""))
-    tex = render_tex(cfg, "")
-    assert "\\titleformat{\\section}{\\normalfont\\hyphenpenalty=10000 \\bfseries\\itshape\\sffamily\\centering\\fontsize{15.4pt}{18.48pt}\\selectfont}" in tex
-    assert "\\newfontfamily\\hfontA{Libertinus Sans}" in tex
-    assert "\\titleformat{\\subsubsection}{\\normalfont\\hyphenpenalty=10000 \\hfontA\\raggedright}" in tex
-    assert "\\setlength{\\parindent}{5mm}" in tex
+""")))
+    assert specs["section"] == {"family": "sans", "scale": 1.4, "align": "center", "bold": True, "italic": True}
+    assert specs["subsubsection"] == {"family": "Libertinus Sans", "scale": None, "align": "left", "bold": False, "italic": False}
 
 
 @pytest.mark.parametrize("yaml_text, message", [
@@ -55,8 +52,8 @@ def test_invalid_levels(tmp_path, yaml_text, message):
 
 
 def test_build_uses_the_settings(tmp_path):
-    if not shutil.which("lualatex"):
-        pytest.skip("lualatex absent")
+    if not typst_exe():
+        pytest.skip("Typst absent")
     import pymupdf
     pub = _pub(tmp_path, "title: T\nheadings: {levels: {section: {family: \"Libertinus Sans\"}}}\nparagraph: {indent_mm: 8}\n")
     doc = pymupdf.open(build(pub))
@@ -68,8 +65,8 @@ def test_build_uses_the_settings(tmp_path):
 
 def test_inner_margin_auto_is_recomputed_from_the_page_count(tmp_path):
     """marge intérieure auto = extérieure + base + coefficient x tranche ; cohérente avec le nombre de pages final."""
-    if not shutil.which("lualatex"):
-        pytest.skip("lualatex absent")
+    if not typst_exe():
+        pytest.skip("Typst absent")
     from editorium.cover import gutter_mm
     pub = _pub(tmp_path, "title: T\nmargins_mm: {inner: auto, outer: 14}\nprinting: {interior: {caliper_mm: null}}\n")
     build(pub)
@@ -79,7 +76,7 @@ def test_inner_margin_auto_is_recomputed_from_the_page_count(tmp_path):
     papers = yaml.safe_load((Path(__file__).parents[1] / "profiles" / "papiers.yaml").read_text(encoding="utf-8"))
     assert cfg["margins_mm"]["inner"] == pytest.approx(14 + gutter_mm(cover["pages"], cfg["printing"], papers), abs=0.06)
     assert cover["inner_margin_mm"] == cfg["margins_mm"]["inner"] and any("ESTIMÉE" in w for w in cover["warnings"])
-    assert "inner=%smm" % cfg["margins_mm"]["inner"] in (out / "interieur.tex").read_text(encoding="utf-8")
+    assert json.loads((out / "reglages.json").read_text(encoding="utf-8"))["margins_mm"]["inner"] == cfg["margins_mm"]["inner"]
 
 
 def test_margin_styles_place_the_number_and_the_notes_in_the_outer_margin(tmp_path):

@@ -5,7 +5,7 @@ import yaml
 from editorium import revision
 from editorium.build import build
 from editorium.interface import decide
-from editorium.mdtex import md_to_tex
+from editorium.mdtyp import md_to_typ
 from editorium.reglages import champs, set_champ
 
 LONG = "Un très long titre de chapitre qui ne tiendra jamais sur la ligne du haut des pages du livre"
@@ -13,11 +13,11 @@ LONG = "Un très long titre de chapitre qui ne tiendra jamais sur la ligne du ha
 
 def test_marks_follow_chapters_and_sections():
     heads = {"short": {"Deux : la suite.": "Deux"}, "found": []}
-    tex = md_to_tex("# Un[^1]\n\n## Section.\n\nTexte.\n\n# Deux : la suite.\n\nTexte.\n\n[^1]: Note.\n", heads=heads)
-    assert r"\chapter[{Un}]{Un\footnote{Note.}}" + "\n" + r"\courantchapter{1}{Un}" in tex  # le titre courant sans la note
-    assert r"\courantsection{2}{Section.}" in tex and r"\courantchapter{3}{Deux}" in tex  # forme courte donnée par la relecture
+    typ = md_to_typ("# Un[^1]\n\n## Section.\n\nTexte.\n\n# Deux : la suite.\n\nTexte.\n\n[^1]: Note.\n", heads=heads)
+    assert '#titre("chapter", sans: [Un], rang: 1)[Un#note[Note.];]' in typ and '#titre("section", rang: 2)[Section.]' in typ
     assert heads["found"] == ["Un[^1]", "Section.", "Deux : la suite."]
-    assert r"\courant" not in md_to_tex("# Un\n")  # sans `heads` : rien
+    assert heads["texts"] == ["Un", "Section", "Deux"]  # sans note ni point final ; forme courte donnée par la relecture
+    assert "rang" not in md_to_typ("# Un\n")  # sans `heads` : rien
 
 
 def _pub(tmp_path, cfg=""):
@@ -39,7 +39,7 @@ def test_running_heads_long_title_question_and_short_form(tmp_path):
         text = [p.get_text() for p in doc]
     # p. 1-4 : titre, table des matières ; p. 5 : ouverture du chapitre (pas de titre courant) ; verso : livre ; recto : chapitre
     assert [text[i].split("\n")[0] for i in (4, 5, 6)] == ["Premier", "Le livre", "Premier"]
-    assert text[10].startswith("des pages")  # p. 11 : titre trop long, rien en haut
+    assert text[10].split()[0] not in ("Le", "Un", "Premier") and "très long" not in text[10]  # p. 11 : titre trop long, rien en haut
     assert yaml.safe_load((pub / "output" / "titres_courants.yaml").read_text(encoding="utf-8")) == [LONG]
     item = next(i for i in revision.collect(pub) if i.code == "courant_long")
     assert item.stage == "courants" and item.where == "texte.md:15" and item not in revision.open_items(pub)

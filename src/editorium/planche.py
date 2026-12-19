@@ -170,7 +170,7 @@ def planche(pub, styles: list[str] | None = None, out_dir=None, with_epreuve: bo
                 res.update(ok=True, pages=len(doc), pdf=out / f"{style}.pdf", width=doc[0].rect.width, height=doc[0].rect.height,
                            issues="aucun problème" if not issues else f"{len(issues)} problème(s)",
                            picks=pick_pages(doc, md, load_config(copy, name)))
-        except SystemExit as e:  # police inconnue, erreur LaTeX… : on continue avec les autres chartes
+        except SystemExit as e:  # police inconnue, erreur de composition… : on continue avec les autres chartes
             print(f"[{style}] échec : {str(e).splitlines()[0]}")
         results.append(res)
     shutil.rmtree(work, ignore_errors=True)

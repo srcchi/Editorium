@@ -23,9 +23,9 @@ from markdown_it import MarkdownIt
 
 from . import reglages, revision, rubriques
 from . import build as _build
-from .build import BASE_STYLES, ROOT, load_config, write
+from .build import BASE_STYLES, ROOT, load_config, typst_exe, write
 from .importers.odt import MERGED, MISSING_RE, TABLE_HEAD, TABLE_TITLE, table_directive, table_head
-from .mdtex import EM_CLOSE, EM_OPEN, LINE_CHARS, NOINDENT, citations, head_case
+from .mdtyp import EM_CLOSE, EM_OPEN, LINE_CHARS, NOINDENT, citations, head_case
 from .numerotations import detect as numbering_runs, propose
 
 _MD = MarkdownIt("commonmark", {"html": True}).enable("table")
@@ -47,7 +47,7 @@ STEPS = {"titres": "Structure", "listes": "Listes", "tableaux": "Tableaux et for
 _STEP_OF = {"table_des_matieres": "titres", "structure": "titres", "phrases": "titres", "listes": "listes", "tableaux": "tableaux",
             "oeuvre": "livre", "impression": "livre", "courants": "courants"}
 # Palette pour écrire une formule sans copier-coller : seulement des signes que la police du livre (Libertinus) dessine
-# « {//} » : fraction à barre (mdtex)
+# « {//} » : fraction à barre (mdtyp)
 SYMBOLES = [("Opérations", "{//} + − × ÷ · ± = ≠ ≈ ≡ < > ≤ ≥ ∞ √ ∑ ∏ ∫ ∂ ∆ ∇ ° ′ ″ ‰ ½ ¼ ¾"),
             ("Exposants", "⁰ ¹ ² ³ ⁴ ⁵ ⁶ ⁷ ⁸ ⁹ ⁺ ⁻ ⁼ ⁽ ⁾ ⁿ ⁱ"), ("Indices", "₀ ₁ ₂ ₃ ₄ ₅ ₆ ₇ ₈ ₉ ₊ ₋ ₌ ₍ ₎ ₙ ₓ ₐ ₑ ₒ"),
             ("Flèches et logique", "→ ← ↔ ⇒ ⇐ ⇔ ↑ ↓ ∈ ∉ ⊂ ⊃ ∪ ∩ ∅ ∀ ∃ ¬ ∧ ∨ ∝ ∼"),
@@ -1194,19 +1194,18 @@ REPO = "https://github.com/srcchi/Editorium"
 
 
 def error_report(pub=None) -> str:
-    """Rapport à joindre à un signalement : version, système, LuaLaTeX, charte et format du livre ouvert, dernières erreurs (avec leur
-    détail), erreurs LuaLaTeX de la dernière composition. Chemins rendus anonymes (dossier personnel -> ~) ; pas de texte du livre."""
+    """Rapport à joindre à un signalement : version, système, Typst, charte et format du livre ouvert, dernières erreurs (avec leur
+    détail), messages de Typst à la dernière composition. Chemins rendus anonymes (dossier personnel -> ~) ; pas de texte du livre."""
     import os
     import platform
-    import shutil
     import subprocess
     from . import __version__
-    tex = shutil.which("lualatex")
+    exe = typst_exe()
     try:
-        texv = subprocess.run([tex, "--version"], capture_output=True, text=True, timeout=20).stdout.split("\n")[0] if tex else "absent"
+        texv = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20).stdout.split("\n")[0] if exe else "absent"
     except (OSError, subprocess.SubprocessError):
         texv = "ne répond pas"
-    lines = [f"Editorium {__version__}", f"Système : {platform.platform()}", f"Python : {platform.python_version()}", f"LuaLaTeX : {texv}"]
+    lines = [f"Editorium {__version__}", f"Système : {platform.platform()}", f"Python : {platform.python_version()}", f"Typst : {texv}"]
     if pub is not None:
         try:
             cfg = load_config(Path(pub))
@@ -1216,8 +1215,8 @@ def error_report(pub=None) -> str:
             lines.append(f"Livre ouvert : configuration illisible ({e})")
         log = Path(pub) / "output" / "interieur.log"
         if log.is_file():
-            errs = [l for l in log.read_text(encoding="utf-8", errors="replace").split("\n") if l.startswith("!")][:10]
-            lines += ["", "Erreurs LuaLaTeX de la dernière composition :"] + (errs or ["aucune"])
+            errs = [l for l in log.read_text(encoding="utf-8", errors="replace").split("\n") if l.strip()][:10]
+            lines += ["", "Messages de Typst à la dernière composition :"] + (errs or ["aucune"])
     lines += ["", f"Dernières erreurs ({len(ERRORS)}) :"] + ([f"--- {when}\n{what}" for when, what in ERRORS] or ["aucune"])
     text = "\n".join(lines)
     for private in {str(Path.home()), os.environ.get("USERNAME", ""), os.environ.get("USER", "")} - {""}:
@@ -1236,7 +1235,7 @@ def guide_page() -> bytes:
 
 
 class Job:
-    """Un travail long à la fois (LuaLaTeX prend de quelques secondes à quelques minutes), fait en arrière-plan : la page en lit l'état.
+    """Un travail long à la fois (composer un gros livre prend plusieurs secondes), fait en arrière-plan : la page en lit l'état.
     `fn()` renvoie les précisions à ajouter à l'état (ex. nombre de pages) ; `self.result` garde ce qui ne doit pas sortir en JSON."""
 
     def __init__(self):
@@ -1252,7 +1251,7 @@ class Job:
         self.thread = t.ident
 
     def cancel(self) -> bool:
-        """Arrête le travail en cours (LuaLaTeX tué) ; son état redevient « aucun ». Faux s'il n'y en avait pas."""
+        """Arrête le travail en cours (Typst tué) ; son état redevient « aucun ». Faux s'il n'y en avait pas."""
         from .build import cancel
         with self.lock:
             if self.state["etat"] != "en cours" or self.thread is None:
@@ -1274,7 +1273,7 @@ class Job:
             self.result, more = fn()
             if self.state["numero"] == n and self.state["etat"] == "en cours":  # pas annulé entre-temps
                 self.state = {**self.state, "etat": "pret", **more}
-        except (SystemExit, Exception) as e:  # LuaLaTeX absent, erreur de composition…
+        except (SystemExit, Exception) as e:  # Typst absent, erreur de composition…
             if str(e) == CANCELLED or self.state["numero"] != n or self.state["etat"] != "en cours":
                 return  # annulé : ni erreur à montrer ni à signaler
             import traceback

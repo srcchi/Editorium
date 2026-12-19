@@ -20,7 +20,7 @@ headings:               # échelles relatives au corps du texte
     section: {family: sans}   # sections en sans empattement (choix de maquette)
 rubrics: {}            # réponses de l'utilisateur pour les titres récurrents : { "Lecture": page, "Conclusion": section } (voir docs)
 paragraph:
-  indent_mm: 5          # alinéa (mm) ; null = défaut LaTeX (15 pt)
+  indent_mm: 5          # alinéa (mm) ; null = 15 pt
 top_level: chapter    # chapter | part : ce que représente le niveau # (part : # = partie, ## = chapitre, ### = section…)
 numbering: none         # none | chapters | sections | subsections : niveaux de titres numérotés automatiquement
 numbers:                # forme des numéros (quand `numbering` les demande) ; les intertitres repartent à 1 à chaque chapitre
@@ -34,7 +34,7 @@ opening: none           # début du 1er paragraphe d'un chapitre : none | smallc
 scene_break: rule       # séparateur de scène (*** seul sur sa ligne dans le texte) : rule (filet) | blank (ligne blanche) | un texte centré, ex. "⁂"
 chapter_start: right    # right (page impaire, pages blanches si besoin) | any
 even_pages: true        # nombre de pages pair (contrainte courante des imprimeurs)
-ragged_bottom: true     # page raccourcie pour éviter une ligne isolée : blanc en bas de page (false : espace réparti entre les paragraphes)
+ragged_bottom: true     # page raccourcie pour éviter une ligne isolée : blanc en bas de page (false : sans effet, Typst ne répartit pas l'espace entre les paragraphes)
 quotes:                 # citations (blocs `>` du Markdown)
   indent_mm: 10         # retrait réduit, à gauche ET à droite
   italic: true

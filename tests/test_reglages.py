@@ -214,7 +214,7 @@ def test_approximate_page_counts_come_from_the_last_pdf(tmp_path):
     out.mkdir()
     (out / "build.yaml").write_text(yaml.safe_dump({"config": load_config(tmp_path)}), encoding="utf-8")
     (out / "couverture.yaml").write_text("pages: 232\n", encoding="utf-8")
-    (out / "interieur.tex").write_text("\\chapter{A}\n" * 13, encoding="utf-8")
+    (out / "interieur.typ").write_text('#titre("chapter")[A]\n' * 13, encoding="utf-8")
     assert read(tmp_path)["pages"] == {"pdf": 232, "environ": 232} and rows()["mesure.taille"]["pages"]["11"] == 232
     for chemin in ("mesure.taille", "mesure.interligne", "mesure.blanc"):
         n = list(rows()[chemin]["pages"].values())

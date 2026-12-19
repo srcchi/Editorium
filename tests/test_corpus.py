@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from editorium.build import build
+from editorium.build import build, typst_exe
 
 pytestmark = pytest.mark.slow  # livres composés en entier : hors du lancement ordinaire (voir pyproject.toml)
 CORPUS = Path(__file__).parents[1] / "corpus"
@@ -22,8 +22,8 @@ CASES = [(n, None) for n in NAMES] + [(SHORT, st) for st in STYLES if SHORT in N
 @pytest.mark.parametrize("name, style", CASES, ids=[f"{n}-{st or 'defaut'}" for n, st in CASES])
 def test_book(name, style, tmp_path):
     """Un livre = un seul test (composé une fois, même quand les tests sont répartis sur plusieurs processus)."""
-    if not shutil.which("lualatex"):
-        pytest.skip("lualatex absent")
+    if not typst_exe():
+        pytest.skip("Typst absent")
     import pymupdf
     pub = tmp_path / "pub"
     shutil.copytree(CORPUS / name, pub, ignore=shutil.ignore_patterns("output", "reference", "*.odt", "*.rtf", "*.docx"))

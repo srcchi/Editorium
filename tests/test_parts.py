@@ -1,25 +1,24 @@
 """Niveau « partie » : top_level: part -> # partie, ## chapitre, ### section."""
-import shutil
 
 import pytest
 import yaml
 
-from editorium.build import build
-from editorium.mdtex import md_to_tex
+from editorium.build import build, typst_exe
+from editorium.mdtyp import md_to_typ
 
 MD = "# Première\n\n## Un chapitre\n\nTexte[^1].\n\n### Une section\n\nSuite.\n\n# Seconde\n\n## Autre chapitre\n\nFin.\n\n[^1]: Note.\n"
 
 
 def test_levels_shift():
-    assert "\\part{Première}" in md_to_tex(MD, "part") and "\\chapter{Un chapitre}" in md_to_tex(MD, "part")
-    assert "\\section{Une section}" in md_to_tex(MD, "part") and "\\subsection" not in md_to_tex(MD, "part")
-    assert "\\chapter{Première}" in md_to_tex(MD) and "\\part" not in md_to_tex(MD)
+    assert '#titre("part")[Première]' in md_to_typ(MD, "part") and '#titre("chapter")[Un chapitre]' in md_to_typ(MD, "part")
+    assert '#titre("section")[Une section]' in md_to_typ(MD, "part") and '"subsection"' not in md_to_typ(MD, "part")
+    assert '#titre("chapter")[Première]' in md_to_typ(MD) and '"part"' not in md_to_typ(MD)
 
 
 @pytest.mark.parametrize("numbering", ["none", "chapters"])
 def test_build_with_parts(tmp_path, numbering):
-    if not shutil.which("lualatex"):
-        pytest.skip("lualatex absent")
+    if not typst_exe():
+        pytest.skip("Typst absent")
     import pymupdf
     (tmp_path / "source").mkdir(), (tmp_path / "config").mkdir()
     (tmp_path / "source" / "texte.md").write_text(MD, encoding="utf-8")
@@ -29,14 +28,14 @@ def test_build_with_parts(tmp_path, numbering):
     issues = yaml.safe_load((tmp_path / "output" / "controle.yaml").read_text(encoding="utf-8"))
     assert not issues, issues
     text = "\n".join(p.get_text() for p in pymupdf.open(pdf))
-    assert ("partie" in text) == (numbering == "chapters")  # « Première partie » (babel français)  # une partie n'est numérotée que si on le demande
+    assert ("partie" in text) == (numbering == "chapters")  # « Première partie » # une partie n'est numérotée que si on le demande
 
 
 @pytest.mark.parametrize("margins", ["", "margins_mm: {top: 28, bottom: 14}\n"])
 def test_part_page_is_centered_alone_and_followed_by_blank(tmp_path, margins):
     """Page de partie : titre au milieu exact de la page (encre mesurée), sans folio, verso blanc, chapitre à droite."""
-    if not shutil.which("lualatex"):
-        pytest.skip("lualatex absent")
+    if not typst_exe():
+        pytest.skip("Typst absent")
     import pymupdf
     (tmp_path / "source").mkdir(), (tmp_path / "config").mkdir()
     (tmp_path / "source" / "texte.md").write_text(MD, encoding="utf-8")
@@ -54,8 +53,8 @@ def test_part_page_is_centered_alone_and_followed_by_blank(tmp_path, margins):
 
 def test_numbers_follow_the_charter(tmp_path):
     """Numéros de la charte : « Chapitre II » seul au-dessus du titre, intertitres qui repartent à 1 à chaque chapitre ; label sans {n} refusé."""
-    if not shutil.which("lualatex"):
-        pytest.skip("lualatex absent")
+    if not typst_exe():
+        pytest.skip("Typst absent")
     import pymupdf
     (tmp_path / "source").mkdir(), (tmp_path / "config").mkdir()
     (tmp_path / "source" / "texte.md").write_text("# Un\n\n## Alpha\n\nA.\n\n## Beta\n\nB.\n\n# Deux\n\n## Gamma\n\nC.\n", encoding="utf-8")

@@ -36,7 +36,7 @@ printing:
 
 ## Autres commandes
 ```
-python main.py doctor                                        # vérifie Python et LuaLaTeX
+python main.py doctor                                        # vérifie Python et Typst
 python main.py rubriques <livre> [--pages]                   # titres récurrents (« Lecture »…) : réponse et effet sur les pages
 python main.py planche <livre> --chartes defaut,compact,aeree [--epreuve [--types "Corps de texte,Chapitre"]]
 python main.py build <livre> --style compact                 # une charte (defaut | compact | aeree | …)

@@ -1,13 +1,12 @@
 """Pages de début (faux-titre, page de titre, mentions légales) : configuration, composition, pages sans numéro."""
-import shutil
 
 import pymupdf
 import pytest
 import yaml
 
-from editorium.build import build, front_pages, load_config
+from editorium.build import build, front_pages, load_config, typst_exe
 
-pytestmark = pytest.mark.skipif(not shutil.which("lualatex"), reason="lualatex absent")
+pytestmark = pytest.mark.skipif(not typst_exe(), reason="Typst absent")
 FRONT = ("front:\n  half_title: true\n  title_page: true\n  legal: true\n  subtitle: Un sous-titre\n  translator: Jeanne Dupont\n"
          "  isbn: 978-2-00-000000-0\n  copyright: '© 2026 Tous droits réservés.'\n")
 

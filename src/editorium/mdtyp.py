@@ -1,4 +1,5 @@
-"""Markdown -> LaTeX (sous-ensemble : titres, paragraphes, emphase, listes, citations, code, filets, notes `[^1]`)."""
+"""Markdown -> Typst (sous-ensemble : titres, paragraphes, emphase, listes, citations, code, filets, notes `[^1]`)."""
+import json
 import math
 import re
 
@@ -8,14 +9,39 @@ from mdit_py_plugins.footnote import footnote_plugin
 from .importers.odt import MERGED, TABLE_HEAD, TABLE_TITLE, table_head
 from .rubriques import key
 
-_ESC = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$", "&": r"\&",
-        "#": r"\#", "^": r"\^{}", "_": r"\_", "%": r"\%", "~": r"\textasciitilde{}"}
 _LEVELS = ("chapter", "section", "subsection", "subsubsection")
 _PARTS = ("part",) + _LEVELS  # top_level: part -> # = partie, ## = chapitre…
 
+# Espaces françaises (Typst ne les pose pas) : fine insécable devant ; ! ?, insécable devant : et à l'intérieur des « ».
+_HIGH = re.compile(r"(?<=[\w)\]»”’%…])[ \u00a0\u202f]*([;!?]+)(?=[\s)\]»”’…,.]|$)|[ \u00a0\u202f]+([;!?]+)")
+_COLON = re.compile(r"(?<=[\w)\]»”’%…])[ \u00a0\u202f]*:(?=[\s«“]|$)|[ \u00a0\u202f]+:(?=\s|$)")
+
+
+def typo(text: str, after: bool = False) -> str:
+    """Espaces et apostrophes de l'usage français. `after` : le texte suit un mot de la même ligne (« *mot*; »)."""
+    if after:
+        text = "x" + text
+    text = text.replace("'", "’").replace("---", "—").replace("--", "–")
+    text = _HIGH.sub(lambda m: "\u202f" + (m[1] or m[2]), text)
+    text = _COLON.sub("\u00a0:", text)
+    text = re.sub(r"«[ \u00a0\u202f]*(?=\S|$)", "«\u00a0", text)
+    text = re.sub(r"[ \u00a0\u202f]*»", "\u00a0»", text)
+    return text[1:] if after else text
+
 
 def escape(text: str) -> str:
-    return "".join(_ESC.get(c, c) for c in text)
+    """Texte brut -> balisage Typst qui l'imprime tel quel."""
+    text = re.sub(r"([\\#$*_@<>`~\[\]/=+\-\"'])", r"\\\1", text)
+    return re.sub(r"(?<=\d)\.(?=\s|$)|\.(?=\.)", r"\\.", text)  # « 1. » en début de ligne serait une liste, « ... » un seul signe
+
+
+def text_typ(text: str) -> str:
+    return escape(typo(text))
+
+
+def _str(text: str) -> str:
+    """Chaîne Typst."""
+    return json.dumps(re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text), ensure_ascii=False)
 
 
 def ignored(md: str) -> dict:
@@ -39,26 +65,16 @@ _IMG_TITLE = re.compile(r'\]\(\s*<?[^)\s>]+>?\s+"[^"]*"\s*\)')  # fin d'une imag
 
 def _image(tok, figs: dict, block: bool) -> str:
     """Une image : figure centrée (`block`, seule dans son paragraphe) ou dans la ligne. Largeur = celle du titre (taille dans le document
-    d'origine), sinon sa taille naturelle (build) ; une figure ne dépasse ni la largeur du texte ni `max_height` × hauteur du texte."""
+    d'origine), sinon sa taille naturelle (build) ; le gabarit borne une figure à la largeur du texte et à `images.max_height`."""
     src = tok.attrs.get("src", "")
     info = figs["files"].get(src)
     if not info:
-        return r"\fbox{\footnotesize image introuvable : " + escape(src) + "}"
+        return f"#imageabsente({_str(src)});"
     size = _SIZE.search(str(tok.attrs.get("title") or ""))
     w = float(size[1].replace(",", ".")) if size else info["w_cm"]
     if not block:  # signe ou petit dessin dans la ligne : jamais plus haut que deux lignes
-        return rf"\raisebox{{-.15em}}{{\includegraphics[width={w:.2f}cm,height=2em,keepaspectratio]{{{info['file']}}}}}"
-    graphic = rf"\includegraphics[width=\figw{{{w:.2f}cm}},height={figs['max_height']}\textheight,keepaspectratio]{{{info['file']}}}"
-    where = figs.get("caption", "above")
-    cap = _inline(tok.children or [], {}).strip() if where != "none" else ""
-    if cap and where == "above":  # titre de la figure : comme celui d'un tableau (centré, gras, corps des tableaux), au-dessus
-        graphic = rf"{{\tablestyle\bfseries {cap}\par}}\smallskip " + graphic
-    elif cap:
-        graphic += rf"\par\smallskip{{\figcaptionstyle {cap}\par}}"
-    if figs.get("placement") == "float":  # LaTeX la place en haut d'une page (celle-ci ou une suivante) ; le texte continue
-        return r"\begin{figure}[tbp]\centering " + graphic + r"\end{figure}"
-    # à sa place exacte : image et texte inséparables ; sans la place, ils passent à la page suivante (blanc en bas de page)
-    return r"\par\medskip\noindent\begin{minipage}{\linewidth}\centering " + graphic + r"\end{minipage}\par\medskip"
+        return f"#signe({_str(info['file'])}, {w:.2f}cm);"
+    return f"#illustration({_str(info['file'])}, {w:.2f}cm)[{_inline(tok.children or [], {}).strip()}]\n"
 
 
 def _lone_image(kids):
@@ -68,53 +84,91 @@ def _lone_image(kids):
     return imgs[0] if len(imgs) == 1 and not rest else None
 
 
-# Fraction à barre, écrite {numérateur//dénominateur} : dans le LaTeX déjà échappé, ses accolades sont \{ et \} ; sans accolade dedans
+# Fraction à barre, écrite {numérateur//dénominateur} (dans le Typst déjà échappé : `\/\/`) ; sans accolade dedans
 # (la plus intérieure d'abord, les fractions emboîtées se font ensuite autour).
-_FRACTION = re.compile(r"\\\{((?:(?!\\[{}]|//).)+)//((?:(?!\\[{}]|//).)+)\\\}", re.S)
+_FRACTION = re.compile(r"\{((?:(?![{}]|\\/\\/).)+)\\/\\/((?:(?![{}]|\\/\\/).)+)\}", re.S)
 
 
-def _fractions(tex: str) -> str:
+def _fractions(typ: str) -> str:
     def one(m):  # une italique ou un gras à cheval sur la barre ({*a//b*}) : laissé tel quel, visible à la relecture
-        return m[0] if m[1].count("{") != m[1].count("}") else rf"\barre{{{m[1].strip()}}}{{{m[2].strip()}}}"
-    while (new := _FRACTION.sub(one, tex)) != tex:
-        tex = new
-    return tex
+        bare = re.sub(r"\\.", "", m[1])
+        return m[0].replace("{", "\x01").replace("}", "\x02") if bare.count("[") != bare.count("]") else f"#barre[{m[1].strip()}][{m[2].strip()}];"
+    while (new := _FRACTION.sub(one, typ)) != typ:
+        typ = new
+    return typ.replace("\x01", "{").replace("\x02", "}")
 
 
 def _inline(tokens, notes: dict, figs: dict | None = None, margin: int = 0) -> str:
+    """Chaque appel de fonction finit par « ; » : sans lui, une parenthèse ou un point qui suit serait lu comme du code."""
     out = []
     for t in tokens:
         if t.type == "text":
-            out.append(escape(t.content))
+            before = out[-1][-1:] if out else ""
+            out.append(escape(typo(t.content, bool(before) and not before.isspace())))
         elif t.type == "softbreak":
             out.append("\n")
         elif t.type == "hardbreak":
-            out.append("\\\\\n")
+            out.append(" \\\n")
         elif t.type == "em_open":
-            out.append(r"\emph{")
+            out.append("#emph[")
         elif t.type == "strong_open":
-            out.append(r"\textbf{")
+            out.append("#strong[")
         elif t.type in ("em_close", "strong_close"):
-            out.append("}")
-        elif t.type == "footnote_ref":  # appel de note -> \\footnote{texte de la définition}
-            out.append(("\\notemarge{" if len(notes[t.meta["id"]]) <= margin else "\\footnote{") + notes[t.meta["id"]] + "}")
+            out.append("];")
+        elif t.type == "footnote_ref":  # appel de note -> texte de la définition
+            out.append(("#notemarge[" if len(notes[t.meta["id"]]) <= margin else "#note[") + notes[t.meta["id"]] + "];")
         elif t.type == "code_inline":
-            out.append(r"\texttt{" + escape(t.content).replace(r"\{", r"\textbraceleft{}") + "}")  # pas de fraction dans du code
+            out.append(f"#raw({_str(t.content)});")  # pas de fraction dans du code
         elif t.type == "html_inline" and t.content.startswith("<br"):  # plusieurs alinéas dans une cellule de tableau
-            out.append("\\newline ")
+            out.append(" \\\n")
         elif t.type == "image" and figs is not None:
             out.append(_image(t, figs, block=False))
         # shortcut: liens ignorés (texte du lien conservé) ; images ignorées hors du texte courant (titres, tableaux)
     return _fractions("".join(out))
 
 
-_SIMPLE = {"paragraph_close": "\n\n", "list_item_open": "\\item ",
-           "list_item_close": "\n", "blockquote_open": "\\begin{quote}\n",
-           "blockquote_close": "\\end{quote}\n\n", "hr": "\\separateur\n\n"}  # séparateur de scène : défini par la charte (scene_break)
+_SIMPLE = {"paragraph_close": "\n\n", "list_item_close": "]\n", "blockquote_open": "#citation[\n",
+           "blockquote_close": "]\n\n", "hr": "#separateur\n\n"}  # séparateur de scène : défini par la charte (scene_break)
 
 
-# Étiquettes des listes numérotées : `1.` `1)` `a)` `A.` `i)` `I.`… (le compteur dépend de la profondeur : listeA, listeB, listeC)
-_LABELS = {"1": r"\arabic{%s}", "a": r"\alph{%s}", "A": r"\Alph{%s}", "i": r"\roman{%s}", "I": r"\Roman{%s}"}
+def number(n: int, style: str) -> str:
+    """Numéro écrit : arabic (1) | Roman (I) | roman (i) | Alph (A) | alph (a)."""
+    if style == "arabic":
+        return str(n)
+    if style.lower() == "alph":
+        s = ""
+        while n > 0:
+            n, r = divmod(n - 1, 26)
+            s = chr(97 + r) + s
+    else:
+        s = ""
+        for v, r in ((1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")):
+            s += r * (n // v)
+            n %= v
+    return s.upper() if style[0].isupper() else s
+
+
+# Étiquettes des listes numérotées : `1.` `1)` `a)` `A.` `i)` `I.`…
+_LABELS = {"1": "arabic", "a": "alph", "A": "Alph", "i": "roman", "I": "Roman"}
+_ORDINALS = ("Première", "Deuxième", "Troisième", "Quatrième", "Cinquième", "Sixième", "Septième", "Huitième", "Neuvième", "Dixième",
+             "Onzième", "Douzième", "Treizième", "Quatorzième", "Quinzième", "Seizième", "Dix-septième", "Dix-huitième", "Dix-neuvième", "Vingtième")
+
+
+def _heading_number(level: str, numbers: dict) -> str:
+    """Numéro du prochain titre de ce niveau (vide si la charte ne le numérote pas) ; `numbers["count"]` avance, les niveaux plus profonds
+    repartent à 1, sauf les chapitres, qui se suivent d'une partie à l'autre."""
+    count, k = numbers["count"], _PARTS.index(level)
+    if k > numbers["depth"]:
+        return ""
+    count[level] = count.get(level, 0) + 1
+    for l in _PARTS[max(k, 1) + 1:] if k else ():
+        count[l] = 0
+    if level == "part":
+        n = count[level]
+        return (_ORDINALS[n - 1] if n <= len(_ORDINALS) else f"{n}e") + " partie"
+    return number(count[level], (numbers["styles"].get(level) or {}).get("style", "arabic"))
+
+
 _DIRECTIVE = re.compile(r"<!--\s*liste\s*:\s*([1aAiI])\s*([.)])\s*-->")  # précède une liste : change son type d'étiquette
 
 
@@ -136,14 +190,14 @@ def _quote_inlines(body) -> dict:
 
 
 # Citations entre guillemets (règle de l'utilisateur, 2026-12-05) : longue -> paragraphe en retrait (`>`), courte -> italique.
-EM_OPEN, EM_CLOSE, NOINDENT = "", "", ""  # repères internes, remplacés en LaTeX (\emph{ } \noindent) ou en HTML
+EM_OPEN, EM_CLOSE, NOINDENT = "", "", ""  # repères internes, remplacés en Typst (#emph[ ] #sansalinea) ou en HTML
 LINE_CHARS = 70  # shortcut: signes par ligne estimés (11 pt, A5) pour « plus de N lignes » ; à mesurer si une charte s'en écarte beaucoup
 _STRAIGHT_OPEN = re.compile(r"(^|[\s(\[—–'’])\"")
 _AFTER = re.compile(r"(?:[.,;:!?…]|\s*\[\^[^\]]+\])*")  # ponctuation et appels de note qui suivent la citation la suivent en bloc
 
 
 def french_quotes(line: str) -> str:
-    """“ ” et " deviennent « » (LuaLaTeX règle l'espace intérieure) ; dans une citation déjà ouverte, “ ” restent des guillemets intérieurs.
+    """“ ” et " deviennent « » (l'espace intérieure est réglée par `typo`) ; dans une citation déjà ouverte, “ ” restent des guillemets intérieurs.
     Le titre d'une image (`![…](x.png "6,2 cm")`, sa taille) garde ses guillemets droits : sans eux, ce ne serait plus une image."""
     titles = []
     line = _IMG_TITLE.sub(lambda m: titles.append(m[0]) or f"\x05{len(titles) - 1}\x05", line)
@@ -260,15 +314,6 @@ def citations(md: str, block_chars: int, italic: bool) -> str:
 _THOUSANDS = re.compile(r"(?<=\d) (?=\d{3}\b)")
 
 
-def _col(a: int, k: int, widths: list, align: str = r"\raggedright", cell: bool = False) -> str:
-    """Spécification des colonnes a à a+k-1 réunies (k = 1 : une colonne) ; `widths` : parts de la largeur du texte.
-    `cell` : pour un \\multicolumn (qui remplace aussi le @{} du bord du tableau)."""
-    n, edge = len(widths), cell or k > 1
-    sep = 2 * (k - 1) - k * 2 * (n - 1) / n  # espaces intérieurs repris par la fusion, moins la part de chaque colonne
-    return ("@{}" if edge and a == 0 else "") + r">{%s\arraybackslash}p{\dimexpr%.4f\linewidth%+.4f\tabcolsep\relax}" % (
-        align, sum(widths[a:a + k]), sep) + ("@{}" if edge and a + k == n else "")
-
-
 LINE = 75  # signes d'une ligne de tableau sur toute la largeur du texte, pour la charte par défaut au corps 0,85 (voir build.table_line)
 _BR = re.compile(r"\s*<br\s*/?>\s*")
 
@@ -294,13 +339,13 @@ def _no_value(cell: str) -> bool:
     return cell.replace("\\", "").strip() in ("-", "–", "—", "?", "…", "...")
 
 
-def _table_open(cells: list, head: int = 1, natural: bool = False, numbers_right: bool = False, title: int = 0,
-                line: float = LINE, head_scale: float = 1.0, ratios: list | None = None) -> tuple[str, list, bool]:
-    """Début d'un tableau, colonnes proportionnées à leur contenu. `cells` : lignes de textes. `natural` : un tableau dont le contenu tient
+def _columns(cells: list, head: int = 1, natural: bool = False, numbers_right: bool = False, title: int = 0,
+                line: float = LINE, head_scale: float = 1.0, ratios: list | None = None) -> tuple[list, list, bool]:
+    """Colonnes d'un tableau (parts de la largeur du texte), proportionnées à leur contenu. `cells` : lignes de textes. `natural` : un tableau dont le contenu tient
     sur une ligne de texte garde sa largeur utile (centré) ; sinon, ou sans `natural`, il prend toute la largeur. `numbers_right` : colonnes
-    de chiffres alignées à droite. `head_scale` : corps de l'en-tête (× corps du tableau) quand les mots les plus longs ne tiennent pas
-    dans la ligne (tableau trop large : sinon des mots coupés dans l'en-tête). Renvoie aussi la part de chaque colonne (pour les cellules
-    fusionnées et l'en-tête) et si l'en-tête est réduit. `ratios` : parts des colonnes dans le document d'origine (largeur totale inchangée)."""
+    de chiffres à droite. `head_scale` : corps de l'en-tête (× corps du tableau) quand les mots les plus longs ne tiennent pas
+    dans la ligne (tableau trop large : sinon des mots coupés dans l'en-tête). Renvoie (part de chaque colonne,
+    colonnes alignées à droite, en-tête réduit). `ratios` : parts des colonnes dans le document d'origine (largeur totale inchangée)."""
     n = len(cells[0])
     cells = [[_THOUSANDS.sub("_", re.sub(r"\*|\[\^[^\]]+\]", "", c)) for c in r] for r in cells]
     alone = lambda r, i: i + 1 == n or r[i + 1] != MERGED  # une cellule fusionnée avec la suivante ne donne pas sa largeur à sa colonne
@@ -331,8 +376,7 @@ def _table_open(cells: list, head: int = 1, natural: bool = False, numbers_right
         widths = [w if w <= f else w - w * cut for w, f in zip(widths, floor)]
     body = [[c for r in cells[head:] if (c := r[i].strip()) and c != MERGED and not _no_value(c)] for i in range(n)]
     right = [numbers_right and bool(b) and sum(map(_is_number, b)) >= 0.6 * len(b) for b in body]
-    return ("{\\tablestyle\\begin{longtable}{@{}" + "".join(_col(i, 1, widths, r"\raggedleft" if right[i] else r"\raggedright") for i in range(n))
-            + "@{}}\n\\hline\n"), widths, crowded
+    return widths, right, crowded
 
 
 def head_case(text: str) -> str:
@@ -342,28 +386,27 @@ def head_case(text: str) -> str:
     return text[:m.start()] + text[m.start()].upper() + text[m.start() + 1:] if m and len(m[0]) > 3 else text
 
 
-def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False, rubrics: dict | None = None, tables: dict | None = None,
-              figures: dict | None = None, heads: dict | None = None, opening: bool = False, margin_notes: int = 0) -> str:
-    """`guillemets` : entoure les citations (blocs `>`) de « » quand elles n'en ont pas déjà.
+def md_to_typ(source: str, top_level: str = "chapter", guillemets: bool = False, rubrics: dict | None = None, tables: dict | None = None,
+              figures: dict | None = None, heads: dict | None = None, opening: str = "none", numbers: dict | None = None, margin_notes: int = 0) -> str:
+    """Corps Typst : appels aux fonctions du gabarit (templates/modele.typ).
+    `guillemets` : entoure les citations (blocs `>`) de « » quand elles n'en ont pas déjà.
     `rubrics` : {titre normalisé : mode} ; un titre en mode `page` ou `inline` devient une rubrique (voir rubriques.py).
     `tables` : réglages `tables:` de la charte (largeur, chiffres à droite, en-tête harmonisé ; ceux de styles/defaut.yaml si absent),
     et `line` : signes d'une ligne de tableau (build.table_line ; LINE si absent).
-    `figures` : réglages `images:` de la charte et `files` ({chemin du Markdown : {"file": fichier pour LuaLaTeX, "w_cm": largeur naturelle}},
-    préparés par build) ; sans lui, les images sont ignorées.
-    `heads` : titres courants, {"short": {titre: forme courte ou ""}, "found": [titres déjà vus]} (partagé entre les fichiers) : chaque
-    titre de chapitre ou de section reçoit un numéro (rang dans `found`, de 1) et une marque `\\courantchapter{n}{titre}` (ou `courantsection`)
-    juste après lui ; le gabarit l'imprime en haut des pages et signale au journal le numéro d'un titre trop long.
-    `opening` : le premier mot du premier paragraphe d'un chapitre devient `\\ouverture{initiale}{suite du mot}` (petites capitales ou
-    lettrine, selon la charte) ; un paragraphe qui ne commence pas par une lettre (guillemet, italique…) reste tel quel.
-    `margin_notes` : une note d'au plus ce nombre de signes, appelée dans un paragraphe, va dans la marge (`\\notemarge`) ; les autres
-    (longues, ou appelées dans un titre ou un tableau, où LaTeX ne sait pas écrire dans la marge) restent en bas de page. 0 : toutes en bas."""
+    `figures` : {"files": {chemin du Markdown : {"file": fichier copié, "w_cm": largeur naturelle}}} (build) ; sans lui, les images sont ignorées.
+    `heads` : titres courants, {"short": {titre: forme courte ou ""}, "found": [titres déjà vus], "texts": [texte Typst de chacun]} (partagé
+    entre les fichiers) : chaque chapitre ou section reçoit un rang (de 1) ; le gabarit imprime son texte en haut des pages.
+    `opening` : le premier mot du premier paragraphe d'un chapitre devient `#ouverture[initiale][suite du mot]` (smallcaps), ou tout le
+    paragraphe `#lettrine[initiale][suite du mot][suite]` ; un paragraphe qui ne commence pas par une lettre (guillemet, italique…) reste tel quel.
+    `margin_notes` : une note d'au plus ce nombre de signes, appelée dans un paragraphe, va dans la marge ; les autres (longues, ou appelées
+    dans un titre ou un tableau) restent en bas de page. 0 : toutes en bas.
+    `numbers` : {"depth": dernier niveau numéroté (rang dans _PARTS, -1 aucun), "styles": `numbers:` de la charte, "count": {}} (partagé)."""
     rubrics = rubrics or {}
+    numbers = numbers or {"depth": -1, "styles": {}, "count": {}}
     tables = {"width": "natural", "numbers_right": True, "header": "harmonized"} | (tables or {})
     caption = harmonize = False  # caption : le paragraphe suivant est le titre d'un tableau (TABLE_TITLE)
-    row = head = cap_start = 0
+    row = head = cap_start = col = 0
     pending = ""  # titre du tableau qui suit
-    mark = None  # marque de titre courant à écrire après le titre en cours
-    bare = False  # titre en cours composé sans numéro (\sansnumero … \finsansnumero)
     heading, opens = "", False  # niveau du titre en cours ; opens : le prochain paragraphe ouvre un chapitre
     levels = _PARTS if top_level == "part" else _LEVELS
     source = re.sub(r"^\|.*<br.*$", lambda m: join_breaks(m.group(0)), source, flags=re.M)  # lignes de tableau
@@ -379,7 +422,7 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
                 notes[cur].append(_inline(t.children, {}))
         elif t.type not in ("footnote_block_open", "footnote_block_close"):
             body.append(t)
-    notes = {k: " \\endgraf ".join(v) for k, v in notes.items()}
+    notes = {k: "\n\n".join(v) for k, v in notes.items()}
     quote_ends = _quote_inlines(body) if guillemets else {}
     out, depth, style, stack = [], 0, None, []
     skip = set()  # jetons des cellules fusionnées, déjà rendus par la cellule de gauche
@@ -404,57 +447,60 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
             if nxt == "table_open":
                 pending = text
             else:
-                out.append("{\\noindent\\centering\\tablestyle\\bfseries " + text + "\\par}\n\n")
+                out.append(f"#titretableau[{text}]\n\n")
         elif t.type in ("bullet_list_open", "ordered_list_open"):
             depth += 1
-            name = "ABC"[min(depth, 3) - 1]
             if t.type == "bullet_list_open":
-                label, start = r"\listbullet", 0
+                stack.append(None)
             else:
                 kind, sep = style or ("1", t.markup if t.markup in ".)" else ".")
-                label = _LABELS[kind] % ("liste" + name) + sep
-                start = int(dict(t.attrs).get("start", 1)) - 1 if t.attrs else 0
+                stack.append([int(dict(t.attrs).get("start", 1)) if t.attrs else 1, _LABELS[kind], sep])
             style = None
-            stack.append(1)
-            out.append(f"\\begin{{liste}}{{{name}}}{{{start}}}{{{label}}}\n")
+            out.append("#liste[\n")
+        elif t.type == "list_item_open":
+            if stack[-1]:
+                n, kind, sep = stack[-1]
+                stack[-1][0] += 1
+                out.append(f"#element({_str(number(n, kind) + sep)})[")
+            else:
+                out.append("#element(puce)[")
         elif t.type in ("bullet_list_close", "ordered_list_close"):
             depth -= 1
-            out.append("\\end{liste}\n\n" if depth == 0 else "\\end{liste}\n")
+            stack.pop()
+            out.append("]\n\n" if depth == 0 else "]\n")
         elif t.type == "heading_open":
             n = int(t.tag[1:]) - 1
             mode = rubrics.get(key(body[idx + 1].content))
-            after = idx + 3  # après heading_open, inline, heading_close ; une directive de tableau peut précéder le tableau
-            while after < len(body) and body[after].type == "html_block":
-                after += 1
-            if after < len(body) and body[after].type == "table_open":  # titre + en-tête + 2 lignes du tableau ensemble
-                h = body[after - 1].type == "html_block" and TABLE_HEAD.fullmatch(body[after - 1].content.strip())
-                out.append(f"\\avanttableau{{{5 + table_head(h or None)[0]}}}\n")
             if flush and n + 1 <= flush:  # la rubrique « page » occupe sa page ; ses propres sous-titres (niveau plus profond) en font partie
-                out.append("\\clearpage\n")
+                out.append("#saut(false)\n")
                 flush = 0
             if mode == "page":
                 flush = n + 1
             heading = "" if mode in ("page", "inline") else levels[n] if n < len(levels) else ""
             if mode in ("page", "inline"):
-                out.append("\\rubrique" + mode + "{")
+                out.append(f"#rubrique{mode}[")
             else:
                 kids = body[idx + 1].children
                 plain = [k for k in kids if k.type != "footnote_ref"]
-                short = "" if len(plain) == len(kids) else "[{" + _inline(plain, {}).strip() + "}]"  # titre sans note pour la table des matières
+                level = levels[n] if n < len(levels) else "paragraph"
+                args = [f'"{level}"']
                 bare = idx and body[idx - 1].type == "html_block" and body[idx - 1].content.strip() == "<!-- sans numéro -->"  # cf. build.typed_numbers
-                out.append(("\\sansnumero" if bare else "") + "\\" + (levels[n] if n < len(levels) else "paragraph") + short + "{")
-                level = levels[n] if n < len(levels) else ""
+                if level != "paragraph" and not bare and (num := _heading_number(level, numbers)):
+                    args.append(f"num: {_str(num)}")
+                if len(plain) != len(kids):  # titre sans note pour la table des matières et les signets
+                    args.append(f"sans: [{_inline(plain, {}).strip()}]")
                 if heads is not None and level in ("chapter", "section"):
                     title = body[idx + 1].content.strip()
                     heads["found"].append(title)
                     alt = heads.get("short", {}).get(title)
-                    text = _inline(plain, {}).strip() if alt is None else escape(alt)
-                    mark = f"\\courant{level}{{{len(heads['found'])}}}{{{text}}}\n"
+                    text = _inline(plain, {}).strip() if alt is None else text_typ(alt)
+                    # point final retiré, usage des titres courants (« Conséquences. » -> « Conséquences » ; « ? » et « ! » gardés)
+                    heads.setdefault("texts", []).append(re.sub(r"[\s\u00a0\u202f]*(?<!\\)(?:\\\.|[.:;])$", "", text) if text[-2:] != "];" else text)
+                    args.append(f"rang: {len(heads['found'])}")
+                out.append(f"#titre({', '.join(args)})[")
         elif t.type == "heading_close":
-            out.append("}" + ("\\finsansnumero" if bare else "") + "\n" + (mark or "") + "\n")
-            bare = False
-            mark = None
-            opens = opening and heading == "chapter"
+            out.append("]\n\n")
+            opens = opening != "none" and heading == "chapter"
         elif t.type == "inline":
             kids = t.children
             if figures is not None and body[idx - 1].type == "paragraph_open" and (img := _lone_image(kids)):
@@ -467,18 +513,25 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
                     first.content = head_case(first.content)
             para = body[idx - 1].type == "paragraph_open"
             text = _inline(kids, notes, figures if para else None, margin_notes if para and not caption else 0)
-            if opens and body[idx - 1].type == "paragraph_open":
+            if opens and para:
                 opens = False
-                text = re.sub(r"^([^\W\d_])([\w’'-]*)", r"\\ouverture{\1}{\2}", text, count=1)
+                text = (re.sub(r"^([^\W\d_])([\w’]*)(.*)$", r"#lettrine[\1][\2][\3]", text, count=1, flags=re.S) if opening == "lettrine"
+                        else re.sub(r"^([^\W\d_])([\w’]*)", r"#ouverture[\1][\2];", text, count=1))
             if body[idx - 1].type in ("th_open", "td_open"):  # « 1 247 » ne se coupe pas dans une colonne étroite
-                text = _THOUSANDS.sub(" ", text)
+                text = _THOUSANDS.sub("\u00a0", text)
             if id(t) in quote_ends:  # première / dernière ligne d'une citation : « » si absents
                 first, last = quote_ends[id(t)]
                 raw = t.content.strip()
                 if first and not raw.startswith("«"):
                     text = "«\u00a0" + text
-                if last and not raw.rstrip(".,;:!?…").endswith("»"):  # « … ». est déjà fermée
+                if last and not re.sub(r"\[\^[^\]]+\]", "", raw).rstrip(".,;:!?… ").endswith("»"):  # « … ». est déjà fermée
                     text += "\u00a0»"
+            if text.startswith(NOINDENT):  # suite d'un paragraphe après une citation en retrait
+                text = f"#sansalinea[{text[len(NOINDENT):]}]"
+            if (para and depth and body[idx + 2].type != "list_item_close"
+                    and (types := [k.type for k in kids if k.type != "text" or k.content.strip()])
+                    and types[0] == "strong_open" and types[-1] == "strong_close" and types.count("strong_open") == 1):
+                text = f"#solidaire[{text}]"  # titre en gras d'un élément de liste : jamais seul en bas de page
             out.append(text)
         elif t.type == "table_open":
             h = idx and body[idx - 1].type == "html_block" and TABLE_HEAD.fullmatch(body[idx - 1].content.strip())
@@ -490,15 +543,16 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
                 elif u.type == "inline":
                     rows[-1].append(u.content.strip())
                     repeat &= len(rows) > head or not any(k.type == "footnote_ref" for k in u.children)  # sinon la note serait répétée
-            opening, widths, crowded = _table_open(rows, head, tables["width"] == "natural", tables["numbers_right"],
-                                                    len(re.sub(r"\\[a-z]+|[{}]", "", pending)),  # titre sans ses commandes LaTeX
-                                                    tables.get("line", LINE), tables.get("head_scale", 1.0), ratios)
-            if pending:  # répété avec l'en-tête en haut de chaque page du tableau
-                n, spec = len(widths), _col(0, len(widths), widths, r"\centering", cell=True)
-                opening = (opening[:-len("\\hline\n")] + f"\\multicolumn{{{n}}}{{{spec}}}{{\\bfseries {pending}}}"
-                           + "\\tabularnewline\n\\hline\n")
-                pending = ""
-            out.append(opening)
+            widths, right, crowded = _columns(rows, head, tables["width"] == "natural", tables["numbers_right"],
+                                              len(re.sub(r"#\w+|\\|[\[\];]", "", pending)),  # titre sans son balisage
+                                              tables.get("line", LINE), tables.get("head_scale", 1.0), ratios)
+            side = ", ".join("right" if r else "left" for r in right)
+            # en-tête (et titre du tableau) répété en haut de chaque page
+            out.append(f"#tableau(({', '.join(f'{w * 100:.2f}%' for w in widths)},), ({side},), reduit: {str(crowded).lower()}, "
+                       + f"repete: {str(repeat).lower()}, " + (f"titre: [{pending}], " if pending else "") + "(\n")
+            pending = ""
+            if not head:
+                out.append("), (\n")
         elif t.type == "tr_open":
             row, col = row + 1, 0
         elif t.type in ("th_open", "td_open"):
@@ -508,25 +562,16 @@ def md_to_tex(source: str, top_level: str = "chapter", guillemets: bool = False,
             k = 1
             while idx + 3 * k + 1 < len(body) and body[idx + 3 * k].type == t.type and body[idx + 3 * k + 1].content.strip() == MERGED:
                 k += 1
-            bold, center = row <= head, r"\centering"  # en-tête et cellules fusionnées : centrés
-            multi = k > 1 or bold
-            out.append(("" if col == 0 else " & ") + (f"\\multicolumn{{{k}}}{{{_col(col, k, widths, center, cell=True)}}}{{" if multi else "")
-                       + (("{\\tableheadstyle\\bfseries " if crowded else "\\textbf{") if bold else ""))
-            # en-tête réduit : \par dans son groupe, sinon son interligne (plus petit) ne s'applique pas
-            cell_end, col = ("\\par}" if bold and crowded else "}" * bold) + "}" * multi, col + k
+            out.append((f"table.cell(colspan: {k}, align: center)" if k > 1 else "") + "[")
+            col += k
         elif t.type in ("th_close", "td_close"):
-            out.append(cell_end)
-        elif t.type == "tr_close":  # l'en-tête est répété en haut de chaque page
-            out.append("\\tabularnewline\n" + ("\\hline" + ("\\endhead" if repeat else "") + "\n" if row == head else ""))
+            out.append("], ")
+        elif t.type == "tr_close":
+            out.append("\n" + ("), (\n" if row == head else ""))
         elif t.type == "table_close":
-            out.append("\\hline\n\\end{longtable}}\n\n")
-        elif (t.type == "paragraph_close" and depth and body[idx + 1].type != "list_item_close"
-              and (kids := [k.type for k in body[idx - 1].children if k.type != "text" or k.content.strip()])
-              and kids[0] == "strong_open" and kids[-1] == "strong_close"
-              and kids.count("strong_open") == 1):
-            out.append("\n\n\\nopagebreak\n")  # titre en gras d'un élément de liste : jamais seul en bas de page
+            out.append("))\n\n")
         elif t.type == "fence":
-            out.append("\\begin{verbatim}\n" + t.content + "\\end{verbatim}\n\n")
+            out.append(f"#raw(block: true, {_str(t.content.rstrip())})\n\n")
         elif t.type in _SIMPLE:
             out.append(_SIMPLE[t.type])
-    return "".join(out).replace(EM_OPEN, r"\emph{").replace(EM_CLOSE, "}").replace(NOINDENT, r"\noindent ")
+    return "".join(out).replace(EM_OPEN, "#emph[").replace(EM_CLOSE, "];").replace(NOINDENT, "")

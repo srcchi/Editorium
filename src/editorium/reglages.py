@@ -187,8 +187,7 @@ CHAMPS = [
               ("margins_mm.outer", "Marge extérieure (mm)", "num", (8, 50)), ("margins_mm.top", "Marge du haut (mm)", "num", (10, 30)),
               ("margins_mm.bottom", "Marge du bas (mm)", "num", (10, 60)),
               ("margins_mm.inner", "Marge intérieure, côté reliure (mm ; « auto » : selon l'épaisseur du livre)", "marge", (10, 35)),
-              ("margins_follow_format", "Adapter les marges au format (les valeurs ci-dessus sont pour l'A5)", "bool", None),
-              ("ragged_bottom", "Pour éviter une ligne seule : laisser un blanc en bas de page (sinon, espacer les paragraphes)", "bool", None)]),
+              ("margins_follow_format", "Adapter les marges au format (les valeurs ci-dessus sont pour l'A5)", "bool", None)]),
     ("Titres", [("headings.part_scale", "Taille des titres de partie (× texte)", "num", (1.2, 3.5)), ("headings.h1_scale", "Taille des titres de chapitre (× texte)", "num", (1.0, 2.5)),
                 ("headings.h2_scale", "Taille des intertitres (× texte)", "num", (0.9, 1.6)), ("headings.chapter_drop", "Blanc au-dessus d'un titre de chapitre (× texte)", "num", (0, 10)),
                 ("headings.chapter_after", "Blanc sous un titre de chapitre (× texte)", "num", (0, 6))]),
@@ -392,8 +391,8 @@ def _last_pdf(pub) -> tuple | None:
     """(réglages, pages, nombre de chapitres) du dernier PDF du livre entier ; None s'il n'y en a pas."""
     out = Path(pub) / "output"
     try:
-        tex = (out / "interieur.tex").read_text(encoding="utf-8")
-        return _yaml(out / "build.yaml")["config"], _yaml(out / "couverture.yaml")["pages"], len(re.findall(r"^\\chapter", tex, re.M))
+        typ = (out / "interieur.typ").read_text(encoding="utf-8")
+        return _yaml(out / "build.yaml")["config"], _yaml(out / "couverture.yaml")["pages"], len(re.findall(r'^#titre\("chapter"', typ, re.M))
     except (OSError, KeyError, TypeError, yaml.YAMLError):
         return None
 

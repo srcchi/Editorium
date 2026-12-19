@@ -1,11 +1,11 @@
 # Editorium
-Assistant à l'auto-édition : à partir d'un texte Markdown et d'une configuration YAML, produit un PDF intérieur A5 (LuaLaTeX) prêt pour l'imprimeur, calcule les dimensions de la couverture et fournit un gabarit de couverture (SVG/PDF).
+Assistant à l'auto-édition : à partir d'un texte Markdown et d'une configuration YAML, produit un PDF intérieur A5 (Typst) prêt pour l'imprimeur, calcule les dimensions de la couverture et fournit un gabarit de couverture (SVG/PDF).
 
 **Statut : version 0.1.** Moteur complet (Markdown + YAML → PDF A5), relecture de la structure avant génération, et interface dans le navigateur (elle tourne sur votre ordinateur, rien n'est envoyé sur Internet). Mode d'emploi : `docs/UTILISATION.md`. Cadrage, feuille de route, décisions : `docs/`. Dans `docs/`, les phases 1, 2 et 3 sont des phases de travail (moteur, relecture, interface), pas des numéros de version : la version du logiciel est 0.1.0.
 
 ## Installer
-- **Windows, sans rien connaître à Python** : télécharger l'installateur `Editorium-Setup-<version>.exe` (ou le dossier portable `.zip`) dans les « Releases » du dépôt. Python et LuaLaTeX sont inclus. L'installateur n'est pas signé : Windows peut afficher un avertissement (« Informations complémentaires », puis « Exécuter quand même »).
-- **Sinon** : Python >= 3.10 et TeX Live (LuaLaTeX), voir `docs/SETUP.md`.
+- **Windows, sans rien connaître à Python** : télécharger l'installateur `Editorium-Setup-<version>.exe` (ou le dossier portable `.zip`) dans les « Releases » du dépôt. Python et Typst sont inclus. L'installateur n'est pas signé : Windows peut afficher un avertissement (« Informations complémentaires », puis « Exécuter quand même »).
+- **Sinon** : Python >= 3.10 et Typst, voir `docs/SETUP.md`.
 
 ## Lancer l'interface
 ```
@@ -15,7 +15,7 @@ python main.py interface MonLivre/  # ouvre ce livre (dossier vide ou inexistant
 Sous Windows, `Editorium.bat` fait la même chose d'un double-clic.
 
 ## Prérequis
-Python >= 3.10, LuaLaTeX (TeX Live) installé séparément. Voir `docs/SETUP.md`.
+Python >= 3.10, Typst installé séparément. Voir `docs/SETUP.md`.
 
 ## Commandes
 ```
@@ -27,7 +27,7 @@ python main.py rubriques|numerotations chemin/vers/Publication/            # tit
 ```
 
 ## Structure
-- `src/editorium/` moteur · `styles/` chartes graphiques · `profiles/` profils d'impression · `templates/` gabarit LaTeX · `src/editorium/importers/` importeurs (odt, rtf, docx)
+- `src/editorium/` moteur · `styles/` chartes graphiques · `profiles/` profils d'impression · `templates/` gabarit Typst · `src/editorium/importers/` importeurs (odt, rtf, docx)
 - `tests/` · `examples/` publication de démonstration · `docs/` cadrage, feuille de route, décisions, mode d'emploi
 
 ## Licence
